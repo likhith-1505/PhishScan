@@ -107,7 +107,7 @@ class InvestigationService:
         await self._repository.create(tracking)
 
         try:
-            enrichment = await self._enrichment.enrich(normalized.hostname)
+            enrichment = await self._enrichment.enrich(normalized.hostname, investigation_id=investigation_id)
             graph = self._graph_builder.build(normalized.hostname, enrichment)
             context = self._graph_context_calculator.calculate(graph, SUBJECT_NODE_ID)
 

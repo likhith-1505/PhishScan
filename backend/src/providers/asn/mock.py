@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from mocks.seed import seed_for
 from providers.asn.interface import AsnProvider, AsnResult
+from providers.source import EnrichmentSource
+from utils.clock import Clock, SystemClock
 
 _BULK_ORGS = (
     ("Bulk Hosting Networks Ltd.", "SC"),
@@ -24,11 +26,22 @@ _ESTABLISHED_ORGS = (
 
 
 class MockAsnProvider(AsnProvider):
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock or SystemClock()
+
     async def lookup(self, ip_address: str) -> AsnResult:
         seed = seed_for(ip_address)
         asn = f"AS{20000 + (seed % 45000)}"
         is_bulk = seed % 3 == 0
         pool = _BULK_ORGS if is_bulk else _ESTABLISHED_ORGS
         organization, country = pool[seed % len(pool)]
+        octet = seed % 256
 
-        return AsnResult(ip_address=ip_address, asn=asn, organization=organization, country=country)
+        return AsnResult(
+            ip_address=ip_address,
+            asn=asn,
+            organization=organization,
+            country=country,
+            prefix=f"{octet}.{(seed // 256) % 256}.0.0/16",
+            source=EnrichmentSource(provider="mock_asn", retrieved_at=self._clock.now()),
+        )

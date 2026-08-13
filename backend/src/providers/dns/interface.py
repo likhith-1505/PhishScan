@@ -13,6 +13,7 @@ from abc import ABC, abstractmethod
 from pydantic import BaseModel, ConfigDict, Field
 
 from domain.infrastructure.models import DnsRecord
+from providers.source import EnrichmentSource
 
 
 class DnsLookupResult(BaseModel):
@@ -20,6 +21,7 @@ class DnsLookupResult(BaseModel):
 
     hostname: str
     records: list[DnsRecord] = Field(default_factory=list)
+    source: EnrichmentSource | None = None
 
     @property
     def ip_addresses(self) -> list[str]:

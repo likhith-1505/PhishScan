@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.errors import install_exception_handlers
 from api.routes import health, investigations
+from app.dependencies import close_providers
 from config.settings import get_settings
 from utils.logging import configure_logging
 
@@ -28,6 +29,7 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     yield
+    await close_providers()
 
 
 def create_app() -> FastAPI:
@@ -36,11 +38,13 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="PhishScan Investigation API",
         description=(
-            "The investigation pipeline foundation for PhishScan, by Lukstack.\n\n"
-            "Every provider and detection model behind this API is a deterministic mock in "
-            "this build — see `isMock` on every investigation result. The pipeline shape, "
-            "domain model, and API contract are what this milestone establishes; the machine "
-            "learning models and live enrichment providers are not implemented yet."
+            "The investigation pipeline for PhishScan, by Lukstack.\n\n"
+            "Infrastructure enrichment (DNS, RDAP, certificate transparency, ASN) can run "
+            "against real, live providers or a deterministic mock, controlled by "
+            "`PHISHSCAN_ENRICHMENT_MODE` — see `backend/README.md`. Detection (the semantic, "
+            "graph, and fusion models that produce the verdict and risk score) is still a "
+            "deterministic mock in this build regardless — see `isMock` on every investigation "
+            "result. Real detection models are a separate, later milestone."
         ),
         version="0.1.0",
         lifespan=_lifespan,

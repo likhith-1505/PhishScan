@@ -1,0 +1,51 @@
+"""Structured provider-failure vocabulary.
+
+Real providers raise `ProviderError` (never a bare `Exception`) so that
+`EnrichmentService._safe_call` can log *why* a lookup failed with a stable,
+grep-able `error_code`, instead of an opaque stack trace summary.
+
+This is deliberately separate from `domain.errors.PhishScanError`: a
+provider error is an internal signal consumed by the enrichment layer, not
+something the API maps to an HTTP response — by the time it would reach the
+API boundary, `EnrichmentService` has already turned it into a `None` field
+on `EnrichmentResult`. See that module for the (uniform, fail-open) policy
+every provider is currently subject to.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class ProviderErrorCode(StrEnum):
+    DNS_TIMEOUT = "dns_timeout"
+    DNS_RESOLUTION_FAILED = "dns_resolution_failed"
+
+    RDAP_TIMEOUT = "rdap_timeout"
+    RDAP_NOT_FOUND = "rdap_not_found"
+    RDAP_UNAVAILABLE = "rdap_unavailable"
+    RDAP_INVALID_RESPONSE = "rdap_invalid_response"
+
+    CT_TIMEOUT = "ct_timeout"
+    CT_UNAVAILABLE = "ct_unavailable"
+    CT_INVALID_RESPONSE = "ct_invalid_response"
+
+    ASN_TIMEOUT = "asn_timeout"
+    ASN_LOOKUP_FAILED = "asn_lookup_failed"
+
+
+class ProviderError(Exception):
+    """Raised by a real provider when a lookup cannot be completed.
+
+    `code` is the stable, machine-readable reason; `message` is a short
+    human-readable detail safe to log (never raw response bodies or
+    anything that could contain secrets).
+    """
+
+    def __init__(self, code: ProviderErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+    def __str__(self) -> str:
+        return f"[{self.code}] {self.message}"

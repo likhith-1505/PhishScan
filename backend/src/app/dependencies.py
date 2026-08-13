@@ -13,12 +13,17 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from config.settings import get_settings
+from providers.asn.client import RealAsnProvider
 from providers.asn.interface import AsnProvider
 from providers.asn.mock import MockAsnProvider
+from providers.ct.crt_sh import RealCertificateTransparencyProvider
 from providers.ct.interface import CertificateTransparencyProvider
 from providers.ct.mock import MockCertificateTransparencyProvider
 from providers.dns.interface import DnsProvider
 from providers.dns.mock import MockDnsProvider
+from providers.dns.resolver import RealDnsProvider
+from providers.rdap.client import RealRdapProvider
 from providers.rdap.interface import RdapProvider
 from providers.rdap.mock import MockRdapProvider
 from repositories.investigation_repository import (
@@ -37,21 +42,33 @@ from services.investigation.orchestrator import InvestigationService
 
 @lru_cache
 def get_dns_provider() -> DnsProvider:
+    settings = get_settings()
+    if settings.enrichment_mode == "real":
+        return RealDnsProvider(timeout=settings.provider_timeout_seconds)
     return MockDnsProvider()
 
 
 @lru_cache
 def get_rdap_provider() -> RdapProvider:
+    settings = get_settings()
+    if settings.enrichment_mode == "real":
+        return RealRdapProvider(timeout=settings.provider_timeout_seconds)
     return MockRdapProvider()
 
 
 @lru_cache
 def get_certificate_provider() -> CertificateTransparencyProvider:
+    settings = get_settings()
+    if settings.enrichment_mode == "real":
+        return RealCertificateTransparencyProvider(timeout=settings.provider_timeout_seconds)
     return MockCertificateTransparencyProvider()
 
 
 @lru_cache
 def get_asn_provider() -> AsnProvider:
+    settings = get_settings()
+    if settings.enrichment_mode == "real":
+        return RealAsnProvider(timeout=settings.provider_timeout_seconds)
     return MockAsnProvider()
 
 
@@ -113,3 +130,15 @@ def get_investigation_service() -> InvestigationService:
         finding_engine=get_finding_engine(),
         repository=get_investigation_repository(),
     )
+
+
+async def close_providers() -> None:
+    """Release resources (HTTP clients) held by whichever real providers are active.
+
+    A no-op in the default mock configuration — mock providers hold nothing
+    to close. Called once from `app.main`'s lifespan shutdown.
+    """
+    for provider in (get_rdap_provider(), get_certificate_provider()):
+        aclose = getattr(provider, "aclose", None)
+        if aclose is not None:
+            await aclose()

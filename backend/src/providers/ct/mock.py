@@ -7,6 +7,7 @@ from datetime import UTC, timedelta
 from domain.infrastructure.models import CertificateInfo
 from mocks.profile import build_domain_profile
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
+from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock
 
 _SIBLING_SUFFIXES = ("secure", "verify", "portal", "id", "support")
@@ -39,4 +40,12 @@ class MockCertificateTransparencyProvider(CertificateTransparencyProvider):
             sibling_count = 2 + (profile.seed % 3)
             related_domains = [f"{base}-{_SIBLING_SUFFIXES[i % len(_SIBLING_SUFFIXES)]}.{tld}" for i in range(sibling_count)]
 
-        return CertificateTransparencyResult(hostname=hostname, certificate=certificate, related_domains=related_domains)
+        return CertificateTransparencyResult(
+            hostname=hostname,
+            certificate=certificate,
+            related_domains=related_domains,
+            san_names=[hostname, *related_domains],
+            certificate_id=f"mock:{profile.seed:x}",
+            observed_at=now - timedelta(days=1),
+            source=EnrichmentSource(provider="mock_ct", retrieved_at=now),
+        )

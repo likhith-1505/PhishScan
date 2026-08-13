@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, ConfigDict
 
+from providers.source import EnrichmentSource
+
 
 class AsnResult(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -14,6 +16,9 @@ class AsnResult(BaseModel):
     asn: str
     organization: str
     country: str | None = None
+    prefix: str | None = None
+    """The announced CIDR prefix `ip_address` falls within, if the provider reports one."""
+    source: EnrichmentSource | None = None
 
 
 class AsnProvider(ABC):

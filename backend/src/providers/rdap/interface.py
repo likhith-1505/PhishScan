@@ -5,7 +5,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from providers.source import EnrichmentSource
 
 
 class RdapResult(BaseModel):
@@ -15,6 +17,15 @@ class RdapResult(BaseModel):
     registrar: str | None
     registered_on: datetime | None
     domain_age_days: int | None
+    # Additive fields beyond the original mock shape — every one of these
+    # is genuinely absent from some real RDAP responses (registrant data is
+    # very often redacted for privacy), so all are optional.
+    expires_on: datetime | None = None
+    updated_on: datetime | None = None
+    nameservers: list[str] = Field(default_factory=list)
+    status: list[str] = Field(default_factory=list)
+    registrant_organization: str | None = None
+    source: EnrichmentSource | None = None
 
     @property
     def is_recently_registered(self) -> bool:

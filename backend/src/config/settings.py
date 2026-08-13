@@ -28,11 +28,18 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # "mock" (default): deterministic, offline, fabricated enrichment data —
+    # what every existing test and the frontend's demo flow relies on.
+    # "real": live DNS resolution, RDAP, crt.sh, and Team Cymru ASN lookups.
+    # See backend/README.md's "Enrichment" section before flipping this.
+    enrichment_mode: Literal["mock", "real"] = "mock"
+
     provider_timeout_seconds: float = 5.0
 
-    # Enrichment provider credentials. Unused by the mock providers in this
-    # build; present so real providers can be dropped in later without a
-    # config-shape change.
+    # Enrichment provider credentials. None of the real providers wired up
+    # so far (DNS, RDAP, crt.sh, Team Cymru) need one — all four are free,
+    # unauthenticated services. Present so a future provider that *does*
+    # need a key (e.g. MaxMind) can be dropped in without a config-shape change.
     dns_api_key: str | None = None
     rdap_api_key: str | None = None
     ct_api_key: str | None = None

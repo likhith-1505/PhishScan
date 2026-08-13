@@ -5,6 +5,8 @@ from __future__ import annotations
 from domain.infrastructure.models import DnsRecord
 from mocks.profile import build_domain_profile, mock_ip_for
 from providers.dns.interface import DnsLookupResult, DnsProvider
+from providers.source import EnrichmentSource
+from utils.clock import Clock, SystemClock
 
 
 def _nameservers(uses_free_tld: bool) -> tuple[str, str]:
@@ -15,6 +17,9 @@ def _nameservers(uses_free_tld: bool) -> tuple[str, str]:
 
 class MockDnsProvider(DnsProvider):
     """Deterministic, fabricated DNS records — no network access."""
+
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock or SystemClock()
 
     async def lookup(self, hostname: str) -> DnsLookupResult:
         profile = build_domain_profile(hostname)
@@ -28,4 +33,8 @@ class MockDnsProvider(DnsProvider):
             DnsRecord(type="MX", value=mail_host, ttl=3600),
             DnsRecord(type="TXT", value="v=spf1 -all", ttl=3600),
         ]
-        return DnsLookupResult(hostname=hostname, records=records)
+        return DnsLookupResult(
+            hostname=hostname,
+            records=records,
+            source=EnrichmentSource(provider="mock_dns", retrieved_at=self._clock.now()),
+        )

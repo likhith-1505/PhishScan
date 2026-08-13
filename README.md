@@ -2,7 +2,7 @@
 
 PhishScan is a threat-intelligence investigation console built for Lukstack. You paste in a URL and it walks through the URL's semantics, its DNS/IP/ASN footprint, its TLS certificate, and any domains that share infrastructure with it, then rolls all of that into a risk score, a verdict, and a set of findings you can actually inspect.
 
-This repo has two parts: the Next.js frontend at the root, and a FastAPI backend in [`backend/`](backend/README.md). The frontend runs standalone against a built-in mock investigation engine, or against the real backend if you point it at one — same UI, same data model, same everything, just a different `InvestigationService` implementation underneath. The backend's own providers and detection models are mocked too, deterministically — there's no live enrichment or trained ML behind it yet. What both sides are real about is the architecture: the typed domain model, the service boundary, and the API contract are built the way they'd need to be for live data and real models to slot in later without a rewrite.
+This repo has two parts: the Next.js frontend at the root, and a FastAPI backend in [`backend/`](backend/README.md). The frontend runs standalone against a built-in mock investigation engine, or against the real backend if you point it at one — same UI, same data model, same everything, just a different `InvestigationService` implementation underneath. The backend can run its own infrastructure lookups for real too (DNS, RDAP, certificate transparency, ASN — see `backend/README.md`), but the actual verdict is still produced by deterministic mock detectors, not a trained model. What's real either way is the architecture: the typed domain model, the service boundary, and the API contract are built the way they'd need to be for real detection models to slot in later without a rewrite.
 
 ## What's here
 
@@ -11,7 +11,7 @@ This repo has two parts: the Next.js frontend at the root, and a FastAPI backend
 - **`/research`** — the methodology behind the scoring, written for a visitor rather than a changelog.
 - **`/about`** — who's behind it.
 
-Nothing on this build reflects a real model or real threat intelligence — not on the frontend's built-in mock, and not on the backend's mock providers and detectors either. Every result is clearly marked as such in the type system (`isMock: true` on every result), and, where the same domain is investigated twice, the mock data is deterministic — the same URL always produces the same result, which keeps demos and screenshots stable.
+Nothing on this build reflects a real trained model or real threat intelligence — the frontend's built-in mock is entirely fabricated, and even when the backend is doing real DNS/RDAP/certificate lookups, the verdict itself still comes from deterministic mock detectors. Every result is marked as such in the type system (`isMock: true`), and where the same domain is investigated twice against the mock engine, the data is deterministic — the same URL always produces the same result, which keeps demos and screenshots stable.
 
 ## Stack
 
