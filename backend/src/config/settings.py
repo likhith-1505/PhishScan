@@ -1,0 +1,53 @@
+"""Environment-based application configuration.
+
+Everything has a working default so the service runs immediately after
+`pip install -r requirements-dev.txt` with no `.env` file at all. Copy
+`.env.example` to `.env` to override any of it.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="PHISHSCAN_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    log_level: str = "INFO"
+
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    provider_timeout_seconds: float = 5.0
+
+    # Enrichment provider credentials. Unused by the mock providers in this
+    # build; present so real providers can be dropped in later without a
+    # config-shape change.
+    dns_api_key: str | None = None
+    rdap_api_key: str | None = None
+    ct_api_key: str | None = None
+    asn_api_key: str | None = None
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Process-wide settings singleton — `Settings()` reads the environment once."""
+    return Settings()

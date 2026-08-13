@@ -1,0 +1,115 @@
+"""Composition root: wires concrete (mock) implementations behind their interfaces.
+
+This is the *only* file that should ever import a concrete provider or
+detector implementation. `InvestigationService` and everything it calls
+only ever see the abstract interfaces — see `services/investigation/orchestrator.py`.
+
+To connect a real backend later: implement the relevant interface(s) in
+`providers/` or `services/detection/`, and change the construction calls
+below. Nothing else in `api/` or `services/` needs to change.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from providers.asn.interface import AsnProvider
+from providers.asn.mock import MockAsnProvider
+from providers.ct.interface import CertificateTransparencyProvider
+from providers.ct.mock import MockCertificateTransparencyProvider
+from providers.dns.interface import DnsProvider
+from providers.dns.mock import MockDnsProvider
+from providers.rdap.interface import RdapProvider
+from providers.rdap.mock import MockRdapProvider
+from repositories.investigation_repository import (
+    InMemoryInvestigationRepository,
+    InvestigationRepository,
+)
+from services.detection.fusion import FusionDetector, MockFusionDetector
+from services.detection.graph import GraphDetector, MockGraphDetector
+from services.detection.semantic import MockSemanticDetector, SemanticDetector
+from services.enrichment.service import EnrichmentService
+from services.findings.engine import FindingEngine
+from services.graph.builder import GraphBuilder
+from services.graph.context import GraphContextCalculator
+from services.investigation.orchestrator import InvestigationService
+
+
+@lru_cache
+def get_dns_provider() -> DnsProvider:
+    return MockDnsProvider()
+
+
+@lru_cache
+def get_rdap_provider() -> RdapProvider:
+    return MockRdapProvider()
+
+
+@lru_cache
+def get_certificate_provider() -> CertificateTransparencyProvider:
+    return MockCertificateTransparencyProvider()
+
+
+@lru_cache
+def get_asn_provider() -> AsnProvider:
+    return MockAsnProvider()
+
+
+@lru_cache
+def get_enrichment_service() -> EnrichmentService:
+    return EnrichmentService(
+        dns_provider=get_dns_provider(),
+        rdap_provider=get_rdap_provider(),
+        certificate_provider=get_certificate_provider(),
+        asn_provider=get_asn_provider(),
+    )
+
+
+@lru_cache
+def get_graph_builder() -> GraphBuilder:
+    return GraphBuilder()
+
+
+@lru_cache
+def get_graph_context_calculator() -> GraphContextCalculator:
+    return GraphContextCalculator()
+
+
+@lru_cache
+def get_semantic_detector() -> SemanticDetector:
+    return MockSemanticDetector()
+
+
+@lru_cache
+def get_graph_detector() -> GraphDetector:
+    return MockGraphDetector()
+
+
+@lru_cache
+def get_fusion_detector() -> FusionDetector:
+    return MockFusionDetector()
+
+
+@lru_cache
+def get_finding_engine() -> FindingEngine:
+    return FindingEngine()
+
+
+@lru_cache
+def get_investigation_repository() -> InvestigationRepository:
+    """A process-wide in-memory store — see the class docstring for its limits."""
+    return InMemoryInvestigationRepository()
+
+
+@lru_cache
+def get_investigation_service() -> InvestigationService:
+    return InvestigationService(
+        enrichment_service=get_enrichment_service(),
+        graph_builder=get_graph_builder(),
+        graph_context_calculator=get_graph_context_calculator(),
+        semantic_detector=get_semantic_detector(),
+        graph_detector=get_graph_detector(),
+        fusion_detector=get_fusion_detector(),
+        finding_engine=get_finding_engine(),
+        repository=get_investigation_repository(),
+    )

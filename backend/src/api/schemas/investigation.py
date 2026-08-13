@@ -1,0 +1,295 @@
+"""The wire contract for `InvestigationResult`.
+
+Every field name here is camelCase because that's what the PhishScan
+frontend's `InvestigationResult` TypeScript type expects — see
+`src/types/investigation.ts` in the frontend repo, which this module is a
+deliberate mirror of. Nothing above the `to_api_result` function at the
+bottom should ever need to change to keep that mirror accurate; if the
+frontend's contract changes, change it here first and let the type mismatch
+guide the rest.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from domain.findings.models import Evidence, Finding
+from domain.infrastructure.enums import EDGE_TYPE_WIRE_VALUE, NODE_TYPE_WIRE_VALUE
+from domain.infrastructure.models import (
+    CertificateInfo,
+    DnsRecord,
+    InfrastructureEdge,
+    InfrastructureGraph,
+    InfrastructureNode,
+    RelatedDomain,
+)
+from domain.investigation.models import InvestigationResult, InvestigationSummary
+from domain.investigation.signals import EvidenceSignal, StructuredReason
+
+
+class _CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class InvestigationRequest(_CamelModel):
+    """`POST /api/v1/investigations` request body."""
+
+    url: str = Field(..., min_length=1, examples=["https://example.com/login"])
+
+
+class EvidenceSchema(_CamelModel):
+    type: str
+    label: str
+    value: str
+    source: str | None = None
+
+
+class FindingSchema(_CamelModel):
+    id: str
+    severity: str
+    title: str
+    description: str
+    evidence: list[EvidenceSchema]
+    why_it_matters: str
+    recommendation: str
+
+
+class InfrastructureNodeSchema(_CamelModel):
+    id: str
+    type: str
+    label: str
+    meta: str | None = None
+    is_subject: bool | None = None
+    severity: str | None = None
+
+
+class InfrastructureEdgeSchema(_CamelModel):
+    id: str
+    source: str
+    target: str
+    relation: str
+    label: str | None = None
+
+
+class InfrastructureGraphSchema(_CamelModel):
+    nodes: list[InfrastructureNodeSchema]
+    edges: list[InfrastructureEdgeSchema]
+
+
+class CertificateInfoSchema(_CamelModel):
+    issuer: str
+    subject: str
+    valid_from: datetime
+    valid_to: datetime
+    serial_number: str
+    is_self_signed: bool
+    days_until_expiry: int
+
+
+class DnsRecordSchema(_CamelModel):
+    type: str
+    value: str
+    ttl: int
+
+
+class RelatedDomainSchema(_CamelModel):
+    domain: str
+    relation: str
+    risk_category: str
+
+
+class InvestigationSummarySchema(_CamelModel):
+    registrar: str | None = None
+    registered_on: datetime | None = None
+    domain_age_days: int | None = None
+    ip_address: str | None = None
+    asn: str | None = None
+    asn_organization: str | None = None
+    country: str | None = None
+    hosting_provider: str | None = None
+
+
+class EvidenceSignalSchema(_CamelModel):
+    id: str
+    category: str
+    label: str
+    description: str
+    severity: str
+    detail: str | None = None
+
+
+class StructuredReasonSchema(_CamelModel):
+    id: str
+    label: str
+    description: str
+    severity: str
+    weight: float
+
+
+class InvestigationResultSchema(_CamelModel):
+    id: str
+    url: str
+    domain: str
+    status: str
+    classification: str
+    risk_category: str
+    risk_score: float
+    model_confidence: float
+    evidence_coverage: float
+    semantic_score: float
+    graph_signal: float
+    graph_context_strength: str
+    submitted_at: datetime
+    completed_at: datetime | None = None
+    summary: str
+    infrastructure: InvestigationSummarySchema
+    findings: list[FindingSchema]
+    semantic_signals: list[EvidenceSignalSchema]
+    infrastructure_signals: list[EvidenceSignalSchema]
+    reasons: list[StructuredReasonSchema]
+    infrastructure_graph: InfrastructureGraphSchema
+    certificate: CertificateInfoSchema | None = None
+    dns_records: list[DnsRecordSchema]
+    related_domains: list[RelatedDomainSchema]
+    related_domains_total: int
+    suspicious_neighbors_count: int
+    is_mock: Literal[True] = True
+
+
+# -- domain -> wire mapping ---------------------------------------------------
+
+
+def _evidence(evidence: Evidence) -> EvidenceSchema:
+    return EvidenceSchema(type=evidence.type, label=evidence.label, value=evidence.value, source=evidence.source)
+
+
+def _finding(finding: Finding) -> FindingSchema:
+    return FindingSchema(
+        id=finding.id,
+        severity=finding.severity.value,
+        title=finding.title,
+        description=finding.description,
+        evidence=[_evidence(e) for e in finding.evidence],
+        why_it_matters=finding.why_it_matters,
+        recommendation=finding.recommendation,
+    )
+
+
+def _node(node: InfrastructureNode) -> InfrastructureNodeSchema:
+    return InfrastructureNodeSchema(
+        id=node.id,
+        type=NODE_TYPE_WIRE_VALUE.get(node.type, node.type.value),
+        label=node.label,
+        meta=node.metadata.get("description"),
+        is_subject=node.is_subject or None,
+        severity=node.severity.value if node.severity else None,
+    )
+
+
+def _edge(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
+    return InfrastructureEdgeSchema(
+        id=edge.id,
+        source=edge.source,
+        target=edge.target,
+        relation=EDGE_TYPE_WIRE_VALUE.get(edge.type, edge.type.value),
+        label=edge.metadata.get("label"),
+    )
+
+
+def _graph(graph: InfrastructureGraph) -> InfrastructureGraphSchema:
+    return InfrastructureGraphSchema(nodes=[_node(n) for n in graph.nodes], edges=[_edge(e) for e in graph.edges])
+
+
+def _certificate(certificate: CertificateInfo) -> CertificateInfoSchema:
+    return CertificateInfoSchema(
+        issuer=certificate.issuer,
+        subject=certificate.subject,
+        valid_from=certificate.valid_from,
+        valid_to=certificate.valid_to,
+        serial_number=certificate.serial_number,
+        is_self_signed=certificate.is_self_signed,
+        days_until_expiry=certificate.days_until_expiry,
+    )
+
+
+def _dns_record(record: DnsRecord) -> DnsRecordSchema:
+    return DnsRecordSchema(type=record.type, value=record.value, ttl=record.ttl)
+
+
+def _related_domain(related: RelatedDomain) -> RelatedDomainSchema:
+    return RelatedDomainSchema(
+        domain=related.domain,
+        relation=EDGE_TYPE_WIRE_VALUE.get(related.relation, related.relation.value),
+        risk_category=related.risk_category.value,
+    )
+
+
+def _infrastructure_summary(summary: InvestigationSummary) -> InvestigationSummarySchema:
+    return InvestigationSummarySchema(
+        registrar=summary.registrar,
+        registered_on=summary.registered_on,
+        domain_age_days=summary.domain_age_days,
+        ip_address=summary.ip_address,
+        asn=summary.asn,
+        asn_organization=summary.asn_organization,
+        country=summary.country,
+        hosting_provider=summary.hosting_provider,
+    )
+
+
+def _evidence_signal(signal: EvidenceSignal) -> EvidenceSignalSchema:
+    return EvidenceSignalSchema(
+        id=signal.id,
+        category=signal.category.value,
+        label=signal.label,
+        description=signal.description,
+        severity=signal.severity.value,
+        detail=signal.detail,
+    )
+
+
+def _reason(reason: StructuredReason) -> StructuredReasonSchema:
+    return StructuredReasonSchema(
+        id=reason.id,
+        label=reason.label,
+        description=reason.description,
+        severity=reason.severity.value,
+        weight=reason.weight,
+    )
+
+
+def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
+    """The single place an internal `InvestigationResult` becomes the wire response."""
+    return InvestigationResultSchema(
+        id=result.id,
+        url=result.url,
+        domain=result.domain,
+        status=result.status.value,
+        classification=result.classification.value,
+        risk_category=result.risk_category.value,
+        risk_score=result.risk_score,
+        model_confidence=result.model_confidence,
+        evidence_coverage=result.evidence_coverage,
+        semantic_score=result.semantic_score,
+        graph_signal=result.graph_signal,
+        graph_context_strength=result.graph_context_strength.value,
+        submitted_at=result.submitted_at,
+        completed_at=result.completed_at,
+        summary=result.summary,
+        infrastructure=_infrastructure_summary(result.infrastructure),
+        findings=[_finding(f) for f in result.findings],
+        semantic_signals=[_evidence_signal(s) for s in result.semantic_signals],
+        infrastructure_signals=[_evidence_signal(s) for s in result.infrastructure_signals],
+        reasons=[_reason(r) for r in result.reasons],
+        infrastructure_graph=_graph(result.infrastructure_graph),
+        certificate=_certificate(result.certificate) if result.certificate else None,
+        dns_records=[_dns_record(r) for r in result.dns_records],
+        related_domains=[_related_domain(r) for r in result.related_domains],
+        related_domains_total=result.related_domains_total,
+        suspicious_neighbors_count=result.suspicious_neighbors_count,
+        is_mock=True,
+    )

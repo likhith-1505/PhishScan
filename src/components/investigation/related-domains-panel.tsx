@@ -17,6 +17,8 @@ const RELATION_LABEL: Record<RelatedDomain["relation"], string> = {
   shares_registrar: "Shares registrar",
   shares_nameserver: "Shares nameserver",
   related_domain: "Related domain",
+  shares_san: "Shares certificate SAN",
+  structurally_identical_to: "Structurally identical",
 };
 
 export function RelatedDomainsPanel({ domains }: RelatedDomainsPanelProps) {

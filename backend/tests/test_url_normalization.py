@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import pytest
+
+from domain.errors import InvalidUrlError
+from services.investigation.url_normalization import normalize_url
+
+
+class TestValidation:
+    @pytest.mark.parametrize(
+        "raw_url",
+        [
+            "",
+            "   ",
+            "not a url",
+            "ftp://example.com",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path-no-host",
+            "https://nohostatall",
+            "x" * 2049,
+        ],
+    )
+    def test_rejects_invalid_input(self, raw_url: str) -> None:
+        with pytest.raises(InvalidUrlError):
+            normalize_url(raw_url)
+
+    def test_error_carries_a_stable_code(self) -> None:
+        with pytest.raises(InvalidUrlError) as exc_info:
+            normalize_url("ftp://example.com")
+        assert exc_info.value.code == "INVALID_URL"
+
+    def test_accepts_localhost(self) -> None:
+        result = normalize_url("http://localhost:3000/path")
+        assert result.hostname == "localhost"
+
+
+class TestNormalization:
+    def test_lowercases_hostname_only(self) -> None:
+        result = normalize_url("https://Example.COM/Login?x=1")
+        assert result.hostname == "example.com"
+        assert "Login" in result.path  # path casing is preserved
+
+    def test_strips_fragment(self) -> None:
+        result = normalize_url("https://example.com/path#section")
+        assert "#" not in result.canonical
+        assert result.canonical == "https://example.com/path"
+
+    def test_preserves_query_string(self) -> None:
+        result = normalize_url("https://example.com/login?next=/account&ref=email")
+        assert result.query == "next=/account&ref=email"
+        assert result.canonical.endswith("?next=/account&ref=email")
+
+    def test_preserves_explicit_port(self) -> None:
+        result = normalize_url("http://example.com:8080/a")
+        assert result.port == 8080
+        assert result.canonical == "http://example.com:8080/a"
+
+    def test_no_port_when_not_specified(self) -> None:
+        result = normalize_url("https://example.com")
+        assert result.port is None
+        assert ":" not in result.canonical.removeprefix("https://")
+
+    def test_trims_surrounding_whitespace(self) -> None:
+        result = normalize_url("  https://example.com/path  ")
+        assert result.canonical == "https://example.com/path"
+
+    def test_original_is_preserved_verbatim(self) -> None:
+        raw = "https://Example.com/Path?x=1#frag"
+        result = normalize_url(raw)
+        assert result.original == raw
+
+    def test_same_input_is_deterministic(self) -> None:
+        assert normalize_url("https://example.com/a") == normalize_url("https://example.com/a")
+
+    def test_does_not_add_a_trailing_slash(self) -> None:
+        result = normalize_url("https://example.com")
+        assert result.canonical == "https://example.com"

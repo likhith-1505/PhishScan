@@ -174,7 +174,9 @@ export type InfrastructureRelation =
   | "shares_certificate"
   | "shares_registrar"
   | "shares_nameserver"
-  | "related_domain";
+  | "related_domain"
+  | "shares_san"
+  | "structurally_identical_to";
 
 export interface InfrastructureEdge {
   id: string;

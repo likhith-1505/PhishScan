@@ -1,0 +1,49 @@
+# Local/dev-style orchestration for the full PhishScan stack.
+#
+# Works with either `docker compose up --build` or `podman-compose up --build`
+# (or `podman compose up --build` on Podman builds that ship the Docker
+# Compose v2 shim). No Docker-specific compose extensions are used.
+#
+# NEXT_PUBLIC_API_BASE_URL is baked into the frontend's client bundle at
+# *build* time, and that bundle runs in the visitor's browser, not inside
+# the compose network — so it must point at an address the host machine
+# (not just other containers) can reach. The default below assumes the
+# backend's published port is reachable at http://localhost:8000, which is
+# true for local `compose up`. Override it for any other deployment target.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: phishscan-backend
+    ports:
+      - "8000:8000"
+    environment:
+      PHISHSCAN_ENVIRONMENT: production
+      PHISHSCAN_CORS_ORIGINS: http://localhost:3000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    image: phishscan-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3

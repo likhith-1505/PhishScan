@@ -2,7 +2,7 @@
 
 PhishScan is a threat-intelligence investigation console built for Lukstack. You paste in a URL and it walks through the URL's semantics, its DNS/IP/ASN footprint, its TLS certificate, and any domains that share infrastructure with it, then rolls all of that into a risk score, a verdict, and a set of findings you can actually inspect.
 
-This repo is the frontend only. There's no real backend behind it yet — investigations are produced by a deterministic mock engine (more on that below), which is intentional. The UI, the data model, and the service boundary are all built the way they'd need to be for a real scoring backend to slot in later without a rewrite.
+This repo has two parts: the Next.js frontend at the root, and a FastAPI backend in [`backend/`](backend/README.md). The frontend runs standalone against a built-in mock investigation engine, or against the real backend if you point it at one — same UI, same data model, same everything, just a different `InvestigationService` implementation underneath. The backend's own providers and detection models are mocked too, deterministically — there's no live enrichment or trained ML behind it yet. What both sides are real about is the architecture: the typed domain model, the service boundary, and the API contract are built the way they'd need to be for live data and real models to slot in later without a rewrite.
 
 ## What's here
 
@@ -11,13 +11,16 @@ This repo is the frontend only. There's no real backend behind it yet — invest
 - **`/research`** — the methodology behind the scoring, written for a visitor rather than a changelog.
 - **`/about`** — who's behind it.
 
-Nothing on this build reflects a real model or real threat intelligence. Every result comes from `generateMockInvestigation()`, deterministically seeded from the domain — the same URL always produces the same result, which keeps demos and screenshots stable — but it's fabricated data, clearly marked as such in the type system (`isMock: true` on every result).
+Nothing on this build reflects a real model or real threat intelligence — not on the frontend's built-in mock, and not on the backend's mock providers and detectors either. Every result is clearly marked as such in the type system (`isMock: true` on every result), and, where the same domain is investigated twice, the mock data is deterministic — the same URL always produces the same result, which keeps demos and screenshots stable.
 
 ## Stack
 
-Next.js 16 (App Router, Turbopack) · TypeScript · Tailwind CSS v4 · shadcn/ui on Radix · React Flow · Framer Motion · TanStack Query · Zod
+**Frontend:** Next.js 16 (App Router, Turbopack) · TypeScript · Tailwind CSS v4 · shadcn/ui on Radix · React Flow · Framer Motion · TanStack Query · Zod
+**Backend:** FastAPI · Pydantic v2 · pydantic-settings · uvicorn — see [`backend/README.md`](backend/README.md)
 
 ## Running it
+
+The frontend works entirely on its own, no backend required:
 
 ```bash
 npm install
@@ -30,23 +33,70 @@ Then open [http://localhost:3000](http://localhost:3000).
 - `npm run start` — serve that build
 - `npm run lint` — ESLint
 
+To run against the real backend instead of the built-in mock, start the backend (see
+[`backend/README.md`](backend/README.md)) and point the frontend at it via
+`NEXT_PUBLIC_API_BASE_URL` — copy `.env.example` to `.env.local`:
+
+```bash
+cp .env.example .env.local   # sets NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+npm run dev
+```
+
+`NEXT_PUBLIC_API_BASE_URL` is read at **build time**, not at container/server start — it's inlined
+into the client bundle, since the investigation request is made from the browser. Rebuild after
+changing it; a runtime-only env change on an already-built app has no effect.
+
+### Running both with containers
+
+```bash
+# Docker
+docker compose up --build
+
+# Podman — HEALTHCHECK metadata needs the docker image format; podman-compose applies the
+# compose file's own healthcheck config regardless, but build with --format docker if you
+# want the image-level HEALTHCHECK instruction preserved too
+podman-compose up --build
+```
+
+This builds and runs both services together — backend on `:8000`, frontend on `:3000`, wired to
+each other via `NEXT_PUBLIC_API_BASE_URL` in `docker-compose.yml`. Each service also has a
+standalone `Dockerfile` (`backend/Dockerfile`, `Dockerfile` at the root) if you want to build or
+run just one:
+
+```bash
+podman build --format docker -t phishscan-backend ./backend
+podman run -d -p 8000:8000 phishscan-backend
+
+podman build --format docker -t phishscan-frontend \
+  --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 .
+podman run -d -p 3000:3000 phishscan-frontend
+```
+
+Swap `podman`/`podman-compose` for `docker`/`docker compose` — both Dockerfiles are plain OCI
+images with no Docker-specific instructions, and were built and run against Podman during
+development. Both images run as a non-root user and carry a container health check.
+
 ## How it's put together
 
-The UI never imports mock data directly. Everything goes through a typed service interface, so swapping in a real backend later is a one-file change:
+The UI never imports mock data directly. Everything goes through a typed service interface, so which implementation is behind it — mock or real backend — is decided in one file:
 
 ```
 src/types/investigation.ts                     the domain model — RiskCategory, Classification,
                                                  Finding, Evidence, the full InvestigationResult shape
-src/types/schemas.ts                            a Zod mirror of that model; every mock result is
-                                                 validated against it before it reaches a component
+src/types/schemas.ts                            a Zod mirror of that model; every result, mock or
+                                                 from the real backend, is validated against it
+                                                 before it reaches a component
 src/services/investigation-service.ts           the abstract interface (investigate, getInvestigation, generateReport)
-src/services/mock-investigation-service.ts      today's implementation — deterministic mock data
-src/services/investigation-service.instance.ts  the one place the concrete implementation is wired in
+src/services/mock-investigation-service.ts      client-side deterministic mock implementation
+src/services/http-investigation-service.ts      talks to the real backend's /api/v1 endpoints
+src/services/investigation-service.instance.ts  the one place the concrete implementation is wired
+                                                 in — switches on NEXT_PUBLIC_API_BASE_URL
+src/lib/report.ts                               shared report-markdown builder used by both services
 src/hooks/use-investigation.ts                  TanStack Query hooks — what components actually call
 src/mocks/investigations.ts                     the mock generator itself
 ```
 
-To connect a real backend, write an `InvestigationService` implementation against your API and swap it in at `investigation-service.instance.ts`. Nothing above the service layer needs to change.
+To connect a different backend, write an `InvestigationService` implementation against your API and swap it in at `investigation-service.instance.ts`. Nothing above the service layer needs to change.
 
 Components are organized by what they're for rather than dumped in one folder:
 

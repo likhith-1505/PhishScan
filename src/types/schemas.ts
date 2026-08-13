@@ -76,6 +76,8 @@ const infrastructureEdgeSchema = z.object({
     "shares_registrar",
     "shares_nameserver",
     "related_domain",
+    "shares_san",
+    "structurally_identical_to",
   ]),
   label: z.string().optional(),
 });

@@ -1,0 +1,383 @@
+"""`InvestigationService` — the pipeline orchestrator.
+
+Runs, in order: normalize -> enrich -> build graph -> semantic analysis ->
+graph analysis -> fusion -> finding generation -> assemble result ->
+persist. It knows the *shape* of that pipeline and nothing about how any
+one stage is implemented — every dependency below is an interface, wired
+together in `app/dependencies.py`.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from domain.errors import InvestigationFailedError, InvestigationNotFoundError
+from domain.findings.enums import Severity
+from domain.findings.models import Finding
+from domain.infrastructure.enums import EdgeType
+from domain.infrastructure.models import InfrastructureGraph, RelatedDomain
+from domain.investigation.enums import (
+    InvestigationStatus,
+    ResultStatus,
+    RiskCategory,
+    SignalCategory,
+    SignalSeverity,
+    risk_category_from_score,
+)
+from domain.investigation.mapping import (
+    risk_category_for_signal_severity,
+    signal_severity_for_risk_category,
+)
+from domain.investigation.models import Investigation, InvestigationResult, InvestigationSummary
+from domain.investigation.signals import EvidenceSignal, StructuredReason
+from domain.investigation.url import NormalizedUrl
+from domain.models.detection import SemanticSignal
+from repositories.investigation_repository import InvestigationRepository
+from services.detection.fusion import FusionDetector
+from services.detection.graph import GraphDetector
+from services.detection.semantic import SemanticDetector
+from services.enrichment.models import EnrichmentResult
+from services.enrichment.service import EnrichmentService
+from services.findings.engine import FindingEngine
+from services.graph.builder import SUBJECT_NODE_ID, GraphBuilder
+from services.graph.context import GraphContextCalculator
+from services.investigation.url_normalization import normalize_url
+from utils.clock import Clock, SystemClock
+from utils.ids import new_investigation_id, new_signal_id
+
+logger = logging.getLogger("phishscan.investigation")
+
+_FINDING_SEVERITY_TO_SIGNAL_SEVERITY: dict[Severity, SignalSeverity] = {
+    Severity.LOW: SignalSeverity.LOW,
+    Severity.MEDIUM: SignalSeverity.SUSPICIOUS,
+    Severity.HIGH: SignalSeverity.HIGH_RISK,
+    Severity.CRITICAL: SignalSeverity.CRITICAL,
+}
+_FINDING_SEVERITY_WEIGHT: dict[Severity, float] = {
+    Severity.CRITICAL: 0.4,
+    Severity.HIGH: 0.25,
+    Severity.MEDIUM: 0.2,
+    Severity.LOW: 0.15,
+}
+
+
+class InvestigationService:
+    def __init__(
+        self,
+        enrichment_service: EnrichmentService,
+        graph_builder: GraphBuilder,
+        graph_context_calculator: GraphContextCalculator,
+        semantic_detector: SemanticDetector,
+        graph_detector: GraphDetector,
+        fusion_detector: FusionDetector,
+        finding_engine: FindingEngine,
+        repository: InvestigationRepository,
+        clock: Clock | None = None,
+    ) -> None:
+        self._enrichment = enrichment_service
+        self._graph_builder = graph_builder
+        self._graph_context_calculator = graph_context_calculator
+        self._semantic_detector = semantic_detector
+        self._graph_detector = graph_detector
+        self._fusion_detector = fusion_detector
+        self._finding_engine = finding_engine
+        self._repository = repository
+        self._clock = clock or SystemClock()
+
+    async def investigate(self, raw_url: str) -> InvestigationResult:
+        """Run the full pipeline for `raw_url` and return the completed result.
+
+        Raises `InvalidUrlError` (from `normalize_url`) before any tracking
+        record is created, and `InvestigationFailedError` if a later stage
+        fails — the partially-run investigation is still persisted as
+        `FAILED` in that case, for later inspection.
+        """
+        normalized = normalize_url(raw_url)
+        started_at = time.monotonic()
+        submitted_at = self._clock.now()
+        investigation_id = new_investigation_id()
+
+        tracking = Investigation(
+            id=investigation_id,
+            target_url=normalized,
+            created_at=submitted_at,
+            status=InvestigationStatus.RUNNING,
+        )
+        await self._repository.create(tracking)
+
+        try:
+            enrichment = await self._enrichment.enrich(normalized.hostname)
+            graph = self._graph_builder.build(normalized.hostname, enrichment)
+            context = self._graph_context_calculator.calculate(graph, SUBJECT_NODE_ID)
+
+            semantic_signal = await self._semantic_detector.predict(normalized)
+            graph_signal = await self._graph_detector.predict(normalized.hostname, graph, context)
+            fusion = await self._fusion_detector.predict(semantic_signal, graph_signal, context)
+
+            risk_category = risk_category_from_score(fusion.risk_score)
+            graph = self._graph_builder.apply_subject_severity(
+                graph, signal_severity_for_risk_category(risk_category)
+            )
+
+            findings = self._finding_engine.generate(normalized, enrichment, graph, semantic_signal)
+            reasons = self._reasons_from_findings(findings)
+            semantic_signals = self._semantic_evidence_signals(normalized, semantic_signal)
+            infrastructure_signals = self._infrastructure_evidence_signals(enrichment)
+            related_domains = self._related_domains_from_graph(graph)
+            infrastructure_summary = self._infrastructure_summary(enrichment)
+            certificate = enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
+
+            completed_at = self._clock.now()
+            result = InvestigationResult(
+                id=investigation_id,
+                url=normalized.original,
+                domain=normalized.hostname,
+                status=ResultStatus.COMPLETED,
+                classification=fusion.classification,
+                risk_category=risk_category,
+                risk_score=fusion.risk_score,
+                model_confidence=fusion.confidence,
+                evidence_coverage=self._evidence_coverage(enrichment),
+                semantic_score=semantic_signal.score,
+                graph_signal=graph_signal.score,
+                graph_context_strength=context.strength,
+                submitted_at=submitted_at,
+                completed_at=completed_at,
+                summary=self._summary_text(normalized.hostname, risk_category),
+                infrastructure=infrastructure_summary,
+                findings=findings,
+                semantic_signals=semantic_signals,
+                infrastructure_signals=infrastructure_signals,
+                reasons=reasons,
+                infrastructure_graph=graph,
+                certificate=certificate,
+                dns_records=enrichment.dns.records if enrichment.dns else [],
+                related_domains=related_domains,
+                related_domains_total=len(related_domains),
+                suspicious_neighbors_count=sum(1 for d in related_domains if d.risk_category != RiskCategory.LOW),
+                is_mock=True,
+            )
+
+            await self._repository.update(tracking.with_result(result, completed_at=completed_at))
+            logger.info(
+                "investigation completed",
+                extra={
+                    "investigation_id": investigation_id,
+                    "hostname": normalized.hostname,
+                    "status": "completed",
+                    "duration_ms": round((time.monotonic() - started_at) * 1000, 1),
+                },
+            )
+            return result
+        except Exception as exc:
+            failed_at = self._clock.now()
+            await self._repository.update(tracking.with_failure(str(exc), completed_at=failed_at))
+            logger.warning(
+                "investigation failed",
+                extra={
+                    "investigation_id": investigation_id,
+                    "hostname": normalized.hostname,
+                    "status": "failed",
+                    "duration_ms": round((time.monotonic() - started_at) * 1000, 1),
+                },
+                exc_info=True,
+            )
+            raise InvestigationFailedError(f"The investigation could not be completed: {exc}") from exc
+
+    async def get(self, investigation_id: str) -> InvestigationResult:
+        tracking = await self._repository.get(investigation_id)
+        if tracking is None or tracking.result is None:
+            raise InvestigationNotFoundError(f"No investigation found with id '{investigation_id}'.")
+        return tracking.result
+
+    # -- assembly helpers -------------------------------------------------
+
+    def _reasons_from_findings(self, findings: list[Finding]) -> list[StructuredReason]:
+        return [
+            StructuredReason(
+                id=new_signal_id("reason"),
+                label=finding.title,
+                description=finding.description,
+                severity=_FINDING_SEVERITY_TO_SIGNAL_SEVERITY[finding.severity],
+                weight=_FINDING_SEVERITY_WEIGHT[finding.severity],
+            )
+            for finding in findings
+        ]
+
+    def _semantic_evidence_signals(
+        self, url: NormalizedUrl, semantic: SemanticSignal
+    ) -> list[EvidenceSignal]:
+        hostname = url.hostname
+        signals: list[EvidenceSignal] = []
+        for feature in semantic.features:
+            if feature.name == "brand_lookalike":
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.URL_SEMANTICS,
+                        label="Brand impersonation pattern",
+                        description="The domain references a well-known brand name it does not belong to.",
+                        severity=SignalSeverity.HIGH_RISK,
+                        detail=hostname,
+                    )
+                )
+            elif feature.name == "suspicious_keyword":
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.URL_SEMANTICS,
+                        label="Credential-harvesting keyword",
+                        description="Path or hostname contains a keyword commonly used in phishing lures.",
+                        severity=SignalSeverity.SUSPICIOUS,
+                    )
+                )
+            elif feature.name == "low_cost_tld":
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.URL_SEMANTICS,
+                        label="Low-cost top-level domain",
+                        description="Registered under a TLD frequently used for disposable phishing domains.",
+                        severity=SignalSeverity.SUSPICIOUS,
+                    )
+                )
+            elif feature.name == "subdomain_depth":
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.URL_SEMANTICS,
+                        label="Subdomain depth",
+                        description=f"Hostname resolves at {feature.value} subdomain level(s), consistent with typical usage.",
+                        severity=SignalSeverity.INFO,
+                    )
+                )
+        return signals
+
+    def _infrastructure_evidence_signals(self, enrichment: EnrichmentResult) -> list[EvidenceSignal]:
+        signals: list[EvidenceSignal] = []
+
+        if enrichment.rdap and enrichment.rdap.domain_age_days is not None:
+            age = enrichment.rdap.domain_age_days
+            if enrichment.rdap.is_recently_registered:
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.INFRASTRUCTURE,
+                        label="Newly registered domain",
+                        description=f"Domain was registered {age} day(s) ago, well inside the high-risk window.",
+                        severity=SignalSeverity.HIGH_RISK,
+                    )
+                )
+            else:
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.INFRASTRUCTURE,
+                        label="Domain age",
+                        description=f"Domain has been registered for {age} day(s).",
+                        severity=SignalSeverity.INFO,
+                    )
+                )
+
+        certificate = enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
+        if certificate:
+            if certificate.is_self_signed:
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.CERTIFICATE,
+                        label="Self-signed certificate",
+                        description="TLS certificate is self-signed rather than issued by a public certificate authority.",
+                        severity=SignalSeverity.HIGH_RISK,
+                    )
+                )
+            else:
+                signals.append(
+                    EvidenceSignal(
+                        id=new_signal_id("sig"),
+                        category=SignalCategory.CERTIFICATE,
+                        label="Certificate authority",
+                        description="TLS certificate was issued by a recognized public certificate authority.",
+                        severity=SignalSeverity.INFO,
+                    )
+                )
+
+        if enrichment.asn:
+            is_bulk_host = "bulk" in enrichment.asn.organization.lower() or "anonymiz" in enrichment.asn.organization.lower()
+            signals.append(
+                EvidenceSignal(
+                    id=new_signal_id("sig"),
+                    category=SignalCategory.INFRASTRUCTURE,
+                    label="Hosting reputation",
+                    description=(
+                        f"Hosting network ({enrichment.asn.organization}) is disproportionately used for "
+                        "disposable infrastructure."
+                        if is_bulk_host
+                        else f"Hosting network ({enrichment.asn.organization}) has no significant history of abuse reports."
+                    ),
+                    severity=SignalSeverity.SUSPICIOUS if is_bulk_host else SignalSeverity.INFO,
+                )
+            )
+
+        return signals
+
+    def _related_domains_from_graph(self, graph: InfrastructureGraph) -> list[RelatedDomain]:
+        sibling_ids = {edge.target for edge in graph.edges if edge.type == EdgeType.STRUCTURALLY_IDENTICAL_TO}
+        related: list[RelatedDomain] = []
+        for node in graph.nodes:
+            if node.id in sibling_ids:
+                severity = node.severity or SignalSeverity.LOW
+                related.append(
+                    RelatedDomain(
+                        domain=node.label,
+                        relation=EdgeType.STRUCTURALLY_IDENTICAL_TO,
+                        risk_category=risk_category_for_signal_severity(severity),
+                    )
+                )
+        return related
+
+    def _infrastructure_summary(self, enrichment: EnrichmentResult) -> InvestigationSummary:
+        return InvestigationSummary(
+            registrar=enrichment.rdap.registrar if enrichment.rdap else None,
+            registered_on=enrichment.rdap.registered_on if enrichment.rdap else None,
+            domain_age_days=enrichment.rdap.domain_age_days if enrichment.rdap else None,
+            ip_address=enrichment.dns.ip_addresses[0] if enrichment.dns and enrichment.dns.ip_addresses else None,
+            asn=enrichment.asn.asn if enrichment.asn else None,
+            asn_organization=enrichment.asn.organization if enrichment.asn else None,
+            country=enrichment.asn.country if enrichment.asn else None,
+            hosting_provider=enrichment.asn.organization if enrichment.asn else None,
+        )
+
+    def _evidence_coverage(self, enrichment: EnrichmentResult) -> float:
+        """How much of the possible enrichment picture we actually have, 0-100.
+
+        A simple, documented weighting — not itself a model output. Each
+        provider contributes a fixed share; a domain with no certificate on
+        file (common and not inherently suspicious) will always show less
+        than full coverage, which is the honest answer.
+        """
+        coverage = 0.0
+        if enrichment.dns and enrichment.dns.records:
+            coverage += 25
+        if enrichment.rdap and enrichment.rdap.registrar:
+            coverage += 25
+        if enrichment.certificate_transparency and enrichment.certificate_transparency.certificate:
+            coverage += 25
+        if enrichment.asn:
+            coverage += 25
+        return coverage
+
+    def _summary_text(self, hostname: str, risk_category: RiskCategory) -> str:
+        if risk_category == RiskCategory.CRITICAL:
+            return (
+                f"{hostname} exhibits strong, corroborated indicators of active phishing infrastructure, "
+                "including brand impersonation and newly provisioned hosting."
+            )
+        if risk_category == RiskCategory.HIGH_RISK:
+            return f"{hostname} shows multiple concerning signals across URL semantics and infrastructure that are commonly associated with phishing campaigns."
+        if risk_category == RiskCategory.SUSPICIOUS:
+            return f"{hostname} has a small number of signals that warrant caution, though no single indicator is conclusive on its own."
+        if risk_category == RiskCategory.GUARDED:
+            return f"{hostname} shows minor signals worth noting, but nothing that individually or collectively points to malicious intent."
+        return f"{hostname} was not associated with meaningful semantic or infrastructure risk indicators at the time of analysis."
