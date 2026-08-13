@@ -1,0 +1,107 @@
+"use client";
+
+import { useId, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronsUpDown, Terminal } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { SectionHeader } from "@/components/common/section-header";
+import { Divider } from "@/components/common/divider";
+import { formatDate, NOT_AVAILABLE } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { InvestigationResult } from "@/types/investigation";
+
+interface TechnicalAnalysisProps {
+  investigation: InvestigationResult;
+}
+
+interface FieldRow {
+  label: string;
+  value: string | undefined;
+}
+
+/** Collapsible, structured technical detail. Only ever shows fields that exist — never a fabricated value. */
+export function TechnicalAnalysis({ investigation }: TechnicalAnalysisProps) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const { infrastructure, certificate, dnsRecords } = investigation;
+
+  const nameservers = dnsRecords.filter((r) => r.type === "NS").map((r) => r.value);
+
+  const rows: FieldRow[] = [
+    { label: "Domain", value: investigation.domain },
+    { label: "IP address", value: infrastructure.ipAddress },
+    { label: "ASN", value: infrastructure.asn && infrastructure.asnOrganization ? `${infrastructure.asn} — ${infrastructure.asnOrganization}` : infrastructure.asn },
+    { label: "Registrar", value: infrastructure.registrar },
+    { label: "Nameservers", value: nameservers.length > 0 ? nameservers.join(", ") : undefined },
+    { label: "Certificate issuer", value: certificate?.issuer },
+    {
+      label: "Certificate validity",
+      value: certificate ? `${formatDate(certificate.validFrom)} – ${formatDate(certificate.validTo)}` : undefined,
+    },
+    {
+      label: "Domain age / first observed",
+      value:
+        infrastructure.domainAgeDays !== undefined && infrastructure.registeredOn
+          ? `${infrastructure.domainAgeDays} days (since ${formatDate(infrastructure.registeredOn)})`
+          : infrastructure.registeredOn
+            ? formatDate(infrastructure.registeredOn)
+            : undefined,
+    },
+    { label: "Related domain count", value: `${investigation.relatedDomainsTotal}` },
+  ];
+
+  return (
+    <Card className="p-6">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className="group flex w-full items-start justify-between gap-4 text-left"
+      >
+        <SectionHeader
+          title="Technical analysis"
+          description="Raw registration, hosting, and certificate facts."
+          icon={<Terminal className="size-4" aria-hidden />}
+        />
+        <ChevronsUpDown
+          className={cn(
+            "mt-1 size-4 shrink-0 text-muted-foreground transition-colors duration-150 group-hover:text-foreground",
+            expanded && "text-foreground",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded ? (
+          <motion.div
+            id={panelId}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="overflow-hidden"
+          >
+            <Divider className="my-5" />
+            <dl className="divide-y divide-border">
+              {rows.map((row) => (
+                <div key={row.label} className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                  <dt className="text-sm text-muted-foreground">{row.label}</dt>
+                  <dd
+                    className={cn(
+                      "text-right font-mono text-sm",
+                      row.value ? "text-foreground" : "text-muted-foreground italic",
+                    )}
+                  >
+                    {row.value ?? NOT_AVAILABLE}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </Card>
+  );
+}

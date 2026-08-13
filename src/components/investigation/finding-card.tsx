@@ -1,0 +1,91 @@
+"use client";
+
+import { useId, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown, ClipboardList, Lightbulb } from "lucide-react";
+import { StatusBadge } from "@/components/common/status-badge";
+import { Divider } from "@/components/common/divider";
+import { EvidenceList } from "@/components/investigation/evidence-list";
+import { FINDING_SEVERITY_DISPLAY } from "@/lib/risk";
+import { cn } from "@/lib/utils";
+import { Finding } from "@/types/investigation";
+
+interface FindingCardProps {
+  finding: Finding;
+  defaultExpanded?: boolean;
+}
+
+/** A single expandable finding: id, severity, summary, and — when expanded — rationale, recommendation, and evidence. */
+export function FindingCard({ finding, defaultExpanded = false }: FindingCardProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const panelId = useId();
+  const evidenceCount = finding.evidence.length;
+  const severity = FINDING_SEVERITY_DISPLAY[finding.severity];
+
+  return (
+    <div className="relative overflow-hidden rounded-md border border-border">
+      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", severity.dotClassName)} />
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className="flex w-full items-start justify-between gap-4 py-3.5 pr-4 pl-5 text-left transition-colors hover:bg-muted/40"
+      >
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] tracking-wide text-muted-foreground">{finding.id}</span>
+            <StatusBadge display={severity} size="sm" />
+          </div>
+          <p className="text-sm font-semibold text-foreground">{finding.title}</p>
+          <p className="text-sm text-muted-foreground">{finding.description}</p>
+          <p className="text-xs text-muted-foreground">
+            Evidence · {evidenceCount} observation{evidenceCount === 1 ? "" : "s"}
+          </p>
+        </div>
+        <ChevronDown
+          className={cn(
+            "mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            expanded && "rotate-180",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded ? (
+          <motion.div
+            id={panelId}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="overflow-hidden bg-muted/25"
+          >
+            <Divider />
+            <div className="space-y-4 py-4 pr-4 pl-5">
+              <div className="flex gap-2.5">
+                <Lightbulb className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Why it matters</p>
+                  <p className="mt-1 text-sm text-foreground">{finding.whyItMatters}</p>
+                </div>
+              </div>
+              <div className="flex gap-2.5">
+                <ClipboardList className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Recommendation</p>
+                  <p className="mt-1 text-sm text-foreground">{finding.recommendation}</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Evidence items</p>
+                <EvidenceList items={finding.evidence} variant="rows" className="mt-2" />
+              </div>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+}

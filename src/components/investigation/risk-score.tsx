@@ -1,0 +1,54 @@
+import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
+import { cn } from "@/lib/utils";
+import { RiskCategory } from "@/types/investigation";
+
+interface RiskScoreProps {
+  riskScore: number;
+  riskCategory: RiskCategory;
+  confidence: number;
+  evidenceCoverage: number;
+  className?: string;
+}
+
+function CompactStat({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+        <p className="font-mono text-sm font-medium text-foreground">{Math.round(value)}%</p>
+      </div>
+      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-foreground/60" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The quantitative anchor of a result: a large risk score with its threat
+ * label, plus confidence and evidence coverage as compact supporting bars —
+ * not three equal-weight tiles. No circular gauge; the number does the work.
+ */
+export function RiskScore({ riskScore, riskCategory, confidence, evidenceCoverage, className }: RiskScoreProps) {
+  const display = RISK_CATEGORY_DISPLAY[riskCategory];
+
+  return (
+    <div className={cn("flex flex-col gap-5", className)}>
+      <div>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-6xl font-semibold tracking-tight tabular-nums text-foreground">
+            {Math.round(riskScore)}
+          </span>
+          <span className="text-lg font-medium text-muted-foreground">/100</span>
+        </div>
+        <p className={cn("mt-1 text-sm font-semibold tracking-wide uppercase", display.textClassName)}>
+          {display.label}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
+        <CompactStat label="Confidence" value={confidence} />
+        <CompactStat label="Evidence coverage" value={evidenceCoverage} />
+      </div>
+    </div>
+  );
+}

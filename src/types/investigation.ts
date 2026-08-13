@@ -1,0 +1,281 @@
+/**
+ * Domain model for PhishScan investigations.
+ *
+ * This module intentionally has zero knowledge of how results are produced
+ * (mock data today, a machine-learning backend later). UI code should only
+ * ever depend on the types in this file, never on service/transport details.
+ */
+
+/**
+ * The overall risk category derived from a URL's risk score, ordered from
+ * least to most severe. This is a UI presentation bucket, not a claim of a
+ * scientifically validated threshold.
+ *
+ * Numeric severity ordering is derived from this array, not hard-coded
+ * elsewhere, so keep the order authoritative.
+ */
+export enum RiskCategory {
+  Low = "low",
+  Guarded = "guarded",
+  Suspicious = "suspicious",
+  HighRisk = "high_risk",
+  Critical = "critical",
+}
+
+/** Authoritative severity ordering, least to most severe. */
+export const RISK_CATEGORY_ORDER: readonly RiskCategory[] = [
+  RiskCategory.Low,
+  RiskCategory.Guarded,
+  RiskCategory.Suspicious,
+  RiskCategory.HighRisk,
+  RiskCategory.Critical,
+] as const;
+
+/**
+ * The model's high-level classification of the URL. This is distinct from
+ * `RiskCategory`: classification is "what we believe this is", while risk
+ * category is "how severe the score is". The two are correlated but not
+ * interchangeable — a `Suspicious` classification can still land in a
+ * `HighRisk` score bucket, for example.
+ */
+export enum Classification {
+  Legitimate = "legitimate",
+  Suspicious = "suspicious",
+  Phishing = "phishing",
+}
+
+/**
+ * Severity used for individual signals/reasons, which is a superset of
+ * RiskCategory (a single signal can also be purely informational).
+ */
+export enum SignalSeverity {
+  Info = "info",
+  Low = "low",
+  Suspicious = "suspicious",
+  HighRisk = "high_risk",
+  Critical = "critical",
+}
+
+/**
+ * Severity used for structured Findings. Deliberately a distinct vocabulary
+ * from `SignalSeverity` (findings use "Medium", not "Suspicious") — findings
+ * are a curated, human-facing summary rather than a raw signal feed.
+ */
+export enum Severity {
+  Low = "low",
+  Medium = "medium",
+  High = "high",
+  Critical = "critical",
+}
+
+/** Authoritative severity ordering for findings, least to most severe. */
+export const SEVERITY_ORDER: readonly Severity[] = [
+  Severity.Low,
+  Severity.Medium,
+  Severity.High,
+  Severity.Critical,
+] as const;
+
+/**
+ * How much usable infrastructure information (DNS, certificates, hosting
+ * history, related domains, ...) was actually available for this
+ * investigation. Limited context is a statement about data availability,
+ * not a statement about safety.
+ */
+export enum GraphContextStrength {
+  Limited = "limited",
+  Moderate = "moderate",
+  Rich = "rich",
+}
+
+export enum InvestigationStatus {
+  Idle = "idle",
+  Pending = "pending",
+  InProgress = "in_progress",
+  Completed = "completed",
+  Failed = "failed",
+}
+
+export enum SignalCategory {
+  UrlSemantics = "url_semantics",
+  Infrastructure = "infrastructure",
+  Certificate = "certificate",
+  Dns = "dns",
+  Reputation = "reputation",
+}
+
+export interface EvidenceSignal {
+  id: string;
+  category: SignalCategory;
+  label: string;
+  description: string;
+  severity: SignalSeverity;
+  /** Optional supporting detail, e.g. the raw value that triggered this signal. */
+  detail?: string;
+}
+
+export interface StructuredReason {
+  id: string;
+  label: string;
+  description: string;
+  severity: SignalSeverity;
+  /** Relative contribution to the risk score, 0-1. */
+  weight: number;
+}
+
+/**
+ * A single observed fact backing a finding (or the investigation as a
+ * whole) — a fact, not a judgment. `source` names where it came from
+ * (e.g. "DNS", "Certificate transparency") when that's meaningful to show.
+ */
+export interface Evidence {
+  type: string;
+  label: string;
+  value: string;
+  source?: string;
+}
+
+/**
+ * A curated, human-facing finding: the unit the Key Findings section
+ * renders. Distinct from `EvidenceSignal`, which is a raw per-check signal.
+ */
+export interface Finding {
+  id: string;
+  severity: Severity;
+  title: string;
+  description: string;
+  evidence: Evidence[];
+  whyItMatters: string;
+  recommendation: string;
+}
+
+export type InfrastructureNodeType =
+  | "domain"
+  | "ip"
+  | "asn"
+  | "registrar"
+  | "certificate"
+  | "nameserver";
+
+export interface InfrastructureNode {
+  id: string;
+  type: InfrastructureNodeType;
+  label: string;
+  /** Short sub-label shown under the node, e.g. an ASN number or country. */
+  meta?: string;
+  /** Whether this node is the subject URL's own domain. */
+  isSubject?: boolean;
+  severity?: SignalSeverity;
+}
+
+export type InfrastructureRelation =
+  | "resolves_to"
+  | "shares_asn"
+  | "shares_certificate"
+  | "shares_registrar"
+  | "shares_nameserver"
+  | "related_domain";
+
+export interface InfrastructureEdge {
+  id: string;
+  source: string;
+  target: string;
+  relation: InfrastructureRelation;
+  label?: string;
+}
+
+export interface InfrastructureGraph {
+  nodes: InfrastructureNode[];
+  edges: InfrastructureEdge[];
+}
+
+export interface CertificateInfo {
+  issuer: string;
+  subject: string;
+  validFrom: string;
+  validTo: string;
+  serialNumber: string;
+  isSelfSigned: boolean;
+  daysUntilExpiry: number;
+}
+
+export interface DnsRecord {
+  type: "A" | "AAAA" | "MX" | "TXT" | "NS" | "CNAME";
+  value: string;
+  ttl: number;
+}
+
+export interface RelatedDomain {
+  domain: string;
+  relation: InfrastructureRelation;
+  riskCategory: RiskCategory;
+}
+
+export interface InvestigationSummary {
+  registrar?: string;
+  registeredOn?: string;
+  domainAgeDays?: number;
+  ipAddress?: string;
+  asn?: string;
+  asnOrganization?: string;
+  country?: string;
+  hostingProvider?: string;
+}
+
+/**
+ * The complete, backend-agnostic result of investigating a single URL.
+ */
+export interface InvestigationResult {
+  id: string;
+  url: string;
+  domain: string;
+  status: InvestigationStatus;
+  /** What the model believes this URL is. */
+  classification: Classification;
+  /** Which severity bucket the risk score falls into (see `RiskCategory`). */
+  riskCategory: RiskCategory;
+  /** 0-100, higher is riskier. */
+  riskScore: number;
+  /** 0-100, model's confidence in the verdict. */
+  modelConfidence: number;
+  /** 0-100, how much corroborating evidence was available. */
+  evidenceCoverage: number;
+  /** 0-100, strength of the URL-semantics model's signal. */
+  semanticScore: number;
+  /** 0-100, strength of the infrastructure/graph model's signal. */
+  graphSignal: number;
+  /** How much usable infrastructure context was available (not a safety signal). */
+  graphContextStrength: GraphContextStrength;
+  submittedAt: string;
+  completedAt?: string;
+  summary: string;
+  infrastructure: InvestigationSummary;
+  findings: Finding[];
+  semanticSignals: EvidenceSignal[];
+  infrastructureSignals: EvidenceSignal[];
+  reasons: StructuredReason[];
+  infrastructureGraph: InfrastructureGraph;
+  certificate?: CertificateInfo;
+  dnsRecords: DnsRecord[];
+  /** A sample of related domains for display; see `relatedDomainsTotal` for the full count. */
+  relatedDomains: RelatedDomain[];
+  /** Total related domains found across the infrastructure graph (may exceed `relatedDomains.length`). */
+  relatedDomainsTotal: number;
+  /** Of the related domains, how many carry a Suspicious-or-worse risk category. */
+  suspiciousNeighborsCount: number;
+  /** True when this record was produced by mock data, not a real backend. */
+  isMock: true;
+}
+
+export interface InvestigationRequest {
+  url: string;
+}
+
+export interface SecurityReport {
+  id: string;
+  investigationId: string;
+  generatedAt: string;
+  title: string;
+  /** Rendered markdown body of the report. */
+  markdown: string;
+}

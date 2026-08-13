@@ -1,0 +1,178 @@
+import { ShieldAlert, ShieldCheck, ShieldQuestionMark, type LucideIcon } from "lucide-react";
+import { Classification, GraphContextStrength, RiskCategory, Severity, SignalSeverity } from "@/types/investigation";
+
+/**
+ * Single source of truth for how risk levels are labeled, colored, and
+ * iconified. Never hard-code verdict copy or colors in components — import
+ * this config instead so severity treatment stays consistent everywhere.
+ */
+
+export interface SeverityDisplay {
+  label: string;
+  shortLabel: string;
+  description: string;
+  /** Tailwind classes for a solid badge (text + background + border). */
+  badgeClassName: string;
+  /** Tailwind text-color class, for use in charts/metrics. */
+  textClassName: string;
+  /** Tailwind class for a small solid dot indicator. */
+  dotClassName: string;
+  /** Tailwind class for a meter/progress-bar fill. */
+  fillClassName: string;
+}
+
+/**
+ * Risk category display config, keyed by score bucket. Ordered least to
+ * most severe. These are UI categories only, not scientifically validated
+ * thresholds.
+ */
+export const RISK_CATEGORY_DISPLAY: Record<RiskCategory, SeverityDisplay> = {
+  [RiskCategory.Low]: {
+    label: "Low",
+    shortLabel: "LOW",
+    description: "No meaningful evidence of malicious intent was found.",
+    badgeClassName:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900",
+    textClassName: "text-emerald-600 dark:text-emerald-400",
+    dotClassName: "bg-emerald-500",
+    fillClassName: "bg-emerald-500",
+  },
+  [RiskCategory.Guarded]: {
+    label: "Guarded",
+    shortLabel: "GUARDED",
+    description: "Minor signals were observed, none individually conclusive.",
+    badgeClassName:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-900",
+    textClassName: "text-sky-600 dark:text-sky-400",
+    dotClassName: "bg-sky-500",
+    fillClassName: "bg-sky-500",
+  },
+  [RiskCategory.Suspicious]: {
+    label: "Suspicious",
+    shortLabel: "SUSPICIOUS",
+    description: "Some signals warrant caution before trusting this URL.",
+    badgeClassName:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-900",
+    textClassName: "text-amber-600 dark:text-amber-400",
+    dotClassName: "bg-amber-500",
+    fillClassName: "bg-amber-500",
+  },
+  [RiskCategory.HighRisk]: {
+    label: "High Risk",
+    shortLabel: "HIGH RISK",
+    description: "Multiple corroborating signals indicate likely malicious intent.",
+    badgeClassName:
+      "bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/40 dark:text-orange-400 dark:border-orange-900",
+    textClassName: "text-orange-600 dark:text-orange-400",
+    dotClassName: "bg-orange-500",
+    fillClassName: "bg-orange-500",
+  },
+  [RiskCategory.Critical]: {
+    label: "Critical",
+    shortLabel: "CRITICAL",
+    description: "Strong, high-confidence evidence of active phishing infrastructure.",
+    badgeClassName:
+      "bg-red-50 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900",
+    textClassName: "text-red-600 dark:text-red-400",
+    dotClassName: "bg-red-500",
+    fillClassName: "bg-red-500",
+  },
+};
+
+/** UI risk scale. Categories only — not a scientifically validated threshold table. */
+export function riskCategoryFromScore(score: number): RiskCategory {
+  if (score >= 80) return RiskCategory.Critical;
+  if (score >= 60) return RiskCategory.HighRisk;
+  if (score >= 40) return RiskCategory.Suspicious;
+  if (score >= 20) return RiskCategory.Guarded;
+  return RiskCategory.Low;
+}
+
+/**
+ * Classification display config. Classification is "what we believe this
+ * is" (a coarse, human-facing label), distinct from the numeric risk
+ * category — see the `Classification` doc comment in the domain model.
+ */
+export interface ClassificationDisplay {
+  label: string;
+  icon: LucideIcon;
+  textClassName: string;
+}
+
+export const CLASSIFICATION_DISPLAY: Record<Classification, ClassificationDisplay> = {
+  [Classification.Legitimate]: {
+    label: "Legitimate",
+    icon: ShieldCheck,
+    textClassName: "text-emerald-600 dark:text-emerald-400",
+  },
+  [Classification.Suspicious]: {
+    label: "Suspicious",
+    icon: ShieldQuestionMark,
+    textClassName: "text-amber-600 dark:text-amber-400",
+  },
+  [Classification.Phishing]: {
+    label: "Phishing",
+    icon: ShieldAlert,
+    textClassName: "text-red-600 dark:text-red-400",
+  },
+};
+
+/** Coarser display config for individual evidence signals/reasons. */
+export const SIGNAL_SEVERITY_DISPLAY: Record<SignalSeverity, SeverityDisplay> = {
+  [SignalSeverity.Info]: {
+    label: "Info",
+    shortLabel: "INFO",
+    description: "Informational only.",
+    textClassName: "text-muted-foreground",
+    dotClassName: "bg-slate-400",
+    fillClassName: "bg-slate-400",
+    badgeClassName:
+      "bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900/40 dark:text-slate-400 dark:border-slate-800",
+  },
+  [SignalSeverity.Low]: RISK_CATEGORY_DISPLAY[RiskCategory.Low],
+  [SignalSeverity.Suspicious]: RISK_CATEGORY_DISPLAY[RiskCategory.Suspicious],
+  [SignalSeverity.HighRisk]: RISK_CATEGORY_DISPLAY[RiskCategory.HighRisk],
+  [SignalSeverity.Critical]: RISK_CATEGORY_DISPLAY[RiskCategory.Critical],
+};
+
+/**
+ * Display config for Finding severity. Intentionally its own labels
+ * ("Medium" has no equivalent in `SignalSeverity`) even though the color
+ * treatment borrows from the analogous risk category for visual consistency.
+ */
+export const FINDING_SEVERITY_DISPLAY: Record<Severity, SeverityDisplay> = {
+  [Severity.Low]: { ...RISK_CATEGORY_DISPLAY[RiskCategory.Low], label: "Low", shortLabel: "LOW" },
+  [Severity.Medium]: {
+    ...RISK_CATEGORY_DISPLAY[RiskCategory.Suspicious],
+    label: "Medium",
+    shortLabel: "MEDIUM",
+  },
+  [Severity.High]: { ...RISK_CATEGORY_DISPLAY[RiskCategory.HighRisk], label: "High", shortLabel: "HIGH" },
+  [Severity.Critical]: {
+    ...RISK_CATEGORY_DISPLAY[RiskCategory.Critical],
+    label: "Critical",
+    shortLabel: "CRITICAL",
+  },
+};
+
+export interface GraphContextDisplay {
+  label: string;
+  textClassName: string;
+}
+
+/** Graph context strength is about data availability, never about safety. */
+export const GRAPH_CONTEXT_DISPLAY: Record<GraphContextStrength, GraphContextDisplay> = {
+  [GraphContextStrength.Limited]: { label: "Limited", textClassName: "text-amber-600 dark:text-amber-400" },
+  [GraphContextStrength.Moderate]: { label: "Moderate", textClassName: "text-sky-600 dark:text-sky-400" },
+  [GraphContextStrength.Rich]: { label: "Rich", textClassName: "text-emerald-600 dark:text-emerald-400" },
+};
+
+/** Shared tone→color mapping for plain numeric metrics (Metric, MetricCard). */
+export const METRIC_TONE_CLASSNAME = {
+  default: "text-foreground",
+  positive: "text-emerald-600 dark:text-emerald-400",
+  warning: "text-amber-600 dark:text-amber-400",
+  negative: "text-red-600 dark:text-red-400",
+} as const;
+
+export type MetricTone = keyof typeof METRIC_TONE_CLASSNAME;
