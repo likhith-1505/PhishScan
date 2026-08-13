@@ -5,19 +5,19 @@ import { motion } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Container } from "@/components/layout/container";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
+import { InvestigationWorkspace } from "@/components/investigation/investigation-workspace";
 import { InvestigationHeader } from "@/components/investigation/investigation-header";
 import { EvidenceSection } from "@/components/investigation/evidence-section";
 import { FindingList } from "@/components/investigation/finding-list";
+import { InfrastructureGraph } from "@/components/investigation/infrastructure-graph";
 import { ReasonsList } from "@/components/investigation/reasons-list";
 import { SemanticAnalysisCard } from "@/components/investigation/semantic-analysis-card";
-import { SignalComparison } from "@/components/investigation/signal-comparison";
-import { GraphContextCard } from "@/components/investigation/graph-context-card";
+import { ModelEvidence } from "@/components/investigation/signal-comparison";
 import { TechnicalAnalysis } from "@/components/investigation/technical-analysis";
 import { InvestigationActions } from "@/components/investigation/investigation-actions";
 import { ReportPanel } from "@/components/investigation/report-panel";
 import { InvestigationLoading } from "@/components/investigation/investigation-loading";
 import { InvestigationError } from "@/components/investigation/investigation-error";
-import { EmptyState } from "@/components/common/empty-state";
 import { useInvestigateUrl } from "@/hooks/use-investigation";
 import { extractHostnameGuess } from "@/lib/url";
 
@@ -51,25 +51,23 @@ export function InvestigateWorkflow() {
     if (urlParam) mutate(urlParam);
   }
 
+  if (!hasStarted) {
+    return (
+      <Container className="py-8">
+        <InvestigationWorkspace onSubmit={handleSubmit} isLoading={isPending} />
+      </Container>
+    );
+  }
+
   return (
     <Container className="py-8">
-      {hasStarted ? (
-        <UrlInputForm
-          onSubmit={handleSubmit}
-          isLoading={isPending}
-          defaultValue={urlParam ?? ""}
-          variant="compact"
-          className="mb-6 max-w-xl"
-        />
-      ) : (
-        <div className="mb-8 max-w-2xl">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">Investigate a URL</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Submit a URL to analyze its semantics, infrastructure, and supporting evidence.
-          </p>
-          <UrlInputForm onSubmit={handleSubmit} isLoading={isPending} variant="compact" className="mt-4" />
-        </div>
-      )}
+      <UrlInputForm
+        onSubmit={handleSubmit}
+        isLoading={isPending}
+        defaultValue={urlParam ?? ""}
+        variant="compact"
+        className="mb-6 max-w-xl"
+      />
 
       {isPending ? (
         <InvestigationLoading domain={urlParam ? extractHostnameGuess(urlParam) : undefined} />
@@ -90,26 +88,22 @@ export function InvestigateWorkflow() {
 
           <EvidenceSection investigation={investigation} />
 
-          <FindingList findings={investigation.findings} />
-
-          <GraphContextCard
-            graph={investigation.infrastructureGraph}
-            graphSignal={investigation.graphSignal}
-            graphContextStrength={investigation.graphContextStrength}
-            relatedDomainsTotal={investigation.relatedDomainsTotal}
-            suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
-          />
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <FindingList findings={investigation.findings} />
+            <InfrastructureGraph graph={investigation.infrastructureGraph} canvasHeightClassName="h-[36rem]" />
+          </div>
 
           <ReasonsList reasons={investigation.reasons} />
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <SemanticAnalysisCard score={investigation.semanticScore} signals={investigation.semanticSignals} />
-            <SignalComparison
-              semanticScore={investigation.semanticScore}
-              graphSignal={investigation.graphSignal}
-              graphContextStrength={investigation.graphContextStrength}
-            />
-          </div>
+          <SemanticAnalysisCard score={investigation.semanticScore} signals={investigation.semanticSignals} />
+
+          <ModelEvidence
+            semanticScore={investigation.semanticScore}
+            graphSignal={investigation.graphSignal}
+            graphContextStrength={investigation.graphContextStrength}
+            graph={investigation.infrastructureGraph}
+            relatedDomainCount={investigation.relatedDomains.length}
+          />
 
           <TechnicalAnalysis investigation={investigation} />
 
@@ -119,12 +113,7 @@ export function InvestigateWorkflow() {
             <ReportPanel investigationId={investigation.id} domain={investigation.domain} />
           </div>
         </motion.div>
-      ) : (
-        <EmptyState
-          title="No investigation yet"
-          description="Paste a URL above to see its verdict, evidence, and infrastructure relationships."
-        />
-      )}
+      ) : null}
     </Container>
   );
 }

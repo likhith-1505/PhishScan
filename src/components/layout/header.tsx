@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { href: "/investigate", label: "Investigate" },
-  { href: "/research", label: "Research" },
+  { href: "/research", label: "Intelligence" },
 ] as const;
 
 export function Header() {
@@ -52,10 +52,10 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Button asChild size="sm" className="gap-1.5">
+          <Button asChild size="sm" className="gap-1">
             <Link href="/investigate">
-              <Search className="size-3.5" aria-hidden />
-              Investigate
+              <Plus className="size-3.5" aria-hidden />
+              New Investigation
             </Link>
           </Button>
         </div>

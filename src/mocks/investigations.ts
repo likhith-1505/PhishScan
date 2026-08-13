@@ -395,6 +395,11 @@ function buildFindings(profile: DomainProfile, siblingDomains: string[]): Findin
   return findings;
 }
 
+/** Kept as one function so the graph's nameserver node always matches the DNS records panel. */
+function primaryNameservers(profile: DomainProfile): [string, string] {
+  return profile.usesFreeTld ? ["ns1.bulkdns-cheap.net", "ns2.bulkdns-cheap.net"] : ["ns1.cloudflare.com", "ns2.cloudflare.com"];
+}
+
 function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCategory: RiskCategory): InfrastructureGraph {
   const domainNode: InfrastructureNode = {
     id: "node_domain",
@@ -433,12 +438,20 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     severity: profile.isSelfSigned ? SignalSeverity.HighRisk : SignalSeverity.Info,
   };
 
-  const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode];
+  const nameserverNode: InfrastructureNode = {
+    id: "node_nameserver",
+    type: "nameserver",
+    label: primaryNameservers(profile)[0],
+    meta: "Nameserver",
+  };
+
+  const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode, nameserverNode];
   const edges: InfrastructureEdge[] = [
     { id: nextId("edge"), source: domainNode.id, target: ipNode.id, relation: "resolves_to", label: "resolves to" },
     { id: nextId("edge"), source: ipNode.id, target: asnNode.id, relation: "shares_asn", label: "announced by" },
-    { id: nextId("edge"), source: domainNode.id, target: registrarNode.id, relation: "shares_registrar", label: "registered via" },
-    { id: nextId("edge"), source: domainNode.id, target: certNode.id, relation: "shares_certificate", label: "secured by" },
+    { id: nextId("edge"), source: domainNode.id, target: registrarNode.id, relation: "shares_registrar", label: "registered with" },
+    { id: nextId("edge"), source: domainNode.id, target: certNode.id, relation: "shares_certificate", label: "presents cert" },
+    { id: nextId("edge"), source: domainNode.id, target: nameserverNode.id, relation: "shares_nameserver", label: "delegated to" },
   ];
 
   if (profile.hasBrandLookalike || profile.usesFreeTld) {
@@ -453,10 +466,10 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
       });
       edges.push({
         id: nextId("edge"),
-        source: ipNode.id,
+        source: domainNode.id,
         target: siblingId,
-        relation: "resolves_to",
-        label: "shares IP",
+        relation: "related_domain",
+        label: "structurally identical to",
       });
     }
   }
@@ -477,10 +490,11 @@ function buildCertificate(profile: DomainProfile): CertificateInfo {
 }
 
 function buildDnsRecords(profile: DomainProfile, seed: number): DnsRecord[] {
+  const [ns1, ns2] = primaryNameservers(profile);
   return [
     { type: "A", value: `${(seed % 200) + 10}.${(seed % 90) + 10}.${(seed % 250) + 1}.${(seed % 254) + 1}`, ttl: 300 },
-    { type: "NS", value: profile.usesFreeTld ? "ns1.bulkdns-cheap.net" : "ns1.cloudflare.com", ttl: 3600 },
-    { type: "NS", value: profile.usesFreeTld ? "ns2.bulkdns-cheap.net" : "ns2.cloudflare.com", ttl: 3600 },
+    { type: "NS", value: ns1, ttl: 3600 },
+    { type: "NS", value: ns2, ttl: 3600 },
     { type: "MX", value: profile.usesFreeTld ? "mail.bulkdns-cheap.net" : "aspmx.l.google.com", ttl: 3600 },
     { type: "TXT", value: "v=spf1 -all", ttl: 3600 },
   ];

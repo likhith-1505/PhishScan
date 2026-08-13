@@ -3,7 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
-import { truncateMiddle } from "@/lib/format";
+import { formatDateTime, truncateMiddle } from "@/lib/format";
 import { InvestigationResult } from "@/types/investigation";
 
 interface InvestigationHeaderProps {
@@ -32,6 +32,9 @@ export function InvestigationHeader({ investigation }: InvestigationHeaderProps)
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Target</p>
             <p className="font-mono text-sm text-foreground sm:text-base" title={investigation.url}>
               {truncateMiddle(investigation.url, 64)}
+            </p>
+            <p className="mt-1 font-mono text-xs text-muted-foreground">
+              {investigation.id} · {formatDateTime(investigation.completedAt ?? investigation.submittedAt)}
             </p>
           </div>
           <VerdictBadge riskCategory={investigation.riskCategory} classification={investigation.classification} />

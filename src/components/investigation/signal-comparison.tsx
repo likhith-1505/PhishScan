@@ -4,15 +4,23 @@ import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
 import { cn } from "@/lib/utils";
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
-import { GraphContextStrength } from "@/types/investigation";
+import { GraphContextStrength, InfrastructureGraph } from "@/types/investigation";
 
-interface SignalComparisonProps {
+interface ModelEvidenceProps {
   semanticScore: number;
   graphSignal: number;
   graphContextStrength: GraphContextStrength;
+  graph: InfrastructureGraph;
+  relatedDomainCount: number;
 }
 
 const SEGMENT_COUNT = 10;
+
+const DENSITY_LABEL: Record<GraphContextStrength, string> = {
+  [GraphContextStrength.Limited]: "Low neighbourhood density",
+  [GraphContextStrength.Moderate]: "Moderate neighbourhood density",
+  [GraphContextStrength.Rich]: "High neighbourhood density",
+};
 
 function SignalSegments({ value }: { value: number }) {
   const filled = Math.round((Math.max(0, Math.min(100, value)) / 100) * SEGMENT_COUNT);
@@ -26,19 +34,28 @@ function SignalSegments({ value }: { value: number }) {
 }
 
 /**
- * A compact, at-a-glance comparison of the two independent model signals
- * plus how much infrastructure context backed the graph signal. These are
- * model signal strengths, not calibrated probabilities, and are not
- * directly equivalent to one another.
+ * The independent model signals behind the verdict — semantic, infrastructure,
+ * and how much graph context actually backed the infrastructure read. These
+ * are model signal strengths, not calibrated probabilities, and are not
+ * directly equivalent to one another. Limited graph context is a statement
+ * about data availability, not a safety signal — the copy here says so
+ * explicitly rather than letting a reader infer it.
  */
-export function SignalComparison({ semanticScore, graphSignal, graphContextStrength }: SignalComparisonProps) {
+export function ModelEvidence({
+  semanticScore,
+  graphSignal,
+  graphContextStrength,
+  graph,
+  relatedDomainCount,
+}: ModelEvidenceProps) {
   const context = GRAPH_CONTEXT_DISPLAY[graphContextStrength];
+  const relationshipCount = graph.edges.length;
 
   return (
     <Card className="p-6">
       <SectionHeader
-        title="Signal comparison"
-        description="Model signal strengths — not directly comparable probabilities."
+        title="Model evidence"
+        description="Independent signals behind the verdict — not directly comparable probabilities."
         icon={<GitCompare className="size-4" aria-hidden />}
       />
       <div className="mt-5 grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -61,6 +78,15 @@ export function SignalComparison({ semanticScore, graphSignal, graphContextStren
         <div className="pt-4 sm:px-6 sm:pt-0">
           <p className={cn("text-2xl font-semibold tracking-tight", context.textClassName)}>{context.label}</p>
           <p className="mt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Graph context</p>
+          <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            <li>
+              {relationshipCount} meaningful relationship{relationshipCount === 1 ? "" : "s"}
+            </li>
+            <li>
+              {relatedDomainCount} related domain{relatedDomainCount === 1 ? "" : "s"}
+            </li>
+            <li>{DENSITY_LABEL[graphContextStrength]}</li>
+          </ul>
         </div>
       </div>
       <Divider className="my-4" />

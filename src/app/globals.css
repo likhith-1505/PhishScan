@@ -55,10 +55,11 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  /* Restrained indigo/electric-blue product accent — reserved for system
+  /* A deliberately violet-leaning electric indigo — distinct from the
+     generic corporate blue this used to be — reserved for system
      interactions (primary controls, active nav, focus, links, graph "system"
      nodes). Never used for threat severity; see lib/risk.ts for those. */
-  --brand: oklch(0.546 0.211 264.6);
+  --brand: oklch(0.55 0.233 280);
   --brand-foreground: oklch(0.985 0 0);
   --primary: var(--brand);
   --primary-foreground: var(--brand-foreground);
@@ -71,7 +72,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.703 0.135 264.6);
+  --ring: oklch(0.703 0.14 280);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -97,7 +98,7 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --brand: oklch(0.623 0.199 264.6);
+  --brand: oklch(0.635 0.22 280);
   --brand-foreground: oklch(0.985 0 0);
   --primary: var(--brand);
   --primary-foreground: var(--brand-foreground);
@@ -110,7 +111,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.623 0.199 264.6);
+  --ring: oklch(0.635 0.22 280);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);

@@ -43,6 +43,16 @@ const NODE_TYPE_LABEL: Record<InfrastructureNodeType, string> = {
   nameserver: "Nameserver",
 };
 
+/** What the node's primary label actually represents, per type — a certificate node's label is its issuer, not an arbitrary "value". */
+const NODE_VALUE_LABEL: Record<InfrastructureNodeType, string> = {
+  domain: "Value",
+  ip: "Value",
+  asn: "Value",
+  registrar: "Value",
+  certificate: "Issuer",
+  nameserver: "Value",
+};
+
 type GraphNodeData = {
   label: string;
   meta?: string;
@@ -201,7 +211,7 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
       </div>
       <dl className="divide-y divide-border px-3.5 text-sm">
         <div className="py-2.5 first:pt-3">
-          <dt className="text-[11px] text-muted-foreground uppercase">Value</dt>
+          <dt className="text-[11px] text-muted-foreground uppercase">{NODE_VALUE_LABEL[node.type]}</dt>
           <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{node.label}</dd>
         </div>
         {node.meta ? (
@@ -290,17 +300,20 @@ export function InfrastructureGraphCanvas({ graph, showControls = false, classNa
 
 interface InfrastructureGraphProps {
   graph: InfrastructureGraphData;
+  /** Canvas height utility class, e.g. "h-96" or "h-[36rem]". */
+  canvasHeightClassName?: string;
+  className?: string;
 }
 
 /** Interactive infrastructure relationship graph, in its own titled card, for the investigate results page. */
-export function InfrastructureGraph({ graph }: InfrastructureGraphProps) {
+export function InfrastructureGraph({ graph, canvasHeightClassName = "h-96", className }: InfrastructureGraphProps) {
   return (
-    <Card className="p-6">
+    <Card className={cn("p-6", className)}>
       <SectionHeader
         title="Infrastructure graph"
         description="Relationships between this domain and its supporting infrastructure. Click a node for detail."
       />
-      <InfrastructureGraphCanvas graph={graph} showControls className="mt-4" />
+      <InfrastructureGraphCanvas graph={graph} showControls className={cn("mt-4", canvasHeightClassName)} />
     </Card>
   );
 }
