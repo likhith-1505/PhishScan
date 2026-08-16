@@ -7,3 +7,14 @@ pydantic-settings==2.15.0
 uvicorn[standard]==0.52.1
 httpx==0.28.1
 dnspython==2.8.0
+
+# --- ml/graphsage (see backend/README.md's "GraphSAGE" section) ---
+# CPU-only, deliberately: the `+cpu` local version pin only exists on
+# PyTorch's own CPU wheel index, so this can never silently resolve to the
+# much larger CUDA-enabled default build from PyPI, even with
+# --extra-index-url in play (a plain `torch==2.13.0` would be ambiguous
+# between the two indexes; `2.13.0+cpu` is not). No CUDA dependency is ever
+# pulled in as a result.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.13.0+cpu
+torch_geometric==2.8.0.post1

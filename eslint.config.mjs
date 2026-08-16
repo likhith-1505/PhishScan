@@ -12,6 +12,13 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // backend/ is a separate Python project with its own venv — never
+    // frontend lint scope. This wasn't previously reachable in practice
+    // (nothing under backend/.venv shipped a .js/.mjs file), but the
+    // ml/graphsage milestone's torch dependency does (a bundled debug
+    // viewer under torch/utils/model_dump), so this is now load-bearing
+    // rather than defensive.
+    "backend/**",
   ]),
 ]);
 

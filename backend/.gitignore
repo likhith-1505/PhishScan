@@ -11,3 +11,18 @@ htmlcov/
 .coverage
 dist/
 build/
+
+# ml/graphsage — model checkpoints, training outputs, experiment logs.
+# Tests only ever write these under pytest's tmp_path (auto-cleaned) or
+# equivalent throwaway locations — nothing here should ever need to be
+# committed. See backend/README.md's "Model serialization" section.
+*.pt
+*.pth
+*.ckpt
+/models/
+/checkpoints/
+/var/models/
+/runs/
+/mlruns/
+/wandb/
+*.tfevents.*

@@ -11,3 +11,15 @@ tests/
 *.egg-info/
 dist/
 build/
+
+# Model checkpoints/training outputs — never part of the image; see
+# backend/.gitignore and backend/README.md's "Model serialization" section.
+*.pt
+*.pth
+*.ckpt
+/models/
+/checkpoints/
+/var/models/
+/runs/
+/mlruns/
+/wandb/

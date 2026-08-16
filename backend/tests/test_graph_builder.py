@@ -44,6 +44,35 @@ class TestGraphBuilder:
         assert subject_nodes[0].type == NodeType.DOMAIN
         assert subject_nodes[0].label == "example.com"
 
+    def test_subject_node_carries_domain_age_metadata_when_rdap_available(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        enrichment = _empty_enrichment("example.com").model_copy(
+            update={
+                "rdap": RdapResult(
+                    hostname="example.com",
+                    registrar=None,
+                    registered_on=_EARLIER,
+                    domain_age_days=214,
+                    source=_source("rdap"),
+                )
+            }
+        )
+
+        graph = builder.build("example.com", enrichment)
+
+        subject = next(n for n in graph.nodes if n.is_subject)
+        assert subject.metadata["domain_age_days"] == 214
+        assert subject.metadata["registered_on"] == _EARLIER.isoformat()
+
+    def test_subject_node_has_no_domain_age_metadata_when_rdap_unavailable(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+
+        graph = builder.build("example.com", _empty_enrichment("example.com"))
+
+        subject = next(n for n in graph.nodes if n.is_subject)
+        assert "domain_age_days" not in subject.metadata
+        assert "registered_on" not in subject.metadata
+
     def test_missing_enrichment_produces_a_bare_graph(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))
         graph = builder.build("example.com", _empty_enrichment("example.com"))
@@ -255,6 +284,7 @@ class TestGraphBuilder:
 
         cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
         assert cert_node.severity == SignalSeverity.HIGH_RISK
+        assert cert_node.metadata["is_self_signed"] is True
 
     def test_certificate_node_id_prefers_ct_certificate_id(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))

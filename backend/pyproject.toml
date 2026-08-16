@@ -18,6 +18,13 @@ plugins = ["pydantic.mypy"]
 module = "tests.*"
 disallow_untyped_defs = false
 
+# torch_geometric ships no py.typed marker / type stubs (unlike torch
+# itself, which does) — this is a real gap in that library, not something
+# fixable from here.
+[[tool.mypy.overrides]]
+module = "torch_geometric.*"
+ignore_missing_imports = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -39,6 +46,7 @@ known-first-party = [
     "app",
     "config",
     "domain",
+    "ml",
     "mocks",
     "providers",
     "repositories",

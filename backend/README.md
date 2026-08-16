@@ -16,7 +16,8 @@ nothing about the orchestrator, the API layer, or the response shape has to chan
 
 ## Stack
 
-FastAPI · Pydantic v2 · pydantic-settings · uvicorn · httpx · dnspython · pytest · mypy (strict) · ruff
+FastAPI · Pydantic v2 · pydantic-settings · uvicorn · httpx · dnspython · pytest · mypy (strict) · ruff ·
+torch (CPU) · torch_geometric
 
 ## Running it
 
@@ -72,7 +73,11 @@ src/domain/            the model — enums, InvestigationResult, Finding/Evidenc
                         graph, detection signals. No knowledge of HTTP, providers, or persistence.
                         infrastructure/canonicalize.py + identity.py: pure normalization and
                         deterministic node/edge ID rules — see "Infrastructure graph" below.
-                        infrastructure/snapshot.py: the GraphSnapshot a future GraphSAGE step consumes.
+                        infrastructure/snapshot.py: the GraphSnapshot the GraphSAGE step consumes.
+src/ml/graphsage/       inductive GraphSAGE over InfrastructureGraph — feature encoding, the model,
+                        training, inference, and serialization. Depends only on domain.infrastructure;
+                        never imports providers/, services/enrichment/, or services/investigation/. Not
+                        wired into the API yet — see "GraphSAGE" below.
 src/providers/          DnsProvider, RdapProvider, CertificateTransparencyProvider, AsnProvider —
                         abstract interfaces, each with a mock implementation and a real one
                         (resolver.py, client.py, crt_sh.py, client.py). Nothing above this layer
@@ -97,10 +102,13 @@ src/api/                 request/response schemas (camelCase over the wire), rou
 src/app/                 composition root (dependencies.py) and the FastAPI app factory (main.py)
 src/mocks/               shared deterministic mock data generation (seeded by hostname)
 src/config/              environment-based settings (pydantic-settings)
-tests/                   190 tests: URL normalization, canonicalization, graph construction, graph
-                         context, graph snapshots, finding generation, fusion weighting,
-                         orchestration, the API layer, CT latency/resilience, and every real
-                         provider's parsing and error handling against a mocked DNS/HTTP boundary
+tests/                   270 tests: 197 covering URL normalization, canonicalization, graph
+                         construction, graph context, graph snapshots, finding generation, fusion
+                         weighting, orchestration, the API layer, CT latency/resilience, and every
+                         real provider's parsing and error handling against a mocked DNS/HTTP
+                         boundary; 73 under tests/ml covering feature encoding, leakage prevention,
+                         temporal filtering, sampling, the model, training, inference, and
+                         serialization — see "GraphSAGE" below
 ```
 
 `app/dependencies.py` is the only file that imports a concrete provider or detector implementation
@@ -320,6 +328,267 @@ and the `GraphContext` — the shape a future GraphSAGE training/inference step 
 No graph database is introduced for this; an in-memory domain object, built fresh per investigation,
 is deliberately all this milestone adds.
 
+## GraphSAGE
+
+`src/ml/graphsage/` turns one investigation's `InfrastructureGraph` into a fixed-size vector
+representation of the target domain, using an inductive GraphSAGE model (Hamilton, Ying & Leskovec,
+2017). Read this section's last paragraph first if nothing else: **this milestone does not improve,
+or claim to improve, phishing detection.** It implements a representation-learning method correctly
+and verifiably. Nothing here is fused with a verdict, trained on a phishing label, or exposed through
+the API yet.
+
+**Why GraphSAGE, and why inductive matters.** PhishScan's actual workload is: a domain nobody has
+ever investigated arrives, its infrastructure graph gets built for the first time, and *something*
+has to produce a representation of it immediately — there is no world where a new investigation
+target already has a row in a training-time adjacency matrix. A transductive method (a plain GCN,
+or any embedding table keyed by node identity) is the wrong shape for that: its parameters are tied
+to a fixed graph seen at training time, and it cannot represent a node it didn't see without being
+retrained. GraphSAGE instead learns aggregation *functions* — "combine a node's own features with a
+sampled summary of its neighbours' features," applied identically regardless of which node it's run
+on — so the exact same trained function runs unmodified on a domain that appeared in training and one
+that has never been seen anywhere before. That's not a claimed property here; it's what the cold-start
+test below exists to demonstrate mechanically.
+
+**Pipeline.**
+
+```
+InfrastructureGraph
+  -> GraphFeatureEncoder   (features.py — pure Python, no torch)
+  -> GraphSAGEInputBuilder (input_builder.py — first place torch appears)
+  -> GraphSAGE             (model.py)
+  -> target_domain_embedding
+  -> GraphEmbeddingResult  (embedding.py)
+```
+
+The product/API graph model (`domain.infrastructure` — `InfrastructureGraph`, `InfrastructureNode`,
+`InfrastructureEdge`, all described under "Infrastructure graph" above) never contains a tensor and
+never imports `torch`. `GraphFeatureEncoder` is the one place that reads a product graph and produces
+plain-Python feature data (`EncodedGraph` — dataclasses, floats, ints, tuples); `GraphSAGEInputBuilder`
+is the one place that turns that into `torch` tensors. Nothing downstream of the builder ever looks at
+an `InfrastructureNode` again. This split exists so the ML layer can be tested, reasoned about, and
+versioned independently of the product graph, and so a change to one never silently breaks the other's
+invariants.
+
+**Architectural isolation.** `src/ml/` depends only on `domain.infrastructure`. It never imports
+`providers/`, `services/enrichment/`, or `services/investigation/` — it has no idea DNS, RDAP, crt.sh,
+or Team Cymru exist, and no idea an HTTP request was ever made. It only ever reads an already-built
+`InfrastructureGraph`, the same object `services/graph/builder.py` already produces per investigation.
+Nothing in `services/investigation/orchestrator.py` or the API calls into `ml/` yet — that integration
+is a future milestone's job, not this one's.
+
+**Library choice.** PyTorch Geometric, chosen over DGL after directly testing both in this project's
+actual environment rather than assuming: PyG installs on CPU with zero compiled extensions needed for
+a custom `MessagePassing` layer (no `torch-scatter`/`torch-sparse` build step), and a live custom
+`MessagePassing` subclass was verified end-to-end before committing to the architecture. One graph
+learning library only — no DGL anywhere in this tree.
+
+**Node types.** Exactly the six the infrastructure graph already has — no new node type was added for
+this milestone: `domain`, `ip`, `asn`, `registrar`, `nameserver`, `tls_certificate`
+(`ml/graphsage/features.py::NODE_TYPE_ORDER`). `html_hash`/`favicon_hash` remain unused, same as in
+the product graph itself.
+
+**Edge types.** The same seven the graph builder constructs — `resolves_to`, `announced_by`,
+`registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`
+(`ml/graphsage/features.py::EDGE_TYPE_ORDER`). Message passing is homogeneous (see below), so edge
+type isn't a routing decision, but it is preserved: every message carries a learned embedding of its
+edge type, added to the neighbour's features before aggregation (`model.py::TypedSAGEConv.message`).
+
+**Heterogeneous graph handling.** This project chose *homogeneous message passing with explicit
+type encodings* over a fully heterogeneous stack (separate weight matrices per relation type,
+PyG's `HeteroConv`). Node type is a one-hot block inside every node's dense feature vector; edge type
+is injected into message passing via a learned per-edge-type embedding, as above. This was the
+simpler, more testable option, and defensible at this graph's scale — 6 node types, 7 edge types, at
+most a few dozen nodes per investigation — where a fully heterogeneous architecture (separate encoders
+and separate conv weights per relation) would add real implementation and testing surface for a
+graph this small without a demonstrated need. See `model.py`'s module docstring for the same
+reasoning in code.
+
+**Feature schema.** Every node gets one fixed-width dense vector (27 slots,
+`features.py::NODE_DENSE_FEATURE_NAMES`) plus four hashed-categorical bucket indices — fixed width
+across every node type, so one shared layer stack can process all of them homogeneously; a slot that
+doesn't apply to a given node's type is left at `0.0`, never `NaN`, never omitted.
+
+| Group | Fields | Applies to |
+|---|---|---|
+| Node type | `node_type_onehot[6]` | all |
+| Subject flag | `is_subject` | all |
+| Hostname shape | `hostname_length_scaled`, `label_count_scaled`, `subdomain_depth_scaled`, `is_punycode` | domain, nameserver |
+| Observation age | `has_first_seen`, `observation_age_days_scaled` | all |
+| Domain age | `has_domain_age`, `domain_age_days_scaled` (from RDAP-derived metadata) | domain |
+| Graph structure | `resolves_to_out_degree_scaled`, `delegated_to_out_degree_scaled` | domain |
+| Graph structure | `resolves_to_in_degree_scaled` | ip |
+| IP family | `is_ipv6` | ip |
+| Announced prefix | `has_prefix`, `prefix_length_scaled` | asn |
+| Certificate validity | `has_cert_validity`, `cert_age_days_scaled`, `cert_validity_duration_days_scaled`, `cert_san_count_scaled` | tls_certificate |
+| Certificate trust | `is_self_signed` (a raw, directly observed cryptographic property) | tls_certificate |
+| DNS operator | `shares_suffix_with_target` (self-hosted vs. third-party DNS) | nameserver |
+| Hashed categoricals | `asn_bucket`, `asn_org_bucket`, `registrar_bucket`, `issuer_bucket` | asn, registrar, tls_certificate |
+
+Unbounded counts/durations go through `log1p` before scaling so a handful of outliers can't dominate.
+Hashed categoricals are SHA-256-derived indices (never Python's randomized built-in `hash()`, which
+would break reproducibility across process restarts) into 256 buckets by default
+(`DEFAULT_HASH_BUCKETS`), looked up against `nn.Embedding` tables the *model* owns — this is the
+answer to "never encode a raw AS number, IP address, or certificate ID as a scalar feature": those
+identities are hashed into a bounded bucket space and go through a learned embedding, they're never
+fed to the network as a number the loss could latch onto directly.
+
+**Leakage prevention.** `GraphFeatureEncoder` never reads `InfrastructureNode.severity`, on any node
+type, for any reason — not on the subject node (severity there is set *after* the fusion detector
+runs; reading it would mean encoding the very verdict this representation is meant to eventually help
+produce) and not on sibling nodes (severity there is a hard-coded heuristic marker from the graph
+builder, not an organic infrastructure signal). This is a single, uniform rule with no per-type
+carve-out, enforced two ways: `tests/ml/test_leakage_policy.py` asserts two graphs identical except
+for node severity encode to byte-identical features, *and* an AST-based structural test walks the
+encoder's own source looking for any `.severity` attribute access, so the guard holds even against a
+future change that reads severity through an indirect path. Every other field the encoder reads is
+either a raw, directly-observed infrastructure fact (hostname shape, IP family, ASN/registrar/issuer
+identity, certificate validity dates, SAN count, self-signed-ness) or derived purely from the graph's
+own structure (degree counts) — never a phishing label, a suspicious-neighbour count computed from
+severity, or any classifier output. No training sample's loss ever reads a label either — see
+"Training interface" below.
+
+**Temporal reference time.** `GraphFeatureEncoder.encode_graph(graph, reference_time)` excludes any
+node or edge whose `first_seen` is known and falls *after* `reference_time`. A node/edge with
+`first_seen is None` is conservatively *included* — an unknown timestamp isn't evidence of a future
+observation. `tests/ml/test_temporal_leakage.py` proves this deterministically: a graph with a node
+timestamped after `reference_time` produces the identical embedding whether or not that node is
+present in the input at all, plus a negative control confirming the test would actually catch a
+regression. This is a genuine, documented limitation and not a fully general point-in-time replay
+engine: the subject domain node's own `first_seen` is always "when the graph was built," and several
+enrichment-derived fields don't carry per-observation timestamps precise enough for exact historical
+reconstruction. `reference_time` gives correct behavior for the case the acceptance test targets — an
+explicit future node/edge with a known timestamp — not a claim of perfect fidelity for every field.
+
+**Neighbour sampling.** `sampling.py::sample_neighbors` is a bounded, deterministic, per-layer sampler:
+for every node acting as a message target, at most `fanout_per_layer[layer]` incoming edges are kept,
+sampled uniformly without replacement from a seeded `torch.Generator`; a node with fewer neighbours
+than the fanout keeps all of it. It's a simplified single-graph sampler suited to this project's actual
+graphs — a few dozen nodes per investigation — not PyG's `NeighborLoader`, which targets planet-scale
+graphs with shared adjacency across millions of nodes. Reordering a node's incoming edges never changes
+the sampled set's *statistics* and never changes the model's output for a fixed seed — mean aggregation
+over the result is order-independent by construction (`tests/ml/test_model.py`'s permutation-invariance
+test, and `tests/ml/test_sampling.py`).
+
+**Cold-start behaviour.** `GraphSAGEInferenceService.embed()` never does a training-time lookup of the
+target node by ID — every call runs the full encode → build → forward pipeline from scratch against
+whatever graph it's given. `tests/ml/test_inference.py` trains on graphs built entirely from domains
+`{A, B, C, D}` and then runs inference on domains `{X, Y, Z}` that never appeared anywhere during
+training, asserting the pipeline succeeds and produces a correctly-shaped, finite embedding with no
+special-casing anywhere in the inference path. This is the actual proof of "inductive," not a claim
+about the architecture in the abstract.
+
+**Sparse graph behaviour.** A subject node with zero neighbours, one neighbour, or thirty neighbours
+all produce a finite, correctly-shaped embedding with no crash and no `NaN`/`Inf`
+(`tests/ml/test_model.py::TestZeroAndSparseNeighbourhoods`,
+`tests/ml/test_inference.py`'s sparse-graph cases). Sampling never invents a neighbour that doesn't
+exist in the graph — a node with fewer neighbours than the configured fanout simply keeps every real
+edge it has (see `sampling.py` above); there is no padding, no synthetic self-loop injection beyond
+what `lin_self` already provides architecturally, and no fabricated edge of any kind.
+
+**Model architecture.** `model.py::GraphSAGE` is a stack of `num_layers` (default 2) `TypedSAGEConv`
+layers, each doing `relu(lin_self(x) + lin_neighbor(mean_aggregate(messages)))` — mean aggregation is
+a valid permutation-invariant *set* aggregator, so the result never depends on the order edges appear
+in. `GraphSAGEConfig` (frozen, validated) exposes `num_layers`, `fanout_per_layer` (must have one entry
+per layer), `hidden_dimension` (32), `embedding_dimension` (16), `categorical_embedding_dim` (8),
+`hash_buckets` (256), and `seed` (1337) — these are reasonable defaults for a correct baseline, not the
+product of hyperparameter tuning. The model never seeds any RNG itself; `ml.graphsage.seeding.seed_everything(seed)`
+is the caller's job, called before construction wherever reproducibility matters (every test in
+`tests/ml/`, `GraphSAGETrainer`, `GraphSAGEInferenceService`'s fallback model).
+
+**Embedding output.** `GraphSAGEInferenceService.embed(graph, reference_time)` returns a
+`GraphEmbeddingResult` (frozen Pydantic model): `target_node_id`, `embedding` (a plain `list[float]` of
+length `embedding_dimension`), `graph_context_strength` (the same `[0, 1]` signal
+`GraphContextCalculator` already computes for the product pipeline — reused, not reinvented, and
+computed over the full, non-temporally-filtered graph, a deliberate simplification documented in
+`inference.py`), `reference_time`, and a `metadata` dict (node/edge counts, how many were excluded as
+future, model config, inference duration — observability only, never parsed downstream). Per the
+milestone's explicit naming rule, this is never called or treated as a "confidence," and there is no
+phishing-probability field anywhere in this result.
+
+**Training interface.** `training.py::GraphSAGETrainer.train(samples)` trains a fresh model; loading a
+dataset (PhishTank, OpenPhish, or anything else) is deliberately not this module's job —
+`TrainingSample` is a plain container of `(graph, reference_time, label)` the caller fills in from
+wherever it likes. `label` exists purely for interface forward-compatibility with a future supervised
+milestone; the loss function never reads it. The actual objective is the unsupervised GraphSAGE
+proximity loss from the original paper, adapted to a batch of several small, disjoint
+per-investigation graphs rather than one shared graph: for each sample's target embedding, the
+positive context is the mean embedding of its directly-connected neighbours in the *same* graph, and
+the negative context is another sample's target embedding drawn from the same batch. A sample with
+zero neighbours contributes no positive term but is still embedded and still usable as another
+sample's negative — handled explicitly, not silently dropped. `TrainingResult.metadata` records
+`labels_provided` purely for transparency about what data was *available*, never what was *used*.
+
+**Inference interface.** `inference.py::GraphSAGEInferenceService(config=None, model=None, ...)` —
+construct once, call `.embed(graph, reference_time, model=None)` per investigation. If no model is
+supplied anywhere (not to the constructor, not to the call), the service constructs a freshly
+initialized, deterministically seeded model rather than raising — the embedding produced is
+structurally valid but carries no learned signal until a real trained checkpoint is supplied. This is
+what keeps the service usable standalone in tests and in any environment that hasn't loaded a trained
+model; it is not a claim that an untrained model's output means anything.
+
+**Model serialization.** `model_store.py::GraphSAGEModelStore` writes two files per checkpoint:
+`<path>.pt` (just `model.state_dict()` — a plain dict of tensors, nothing else) and `<path>.json`
+(format version, the exact `GraphSAGEConfig` needed to reconstruct the architecture, a save timestamp,
+and caller-supplied `extra` metadata — training sample count, never labels or raw graph data). Loading
+uses `torch.load(..., weights_only=True)`, PyTorch's safe-loading mode that refuses to unpickle
+anything beyond tensors and basic containers — a full pickled `nn.Module` is never saved or loaded,
+which is the genuinely unsafe pattern (arbitrary code execution on load) this deliberately avoids.
+`CHECKPOINT_FORMAT_VERSION` versions the file format itself; `load_model` rejects an unrecognized
+version rather than guessing. **No trained checkpoint is committed to this repository** — see
+`.gitignore`/`.dockerignore` below. Tests exercise the full save/load round trip against a tiny,
+freshly-initialized model written to a temporary directory, never a committed artifact.
+
+**Reproducibility.** `ml.graphsage.seeding.seed_everything(seed)` seeds Python's `random`, NumPy, and
+PyTorch's RNGs. It's best-effort, not a guarantee of bit-identical output across different hardware,
+PyTorch versions, or CPU thread counts — floating-point reduction order can still vary at that level —
+but does guarantee determinism for the same seed on the same machine/environment, which is what every
+test in `tests/ml/` relies on. No component seeds itself internally; seeding is always the caller's
+explicit choice.
+
+**CPU performance.** Measured on this project's development machine, single-threaded CPU, no GPU:
+
+| | Nodes | Feature encode + tensor build | Inference (encode → embed) |
+|---|---|---|---|
+| Tiny graph | 2 | ~0.1–0.2ms | ~80ms (includes one-time model construction) |
+| Medium/stress graph | 201 | ~2–3ms | ~9ms |
+
+These are measurements printed by `tests/ml/test_performance.py` (`pytest -s`), not asserted
+thresholds — CI hardware varies too much for a hard latency budget to mean anything portable. The
+tiny-graph number above is dominated by constructing a fresh `GraphSAGE` model (parameter
+initialization, embedding table allocation) the first time `GraphSAGEInferenceService` is used without
+a supplied model; a service reused across investigations, or one holding a loaded checkpoint, pays
+that cost once, not per call — the medium-graph number, measured second, shows the same pipeline at
+~9ms once that one-time cost is out of the way.
+
+**CPU requirements and dependencies.** `torch==2.13.0+cpu` and `torch_geometric==2.8.0.post1`, both
+CPU-only — `requirements.txt` pins the `+cpu` local-version-suffixed wheel from PyTorch's own CPU index
+(`--extra-index-url https://download.pytorch.org/whl/cpu`) specifically so this can never silently
+resolve to PyPI's much larger default CUDA build, even with that extra index in play. No CUDA library
+is ever pulled in. `torch.cuda.is_available()` is never consulted anywhere in this codebase; every
+tensor and every model parameter is CPU by construction, and `tests/ml/test_model.py` asserts exactly
+that.
+
+**Container implications.** The Dockerfile itself didn't need to change — `pip install -r
+requirements.txt` already honors an embedded `--extra-index-url` line, so the CPU wheels install the
+same way inside the image as in a local venv, and no CUDA build is ever pulled in (the point of the
+`+cpu` pin). What *does* change honestly: `torch` and `torch_geometric` are large libraries even in
+their CPU-only form, and the final image grew from roughly 150-200MB to **~1.15GB**
+(`podman images`), almost entirely the single venv-copy layer that now includes them and their own
+dependencies (`numpy`, `sympy`, `networkx`). This is a real, meaningful size increase worth knowing
+about before deploying this image anywhere size-constrained — it is not something to gloss over as
+negligible. Rebuilt and verified end-to-end with Podman: the image builds clean, starts as the
+existing non-root `phishscan` user, reaches Podman's `healthy` state on the existing
+`/api/v1/health` check, and a synthetic `GraphSAGEInferenceService.embed()` call run *inside* the
+running container (Python 3.12, the actual deployment interpreter — see "Reproducibility" above for
+why that matters) succeeds and produces a 16-dimensional embedding with zero `torch.jit.script`
+deprecation warnings, confirming that warning is specific to this project's Python 3.14 local dev
+environment and not a concern in the deployed container.
+
+None of the above is a phishing-detection result. There is no fusion of this embedding with a verdict,
+no training against a phishing label, and no benchmark showing it helps classification — that's
+explicitly the next milestone's job, not this one's. What exists today is a correctly-implemented,
+tested, inductive graph representation-learning pipeline over PhishScan's own infrastructure graph.
+
 ## Configuration
 
 All settings are environment variables prefixed `PHISHSCAN_` (see `.env.example`):
@@ -345,12 +614,15 @@ services together.
 
 ## What this build deliberately does not do
 
-- No GraphSAGE, no Transformer, no trained model of any kind. The infrastructure graph is built to
-  be a *good input* to GraphSAGE later — deterministic node identity, a snapshot object, a
-  documented sparse-context signal — but nothing here trains or runs one.
+- No trained-and-deployed model of any kind, and no phishing-relevant Transformer/semantic model yet.
+  Inductive GraphSAGE (`src/ml/graphsage/`, see above) exists and is fully tested, but it isn't wired
+  into the API, isn't fused with anything, isn't trained on a phishing label, and has no committed
+  trained checkpoint — it's a representation-learning pipeline that produces an embedding, not a
+  phishing detector.
 - No changes to the fusion gate or the phishing classifier beyond what already existed:
   `SemanticDetector`, `GraphDetector`, and `FusionDetector` are still deterministic mocks
-  regardless of `PHISHSCAN_ENRICHMENT_MODE` — real enrichment doesn't make the verdict real.
+  regardless of `PHISHSCAN_ENRICHMENT_MODE` — real enrichment (or a real graph embedding) doesn't
+  make the verdict real.
 - No webpage crawling, no HTML rendering, no favicon fetching, no browser automation.
 - No database. Investigations — and the graph snapshot built for each one — live in memory only and
   don't survive a restart.

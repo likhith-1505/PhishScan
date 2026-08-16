@@ -133,12 +133,29 @@ class GraphBuilder:
         acc = _GraphAccumulator()
         subject_id = subject_node_id(hostname)
 
+        subject_metadata: dict[str, object] = {
+            "description": "Domain",
+            "canonical_domain": canonical_domain(hostname),
+            "source": "target",
+        }
+        rdap = enrichment.rdap
+        if rdap and rdap.registered_on:
+            # RDAP's registration facts, already flowing through this
+            # function for the registrar node below — attaching them to the
+            # subject node too is what lets a feature encoder (see
+            # ml/graphsage/) compute a domain-age feature without reaching
+            # back into raw enrichment. Never exposed on the wire: the API
+            # mapper only ever reads metadata["description"].
+            subject_metadata["registered_on"] = rdap.registered_on.isoformat()
+            if rdap.domain_age_days is not None:
+                subject_metadata["domain_age_days"] = rdap.domain_age_days
+
         acc.add_node(
             InfrastructureNode(
                 id=subject_id,
                 type=NodeType.DOMAIN,
                 label=hostname,
-                metadata={"description": "Domain", "canonical_domain": canonical_domain(hostname), "source": "target"},
+                metadata=subject_metadata,
                 is_subject=True,
                 first_seen=now,
                 last_seen=None,
@@ -317,6 +334,13 @@ class GraphBuilder:
                         "san_names": ct.san_names,
                         "issued_at": cert.valid_from.isoformat(),
                         "expires_at": cert.valid_to.isoformat(),
+                        # A raw, directly-observed cryptographic property of
+                        # the certificate itself — not a judgment call, not
+                        # derived from any label. Stored explicitly so a
+                        # feature encoder (see ml/graphsage/) never needs to
+                        # read `severity` (which, on the *subject* node,
+                        # reflects the fusion verdict and would be leakage).
+                        "is_self_signed": cert.is_self_signed,
                         **({"certificate_id": ct.certificate_id} if ct.certificate_id else {}),
                         **({"wildcard_sans": wildcard_sans} if wildcard_sans else {}),
                     },
