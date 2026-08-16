@@ -75,9 +75,16 @@ src/domain/            the model — enums, InvestigationResult, Finding/Evidenc
                         deterministic node/edge ID rules — see "Infrastructure graph" below.
                         infrastructure/snapshot.py: the GraphSnapshot the GraphSAGE step consumes.
 src/ml/graphsage/       inductive GraphSAGE over InfrastructureGraph — feature encoding, the model,
-                        training, inference, and serialization. Depends only on domain.infrastructure;
-                        never imports providers/, services/enrichment/, or services/investigation/. Not
+                        unsupervised + supervised training, inference, evaluation metrics, threshold
+                        selection, and serialization. Depends only on domain.infrastructure; never
+                        imports providers/, services/enrichment/, or services/investigation/. Not
                         wired into the API yet — see "GraphSAGE" below.
+src/ml/dataset/         the temporal training dataset pipeline: source adapters, URL/label
+                        normalization, dedup, graph_at_time, chronological splits, overlap
+                        diagnostics, cold-start stratification, and experiment orchestration. Depends
+                        on ml/graphsage/ (one-directional); reuses services.investigation's URL
+                        normalizer and services.graph's context calculator, nothing else from
+                        services/ or providers/ — see "Temporal dataset & training pipeline" below.
 src/providers/          DnsProvider, RdapProvider, CertificateTransparencyProvider, AsnProvider —
                         abstract interfaces, each with a mock implementation and a real one
                         (resolver.py, client.py, crt_sh.py, client.py). Nothing above this layer
@@ -102,13 +109,16 @@ src/api/                 request/response schemas (camelCase over the wire), rou
 src/app/                 composition root (dependencies.py) and the FastAPI app factory (main.py)
 src/mocks/               shared deterministic mock data generation (seeded by hostname)
 src/config/              environment-based settings (pydantic-settings)
-tests/                   270 tests: 197 covering URL normalization, canonicalization, graph
+tests/                   410 tests: 200 covering URL normalization, canonicalization, graph
                          construction, graph context, graph snapshots, finding generation, fusion
-                         weighting, orchestration, the API layer, CT latency/resilience, and every
-                         real provider's parsing and error handling against a mocked DNS/HTTP
-                         boundary; 73 under tests/ml covering feature encoding, leakage prevention,
-                         temporal filtering, sampling, the model, training, inference, and
-                         serialization — see "GraphSAGE" below
+                         weighting, orchestration, the API layer, CT latency/resilience, real
+                         provider parsing/error handling against a mocked DNS/HTTP boundary, and the
+                         live-enrichment graph provider; 210 under tests/ml covering feature
+                         encoding, leakage prevention, temporal filtering, sampling, the model,
+                         unsupervised + supervised training, inference, metrics, thresholding,
+                         serialization, and the full dataset/experiment pipeline (including a
+                         synthetic end-to-end regression test) — see "GraphSAGE" and "Temporal
+                         dataset & training pipeline" below
 ```
 
 `app/dependencies.py` is the only file that imports a concrete provider or detector implementation
@@ -584,10 +594,324 @@ why that matters) succeeds and produces a 16-dimensional embedding with zero `to
 deprecation warnings, confirming that warning is specific to this project's Python 3.14 local dev
 environment and not a concern in the deployed container.
 
-None of the above is a phishing-detection result. There is no fusion of this embedding with a verdict,
-no training against a phishing label, and no benchmark showing it helps classification — that's
-explicitly the next milestone's job, not this one's. What exists today is a correctly-implemented,
-tested, inductive graph representation-learning pipeline over PhishScan's own infrastructure graph.
+None of the above is a phishing-detection result on its own. The GraphSAGE encoder above is
+inductive; the sections below add a *training* pipeline on top of it — but see the very next section
+for exactly what "training" does and doesn't mean here yet.
+
+## Temporal dataset & training pipeline
+
+`src/ml/dataset/` builds temporal training samples for `ml.graphsage` and trains a graph-only
+classifier on them, to answer one specific research question:
+
+> **Does infrastructure-graph information alone provide useful predictive signal for phishing URL
+> detection?**
+
+Four things to be explicit about before anything else, because they shape how every number below
+should be read:
+
+1. **The GraphSAGE encoder is inductive** — see "GraphSAGE" above; nothing in this section changes
+   that. Training a classification head on top of it doesn't make the encoder transductive.
+2. **This is a graph-only experiment, separate from the eventual hybrid detector.** `GraphOnlyModel`
+   (below) exists purely to measure the graph representation's own signal. It is not wired into
+   `services/detection/`, not exposed through the API, and not a preview of what the shipped fusion
+   detector will look like — that's a later milestone's job.
+3. **No performance number in this codebase is a real result.** This repository ships no actual
+   phishing/legitimate dataset — every test and example run here uses a small, checked-in synthetic
+   fixture (`tests/ml/dataset/fixtures.py`), never real data. See "Dataset architecture" below for
+   exactly what would need to be supplied to run a real experiment.
+4. **Live enrichment cannot reconstruct historical infrastructure state.** DNS/RDAP/crt.sh/Team Cymru
+   answer "what's true right now"; this repository has no historical enrichment archive to query
+   instead. See "Historical enrichment limitation" below — this is a real methodological constraint,
+   not a solved problem with an inconvenient caveat attached.
+
+### Dataset architecture
+
+```
+Raw Dataset (adapters/)
+    -> DatasetProvider.load()          RawSample        — source-shaped, unnormalized
+    -> normalize.normalize_sample()    NormalizedSample — production URL normalization + canonical label
+    -> dedup.deduplicate()             NormalizedSample — true repeats only removed
+    -> TemporalSampleBuilder.build()   GraphSample       — graph_at_time() applied
+    -> splits.chronological_split()    train / validation / test
+    -> ml.graphsage training / evaluation
+```
+
+`GraphSample` (`ml/dataset/types.py`) is the object everything downstream consumes: `sample_id`,
+`target_domain`, `reference_time`, `reference_time_confidence`, `label`, `graph`
+(an `InfrastructureGraph` — see "Infrastructure graph" above, never a second graph schema), `source`,
+`source_id`. It never duplicates the product graph model; it composes it.
+
+The ML training code never loads a CSV or a raw feed directly — that's `adapters/`' job
+(`DatasetProvider.load() -> list[RawSample]`), kept deliberately separate so the training pipeline
+only ever sees normalized, typed samples.
+
+### Supported dataset adapters — and a real gap worth stating plainly
+
+Three sources were named for this milestone: PhishTank, OpenPhish, and the UCI Phishing Websites
+dataset. Inspecting them turned up a genuine problem, not just an integration detail:
+
+| Adapter | Format | Timestamps | Labels |
+|---|---|---|---|
+| `adapters/phishtank.py` | local CSV export (`phish_id,url,submission_time,...`) | per-record (`submission_time`) → `SOURCE_TIMESTAMP` | phishing-only |
+| `adapters/openphish.py` | local free-feed text file, one URL per line | none at all → `COLLECTION_TIME` | phishing-only |
+| `adapters/uci_phishing.py` | — | — | **unsupported**: ships pre-extracted numeric features, no raw URL, no timestamp — structurally incompatible with a URL-normalization + temporal-graph pipeline. `load()` always raises `DatasetError(UNSUPPORTED_SOURCE_FORMAT)` with the full explanation, rather than silently returning nothing |
+| `adapters/generic_csv.py` | configurable CSV (`GenericCsvColumns`) | optional per-record column | either polarity, via `labels.py`'s alias table |
+
+**Neither PhishTank nor OpenPhish contains a single legitimate-URL example** — both are phishing-only
+feeds. Combined with the UCI dataset being unusable outright, none of the three originally-named
+sources can supply the legitimate half of this binary task. A real training run needs a
+separately-sourced set of legitimate URLs (e.g. a labeled Tranco/majestic-million subset) loaded
+through `generic_csv.py`. This is documented rather than worked around by fabricating legitimate
+examples.
+
+Every adapter is **off by default** and requires an explicit local file path
+(`ml/dataset/config.py::DatasetPipelineConfig`, read from `PHISHSCAN_ML_<SOURCE>_ENABLED` /
+`PHISHSCAN_ML_<SOURCE>_PATH`) — nothing here ever downloads a dataset automatically, and a stray
+`ENABLED=true` with no path stays inert rather than trying to load from nothing.
+
+### Canonical labels
+
+Exactly two: `Label.LEGITIMATE` / `Label.PHISHING` (`ml/dataset/labels.py`). Every source's own label
+vocabulary (`"phish"`, `"bad"`, `"1"`, `"benign"`, `"0"`, ...) is mapped onto these two through one
+alias table; an unrecognized raw label raises rather than being guessed into a class. No third class
+exists anywhere in this pipeline.
+
+### Temporal reference time
+
+Every sample has a `reference_time`: "what information would have been available when the system
+made a decision", never today's clock. `normalize.py` sets it from a source's own per-record
+timestamp when one exists (`observed_at` → `TemporalConfidence.SOURCE_TIMESTAMP`); when a source has
+no timestamp (OpenPhish's free feed), it falls back to when the pipeline run loaded the record
+(`collected_at` → `TemporalConfidence.COLLECTION_TIME`) — and says so explicitly, per-sample, rather
+than silently treating both cases the same. `splits.py`'s primary chronological split excludes
+`COLLECTION_TIME` samples by default (they'd dress up an arbitrary loading order as a temporal
+signal); a caller can opt in explicitly with `include_collection_time_samples=True` if that tradeoff
+is acceptable for a specific run.
+
+### Temporal split strategy
+
+The **primary evaluation is chronological**, never a random split — `splits.chronological_split`
+partitions samples into TRAIN / VALIDATION / TEST using two half-open boundaries on `reference_time`:
+
+```
+reference_time <= train_end                          -> TRAIN
+train_end      <  reference_time <= validation_end    -> VALIDATION
+validation_end <  reference_time                       -> TEST
+```
+
+Half-open by construction, so no sample can land in two partitions. Boundaries can be supplied
+directly (`TemporalSplitConfig`) or derived from a dataset's own time coverage
+(`splits.derive_boundaries_from_distribution`, picking the boundary at a given quantile of the
+*eligible* samples' timestamps) — the "use the actual dataset time coverage" approach this
+milestone's spec asks for, rather than an arbitrary fixed date chosen without looking at the data.
+
+### The `graph_at_time` concept
+
+`ml.dataset.temporal.graph_at_time(graph, reference_time)` restricts an `InfrastructureGraph` to
+nodes/edges observed at or before `reference_time` — the product-graph-level counterpart to
+`GraphFeatureEncoder`'s own filtering, both built on the exact same `is_observed_by` rule
+(`ml/graphsage/features.py`) so there's one definition of "observed by time T" in the codebase, not
+two that could drift apart. `TemporalSampleBuilder` (`temporal.py`) is the pipeline stage that applies
+it: it asks a `GraphProvider` for *some* graph for a sample's target domain — which may legitimately
+contain evidence from any time, including the future relative to that sample's `reference_time` — and
+`graph_at_time` cuts it down to what was actually knowable. A sample whose target domain doesn't
+survive that filter (e.g. its own node is future-dated) is skipped, not silently kept with a missing
+target.
+
+### Leakage prevention
+
+This milestone's spec calls out four concrete leakage patterns; here's how each is prevented, not just
+described:
+
+- **A future observation influencing an earlier sample.** Prevented structurally by `graph_at_time`,
+  applied inside `TemporalSampleBuilder` for every sample — never optional, never a separate manual
+  step a caller could forget. `tests/ml/dataset/test_temporal.py` includes the adversarial case: a
+  future-dated node/edge that the filtered graph must not contain, plus a negative control proving the
+  same evidence *would* have been included at a later `reference_time` (so the positive test isn't
+  vacuous).
+- **A feature computed from all observations through "now" instead of through T.** `GraphFeatureEncoder`
+  (see "GraphSAGE" above) re-applies the identical `is_observed_by` filter during feature encoding —
+  belt-and-suspenders with `graph_at_time`, not a second independent implementation of the rule.
+- **A graph built once from the full dataset then sliced incorrectly.** Never happens — there is no
+  "full dataset graph" anywhere in this pipeline; every `GraphSample` carries its own independently
+  filtered `InfrastructureGraph`.
+- **A label influencing a graph feature.** `GraphFeatureEncoder` never reads `.label` (or `.severity`
+  — see "GraphSAGE" above) on anything; `ml.dataset.cold_start`'s stratification logic — the other
+  place a label could plausibly leak in via evaluation grouping — is verified the same way,
+  behaviorally (label doesn't change a sample's cold-start group) and structurally (an AST walk over
+  `cold_start.py` confirming `.label` is never accessed in code, only in documentation prose).
+
+### Split overlap diagnostics
+
+A purely temporal split can still put the same infrastructure — even the same target domain, observed
+twice — on both sides of a boundary; that's not automatically invalid (a production system legitimately
+re-encounters previously-seen infrastructure), but it must be *measured*, never silently ignored or
+removed. `ml.dataset.overlap.compute_overlap_diagnostics(train, validation, test)` reports, for every
+split pair, shared/left-only/right-only counts and a Jaccard index across five dimensions: target
+domain, IP, ASN, certificate, nameserver. Nothing here deduplicates or rebalances a split based on this
+— it's purely a reporting diagnostic, written into every experiment's `split_summary.json` artifact.
+
+### Cold-start / sparse-graph evaluation groups
+
+`ml.dataset.cold_start` stratifies test-set samples by their target domain's neighbour count —
+`ZERO` / `SPARSE` / `MEDIUM` / `DENSE` — using either fixed, documented thresholds
+(`ColdStartThresholds`, defaults `sparse_max=2`, `medium_max=5`) or thresholds derived from a real
+dataset's own neighbour-count quantiles (`derive_thresholds_from_distribution`). Never based on the
+label. `run_experiment` reports the graph-only classifier's metrics separately for each group
+(`ExperimentResult.test_metrics_by_cold_start_group`) — this is the diagnostic a later
+confidence-aware fusion gate needs: how the graph representation performs on a domain we know almost
+nothing about, versus one with a rich infrastructure footprint, reusing the same
+`GraphContextCalculator` the live investigation pipeline already computes per investigation
+(`services/graph/context.py`) rather than a second implementation.
+
+### `GraphOnlyModel` — the graph-only classifier
+
+`ml/graphsage/classifier.py`: a `GraphSAGE` encoder plus a small MLP head (`GraphOnlyClassifier`,
+default 16 hidden units), trained end-to-end. Its input is **only** the GraphSAGE target embedding —
+never URL lexical features, page content, or a Transformer/semantic embedding, and never the label as
+an input feature. The name is deliberate: `GraphOnlyModel`, not `PhishingClassifier` or anything that
+could be mistaken for a shipped product component. `forward()` returns a raw logit;
+`predict_proba()` returns a `[0, 1]` **probability** — never called a "confidence" (see "GraphSAGE"
+above's naming convention, which this follows) — until this or a later milestone specifically
+evaluates calibration.
+
+**Training** (`ml/graphsage/supervised_training.py::GraphOnlyTrainer`, distinct from
+`ml.graphsage.training.GraphSAGETrainer`'s unsupervised proximity loss, which still never reads a
+label by design): a standard supervised loop — configurable `learning_rate`, `weight_decay`, `epochs`,
+`batch_size`, `early_stopping`/`patience`, `random_seed`. Class imbalance is handled via
+inverse-frequency **per-sample loss weighting** (`weight = total / (2 × class_count)`), not
+oversampling — oversampling changes the effective training distribution in a way that's easy to get
+wrong silently; a weighted `BCEWithLogitsLoss` is simpler to reason about and to test. Early stopping
+monitors **validation loss**, never a thresholded metric like F1 — the decision threshold doesn't
+exist yet at that point in the pipeline (see below). TRAIN fits the model; VALIDATION selects the best
+checkpoint; **TEST is evaluated exactly once**, after the threshold is already frozen — never used to
+make any decision during training.
+
+### Metrics
+
+`ml/graphsage/metrics.py` — pure Python, no `sklearn`/`numpy` dependency of this project's own (see
+"CPU requirements" below). Reports precision, recall, F1, ROC-AUC, PR-AUC (trapezoidal-rule, a
+documented approximation of "true" average precision — see the module docstring), a full confusion
+matrix, and class counts. **Accuracy is deliberately not the headline metric** — phishing datasets are
+routinely imbalanced, and accuracy rewards a model that just predicts the majority class;
+`tests/ml/test_metrics.py` includes a concrete case showing 90% accuracy alongside 0% recall on a
+9:1-imbalanced set, precisely the failure mode this project reports around rather than behind.
+
+### Threshold selection
+
+Kept strictly separate from the model's raw output — `0.5` is never treated as a scientifically
+special cutoff. `ml/graphsage/threshold.py::select_threshold` runs against **validation-split**
+probabilities only, under one of two documented criteria: `MAX_F1` (this pipeline's default — the
+threshold maximizing validation F1) or `TARGET_RECALL` (the highest threshold that still meets a
+caller-specified recall floor, maximizing precision subject to that constraint;
+`target_recall_achieved` reports honestly if the floor genuinely couldn't be met — degenerate only
+when a validation split has zero examples of the positive class). Whichever threshold is chosen is
+then **frozen** before the test set is ever scored.
+
+### Checkpoint handling
+
+`GraphSAGEModelStore` (see "GraphSAGE" above) is extended, not replaced — `save_classifier`/
+`load_classifier` persist a `GraphOnlyModel` through the identical two-file, safe-loading format
+(`state_dict` + JSON metadata sidecar, `torch.load(..., weights_only=True)`, never a pickled
+`nn.Module`), distinguished from a plain encoder checkpoint by a `model_kind` field so the two loaders
+can't cross-load each other's files. Metadata includes the format version, the exact `GraphSAGEConfig`
+and `classifier_hidden_dimension` needed to reconstruct the architecture, a save timestamp, and
+caller-supplied `extra` metadata (experiment ID, dataset description, split sample counts, the
+selected threshold — never labels or raw graph data). `run_experiment` always saves the **best
+validation checkpoint** (the state early stopping already selected), not the final epoch's weights.
+No trained checkpoint is committed to this repository, ever — see `.gitignore` below.
+
+### Experiment artifacts
+
+`ml.dataset.artifacts.write_experiment_artifacts` writes one structured, reproducible directory per
+run:
+
+```
+artifacts/experiments/<experiment-id>/
+    config.json             ExperimentConfig — every seed, every boundary, every hyperparameter
+    metrics.json            test metrics, overall and by cold-start group
+    confusion_matrix.json   the test-set confusion matrix at the frozen threshold
+    split_summary.json      split boundaries, per-split counts, overlap diagnostics
+    feature_schema.json     the exact node feature schema this checkpoint expects
+    model_metadata.json     epoch-by-epoch training history, chosen threshold, CPU timings
+    model.pt / model.json   the trained GraphOnlyModel checkpoint (GraphSAGEModelStore)
+```
+
+`ExperimentConfig` (`ml/dataset/experiment.py`) is built to make every run reconstructable: it forces
+`encoder_config.seed`, `training_config.random_seed`, and its own `random_seed` to be the *same* value
+(refusing construction otherwise) so there's one seed to record, not several that could silently drift
+apart — that seed, via `ml.graphsage.seeding.seed_everything`, covers Python/NumPy/PyTorch together,
+and the identical value also seeds graph-neighbour sampling (`GraphSAGEConfig.seed`). Nothing under
+`artifacts/` is ever committed — see `.gitignore` below.
+
+### Historical enrichment limitation
+
+Even with a real, timestamped URL dataset, this pipeline still cannot honestly reconstruct
+**historical** DNS/RDAP/certificate-transparency state for an arbitrary past date — this repository
+has no historical enrichment archive, and live lookups only ever describe today. This is represented
+explicitly, not hidden, via the `GraphProvider` seam (`ml/dataset/graph_provider.py`):
+
+- `SyntheticGraphProvider` — a fixed in-memory lookup table, fully deterministic and offline. The only
+  provider this milestone's automated tests use.
+- `services.graph.live_graph_provider.LiveEnrichmentGraphProvider` — wraps the real
+  `EnrichmentService` + `GraphBuilder` to build a graph from **today's** live state. Deliberately kept
+  under `services/graph/`, not `ml/dataset/`, so the dataset package itself never imports a provider or
+  the enrichment service (see "Architectural isolation" below). Every node/edge it produces gets
+  `first_seen` set to when the lookup actually ran — so for a genuinely historical `reference_time`,
+  `graph_at_time` correctly and conservatively filters most or all of that evidence back out, the same
+  way it would treat any other future-dated observation. That's not a bug in the filter; it's the
+  filter doing exactly what it should when handed evidence that doesn't describe the requested time.
+  This provider is therefore only meaningful for samples whose `reference_time` is close to "now" —
+  not for a rigorous historical backtest, which nothing in this codebase can currently perform
+  honestly. `tests/test_live_graph_provider.py` demonstrates this directly, against the same mock
+  providers every other provider-facing test in this project uses (no real network access).
+
+### Architectural isolation
+
+`ml/graphsage/` (the representation-learning core) is unchanged: it still never imports `providers/`,
+`services/enrichment/`, or `services/investigation/`. `ml/dataset/` is a different layer with two
+narrow, deliberate, documented exceptions to that isolation — both pure functions, neither pulling in
+any I/O:
+
+- `services.investigation.url_normalization.normalize_url`, reused (never reimplemented) so
+  training-time URL canonicalization can never drift from what a live investigation does.
+- `services.graph.context.GraphContextCalculator`, reused for cold-start stratification — the same
+  precedent `ml.graphsage.inference` already set for `graph_context_strength`.
+
+`ml/dataset/` depends on `ml/graphsage/` (for `is_observed_by`, the model, the trainer); the reverse
+is never true — `ml/graphsage/` has no notion of splits, sources, or experiments.
+
+### CPU performance
+
+Measured against `tests/ml/dataset/fixtures.py`'s synthetic dataset (25 samples) on this project's
+development machine, single-threaded CPU, no GPU — **timings only, not a claim about production
+request latency**, and kept explicitly separate from external enrichment latency (a live
+`LiveEnrichmentGraphProvider` call is bounded by the same provider timeouts documented under
+"Enrichment" above, not by anything in this section):
+
+| Stage | Observed |
+|---|---|
+| Dataset normalize (25 raw samples) | ~0.7ms |
+| Dedup | ~0.1ms |
+| Graph-sample construction (`TemporalSampleBuilder`, `graph_at_time` included) | ~0.4ms |
+| Chronological split | ~0.1ms |
+| Training, 6 epochs / 16 train samples (`GraphOnlyTrainer`) | ~140ms total, ~15-23ms/epoch |
+| Validation-set evaluation (5 samples) | ~5ms |
+| Test-set evaluation (4 samples) | ~4ms |
+| Single-target inference | ~1ms |
+
+As with the plain encoder's own timings above, the very first inference call in a process pays a
+one-time model-construction cost; a service reused across calls, or one holding a loaded checkpoint,
+pays that once, not per call.
+
+### CPU requirements and new dependencies
+
+**No new dependencies were added for this milestone.** `ml/dataset/` and the additions to
+`ml/graphsage/` (`classifier.py`, `metrics.py`, `threshold.py`, `supervised_training.py`, the
+`model_store.py` extension) are built entirely from the standard library plus the `torch`/
+`torch_geometric` already pinned for the GraphSAGE encoder — no `sklearn`, no `numpy` import of this
+project's own (metrics are pure Python; see "Metrics" above), no new CSV/dataset library beyond the
+standard library's own `csv` module.
 
 ## Configuration
 
@@ -615,10 +939,15 @@ services together.
 ## What this build deliberately does not do
 
 - No trained-and-deployed model of any kind, and no phishing-relevant Transformer/semantic model yet.
-  Inductive GraphSAGE (`src/ml/graphsage/`, see above) exists and is fully tested, but it isn't wired
-  into the API, isn't fused with anything, isn't trained on a phishing label, and has no committed
-  trained checkpoint — it's a representation-learning pipeline that produces an embedding, not a
-  phishing detector.
+  Inductive GraphSAGE (`src/ml/graphsage/`) and a graph-only training/evaluation pipeline
+  (`src/ml/dataset/`, see "Temporal dataset & training pipeline" above) both exist and are fully
+  tested — a `GraphOnlyModel` genuinely can be trained on labels now — but none of it is wired into
+  the API, none of it is fused with anything, no trained checkpoint is committed to this repository,
+  and this repository ships no actual phishing dataset: every test and example run uses a small,
+  synthetic, clearly-marked fixture. No performance number anywhere in this codebase is a real-world
+  result.
+- No real historical infrastructure reconstruction. Live enrichment only ever describes "now" — see
+  "Historical enrichment limitation" above for exactly what that does and doesn't support.
 - No changes to the fusion gate or the phishing classifier beyond what already existed:
   `SemanticDetector`, `GraphDetector`, and `FusionDetector` are still deterministic mocks
   regardless of `PHISHSCAN_ENRICHMENT_MODE` — real enrichment (or a real graph embedding) doesn't

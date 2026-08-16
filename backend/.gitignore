@@ -26,3 +26,11 @@ build/
 /mlruns/
 /wandb/
 *.tfevents.*
+
+# ml/dataset — experiment artifacts (ml.dataset.artifacts.write_experiment_artifacts
+# writes to artifacts/experiments/<experiment-id>/...) and any local dataset
+# files a caller points a DatasetProvider at. See backend/README.md's
+# "Temporal dataset & training pipeline" section — nothing here is ever
+# fetched automatically, and nothing under this path should be committed.
+/artifacts/
+/datasets/

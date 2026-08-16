@@ -85,7 +85,7 @@ TEMPORAL FILTERING
 ====================
 `encode_graph(graph, reference_time)` excludes any node or edge whose
 `first_seen` is known and falls *after* `reference_time` — see
-`_observed_by`. Anything with `first_seen is None` is conservatively
+`is_observed_by`. Anything with `first_seen is None` is conservatively
 *included*, because an unknown timestamp isn't evidence of a future
 observation. This is a real, documented limitation of the current graph
 model, not a solved problem: the subject domain node's own `first_seen` is
@@ -254,10 +254,16 @@ def _days_between(later: datetime, earlier: datetime) -> float:
     return delta.total_seconds() / 86400.0
 
 
-def _observed_by(first_seen: datetime | None, reference_time: datetime) -> bool:
+def is_observed_by(first_seen: datetime | None, reference_time: datetime) -> bool:
     """True unless `first_seen` is known and strictly after `reference_time`
     — see the module docstring's TEMPORAL FILTERING section for exactly what
-    this does and does not guarantee."""
+    this does and does not guarantee.
+
+    Public (not module-private) because it's the one canonical definition of
+    "was this observed by time T" — `ml.dataset.temporal.graph_at_time`
+    reuses it directly rather than re-deriving the same rule at the product
+    graph layer, which would risk the two definitions drifting apart.
+    """
     if first_seen is None:
         return True
     return first_seen <= reference_time
@@ -284,7 +290,7 @@ class GraphFeatureEncoder:
         """Encode `graph` as of `reference_time`. Raises `GraphSAGEError`
         if the graph has no nodes (as of `reference_time`) or no identifiable
         target node — see `errors.py`."""
-        visible_nodes = [n for n in graph.nodes if _observed_by(n.first_seen, reference_time)]
+        visible_nodes = [n for n in graph.nodes if is_observed_by(n.first_seen, reference_time)]
         excluded_node_count = len(graph.nodes) - len(visible_nodes)
         if not visible_nodes:
             raise GraphSAGEError(GraphSAGEErrorCode.EMPTY_GRAPH, "graph has no nodes as of the given reference_time")
@@ -293,7 +299,7 @@ class GraphFeatureEncoder:
         visible_edges = [
             e
             for e in graph.edges
-            if _observed_by(e.first_seen, reference_time) and e.source in visible_ids and e.target in visible_ids
+            if is_observed_by(e.first_seen, reference_time) and e.source in visible_ids and e.target in visible_ids
         ]
         excluded_edge_count = len(graph.edges) - len(visible_edges)
 

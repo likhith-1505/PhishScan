@@ -23,3 +23,10 @@ build/
 /runs/
 /mlruns/
 /wandb/
+
+# ml/dataset experiment artifacts and local dataset files — same rationale;
+# also redundant with `tests/` above and the Dockerfile's `COPY src ./src`
+# never reaching either directory, kept explicit for the same reason the
+# checkpoint globs above are.
+/artifacts/
+/datasets/
