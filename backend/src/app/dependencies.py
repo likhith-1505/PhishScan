@@ -60,7 +60,11 @@ def get_rdap_provider() -> RdapProvider:
 def get_certificate_provider() -> CertificateTransparencyProvider:
     settings = get_settings()
     if settings.enrichment_mode == "real":
-        return RealCertificateTransparencyProvider(timeout=settings.provider_timeout_seconds)
+        return RealCertificateTransparencyProvider(
+            request_timeout=settings.ct_request_timeout_seconds,
+            max_attempts=settings.ct_max_attempts,
+            time_budget=settings.ct_time_budget_seconds,
+        )
     return MockCertificateTransparencyProvider()
 
 

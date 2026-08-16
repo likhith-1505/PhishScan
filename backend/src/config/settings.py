@@ -36,6 +36,18 @@ class Settings(BaseSettings):
 
     provider_timeout_seconds: float = 5.0
 
+    # crt.sh gets its own, tighter latency policy rather than sharing
+    # `provider_timeout_seconds` — it was observed being genuinely unstable
+    # during development, and a slow/flaky CT log must never be allowed to
+    # dominate an investigation's total latency. See backend/README.md's
+    # "Certificate transparency latency" section for the full rationale.
+    # `ct_time_budget_seconds` is the hard ceiling (enforced with
+    # `asyncio.wait_for`, not just "usually" respected); the other two
+    # describe the normal-case behavior within that ceiling.
+    ct_request_timeout_seconds: float = 3.0
+    ct_max_attempts: int = 2
+    ct_time_budget_seconds: float = 6.0
+
     # Enrichment provider credentials. None of the real providers wired up
     # so far (DNS, RDAP, crt.sh, Team Cymru) need one — all four are free,
     # unauthenticated services. Present so a future provider that *does*

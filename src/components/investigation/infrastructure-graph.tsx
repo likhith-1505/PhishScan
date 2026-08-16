@@ -119,9 +119,9 @@ const TYPE_COLUMN: Record<InfrastructureNodeType, number> = {
   domain: 0,
   registrar: 1,
   certificate: 1,
+  nameserver: 1,
   ip: 2,
   asn: 3,
-  nameserver: 3,
 };
 
 function layoutNodes(graph: InfrastructureGraphData): Node<GraphNodeData>[] {

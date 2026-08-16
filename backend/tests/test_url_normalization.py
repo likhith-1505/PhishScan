@@ -34,6 +34,11 @@ class TestValidation:
         result = normalize_url("http://localhost:3000/path")
         assert result.hostname == "localhost"
 
+    def test_rejects_a_bare_tld_with_only_a_trailing_dot(self) -> None:
+        """"com." strips down to "com" — a bare TLD, not a complete hostname."""
+        with pytest.raises(InvalidUrlError):
+            normalize_url("https://com./login")
+
 
 class TestNormalization:
     def test_lowercases_hostname_only(self) -> None:
@@ -76,3 +81,19 @@ class TestNormalization:
     def test_does_not_add_a_trailing_slash(self) -> None:
         result = normalize_url("https://example.com")
         assert result.canonical == "https://example.com"
+
+    def test_strips_a_trailing_root_dot_from_the_hostname(self) -> None:
+        """A fully-qualified "example.com." is DNS-equivalent to "example.com"
+        — left in, it silently breaks RDAP's TLD extraction
+        ("example.com.".rsplit(".", 1)[-1] is "", not "com")."""
+        result = normalize_url("https://example.com./login")
+        assert result.hostname == "example.com"
+        assert result.canonical == "https://example.com/login"
+
+    def test_trailing_root_dot_and_uppercase_both_normalize(self) -> None:
+        result = normalize_url("https://EXAMPLE.COM./login")
+        assert result.hostname == "example.com"
+
+    def test_localhost_with_a_trailing_dot_still_normalizes_to_localhost(self) -> None:
+        result = normalize_url("http://localhost./path")
+        assert result.hostname == "localhost"

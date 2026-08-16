@@ -21,6 +21,7 @@ class MockRdapProvider(RdapProvider):
         now = self._clock.now().replace(tzinfo=UTC)
         registered_on = now - timedelta(days=profile.domain_age_days)
         registrar = "NameCheap Discount Registrar" if profile.uses_free_tld else "Established Domain Registrar, LLC"
+        registrar_id = "146" if profile.uses_free_tld else "1068"  # fabricated but stable per profile branch
         ns1_suffix = "bulkdns-cheap.net" if profile.uses_free_tld else "cloudflare.com"
 
         return RdapResult(
@@ -33,5 +34,6 @@ class MockRdapProvider(RdapProvider):
             nameservers=[f"ns1.{ns1_suffix}", f"ns2.{ns1_suffix}"],
             status=["client transfer prohibited"],
             registrant_organization=None,  # realistically redacted for privacy on almost every domain
+            registrar_id=registrar_id,
             source=EnrichmentSource(provider="mock_rdap", retrieved_at=now),
         )

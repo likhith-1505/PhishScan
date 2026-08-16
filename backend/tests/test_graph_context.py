@@ -79,3 +79,54 @@ class TestGraphContextCalculator:
         context = GraphContextCalculator().calculate(graph, "domain")
 
         assert 0.0 <= context.neighbourhood_density <= 1.0
+
+    def test_graph_context_strength_is_a_bounded_numeric_value(self) -> None:
+        """Part C.13 — sparse graph context: the numeric companion to `strength`.
+
+        Not prediction confidence — see the field's docstring on `GraphContext`.
+        """
+        graph = InfrastructureGraph(nodes=[_node("domain", is_subject=True)], edges=[])
+
+        context = GraphContextCalculator().calculate(graph, "domain")
+
+        assert 0.0 <= context.graph_context_strength <= 1.0
+
+    def test_graph_context_strength_is_zero_for_a_bare_graph(self) -> None:
+        graph = InfrastructureGraph(nodes=[_node("domain", is_subject=True)], edges=[])
+
+        context = GraphContextCalculator().calculate(graph, "domain")
+
+        assert context.graph_context_strength == 0.0
+
+    def test_graph_context_strength_increases_monotonically_with_edge_count(self) -> None:
+        calculator = GraphContextCalculator()
+        subject = _node("domain", is_subject=True)
+
+        sparse = InfrastructureGraph(nodes=[subject, _node("ip", NodeType.IP)], edges=[_edge("e1", "domain", "ip")])
+        richer_nodes = [subject] + [_node(f"n{i}", NodeType.IP) for i in range(6)]
+        richer_edges = [_edge(f"e{i}", "domain", f"n{i}") for i in range(6)]
+        rich = InfrastructureGraph(nodes=richer_nodes, edges=richer_edges)
+
+        sparse_strength = calculator.calculate(sparse, "domain").graph_context_strength
+        rich_strength = calculator.calculate(rich, "domain").graph_context_strength
+        assert rich_strength > sparse_strength
+
+    def test_graph_context_strength_saturates_at_one(self) -> None:
+        subject = _node("domain", is_subject=True)
+        nodes = [subject] + [_node(f"n{i}", NodeType.IP) for i in range(20)]
+        edges = [_edge(f"e{i}", "domain", f"n{i}") for i in range(20)]
+        graph = InfrastructureGraph(nodes=nodes, edges=edges)
+
+        context = GraphContextCalculator().calculate(graph, "domain")
+
+        assert context.graph_context_strength == 1.0
+
+    def test_graph_context_has_no_field_literally_named_confidence(self) -> None:
+        """A guard against the one thing the spec explicitly forbids: this
+        numeric read of graph context must never be named/exposed as a
+        confidence value — that's `FusionResult.confidence`'s job, a
+        different concept entirely."""
+        from domain.models.detection import GraphContext
+
+        assert "graph_context_strength" in GraphContext.model_fields
+        assert "confidence" not in GraphContext.model_fields

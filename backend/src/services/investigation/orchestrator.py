@@ -17,6 +17,7 @@ from domain.findings.enums import Severity
 from domain.findings.models import Finding
 from domain.infrastructure.enums import EdgeType
 from domain.infrastructure.models import InfrastructureGraph, RelatedDomain
+from domain.infrastructure.snapshot import build_graph_snapshot
 from domain.investigation.enums import (
     InvestigationStatus,
     ResultStatus,
@@ -40,7 +41,7 @@ from services.detection.semantic import SemanticDetector
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
 from services.findings.engine import FindingEngine
-from services.graph.builder import SUBJECT_NODE_ID, GraphBuilder
+from services.graph.builder import GraphBuilder, subject_node_id
 from services.graph.context import GraphContextCalculator
 from services.investigation.url_normalization import normalize_url
 from utils.clock import Clock, SystemClock
@@ -109,7 +110,7 @@ class InvestigationService:
         try:
             enrichment = await self._enrichment.enrich(normalized.hostname, investigation_id=investigation_id)
             graph = self._graph_builder.build(normalized.hostname, enrichment)
-            context = self._graph_context_calculator.calculate(graph, SUBJECT_NODE_ID)
+            context = self._graph_context_calculator.calculate(graph, subject_node_id(normalized.hostname))
 
             semantic_signal = await self._semantic_detector.predict(normalized)
             graph_signal = await self._graph_detector.predict(normalized.hostname, graph, context)
@@ -118,6 +119,23 @@ class InvestigationService:
             risk_category = risk_category_from_score(fusion.risk_score)
             graph = self._graph_builder.apply_subject_severity(
                 graph, signal_severity_for_risk_category(risk_category)
+            )
+
+            snapshot = build_graph_snapshot(
+                investigation_id=investigation_id,
+                target_node_id=subject_node_id(normalized.hostname),
+                graph=graph,
+                context=context,
+                created_at=self._clock.now(),
+            )
+            logger.debug(
+                "graph snapshot built",
+                extra={
+                    "investigation_id": investigation_id,
+                    "node_count": len(snapshot.graph.nodes),
+                    "edge_count": len(snapshot.graph.edges),
+                    "graph_context_strength": context.graph_context_strength,
+                },
             )
 
             findings = self._finding_engine.generate(normalized, enrichment, graph, semantic_signal)
@@ -183,7 +201,14 @@ class InvestigationService:
                 },
                 exc_info=True,
             )
-            raise InvestigationFailedError(f"The investigation could not be completed: {exc}") from exc
+            # Deliberately generic: this message reaches the API response
+            # verbatim (see api/errors.py's InvestigationFailedError
+            # handler), so it must never echo `str(exc)` — that could leak
+            # an internal exception message, file path, or provider detail
+            # to the caller. The full exception is already logged above.
+            raise InvestigationFailedError(
+                "The investigation could not be completed due to an internal error."
+            ) from exc
 
     async def get(self, investigation_id: str) -> InvestigationResult:
         tracking = await self._repository.get(investigation_id)

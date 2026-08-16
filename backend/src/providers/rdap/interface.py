@@ -25,6 +25,10 @@ class RdapResult(BaseModel):
     nameservers: list[str] = Field(default_factory=list)
     status: list[str] = Field(default_factory=list)
     registrant_organization: str | None = None
+    registrar_id: str | None = None
+    """The registrar's IANA Registrar ID where RDAP reports one — the stable
+    identity `GraphBuilder` prefers over the registrar name (see
+    `domain.infrastructure.canonicalize.canonical_registrar_identity`)."""
     source: EnrichmentSource | None = None
 
     @property

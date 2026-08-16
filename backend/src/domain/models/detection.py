@@ -39,9 +39,15 @@ class SemanticSignal(BaseModel):
 class GraphContext(BaseModel):
     """Measurable properties of how much infrastructure context was available.
 
-    Foundational to a future sparse-context-aware fusion gate: `strength` is
-    a normalized read of these counts, not a calibrated confidence value —
-    it says how much there was to look at, not how safe the result is.
+    Foundational to a future sparse-context-aware fusion gate. `strength` is
+    the categorical bucket (limited/moderate/rich) the rest of the pipeline
+    already keys off of (see `services.detection.fusion`); `graph_context_strength`
+    is the same read expressed as a normalized float in [0, 1], for
+    consumers — like a future GraphSAGE input — that want a number rather
+    than a bucket. Neither one is a prediction confidence: both say how much
+    there was to look at, never how safe the result is. See
+    `services/graph/context.py` for the (simple, documented, deterministic)
+    formula.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -53,6 +59,7 @@ class GraphContext(BaseModel):
     neighbourhood_density: float = Field(ge=0, le=1)
     known_related_domains: int = Field(ge=0)
     strength: GraphContextStrength
+    graph_context_strength: float = Field(ge=0, le=1, default=0.0)
 
 
 class GraphSignal(BaseModel):

@@ -4,8 +4,9 @@ This is deliberately conservative: it validates and canonicalizes, it does
 not rewrite. It never resolves DNS (that's the enrichment stage's job) and
 never guesses at intent — a URL with a query string keeps its query string,
 a URL with an odd path keeps its odd path. The only things it changes are
-things that are provably equivalent: hostname casing and a trailing
-fragment, which browsers never send to a server anyway.
+things that are provably equivalent: hostname casing, a trailing root dot
+on the hostname ("example.com." is DNS-equivalent to "example.com"), and a
+trailing fragment, which browsers never send to a server anyway.
 """
 
 from __future__ import annotations
@@ -55,6 +56,11 @@ def normalize_url(raw_url: str) -> NormalizedUrl:
 
     if not hostname:
         raise InvalidUrlError("The URL must include a hostname.")
+    # A trailing root dot ("example.com.") is a fully-qualified-domain-name
+    # marker, not a distinct hostname — left in place, it breaks anything
+    # downstream that assumes the last label is the TLD (RDAP's bootstrap
+    # lookup, notably: "example.com.".rsplit(".", 1)[-1] is "", not "com").
+    hostname = hostname.rstrip(".")
     if "." not in hostname and hostname != "localhost":
         raise InvalidUrlError("The URL's hostname does not look complete.")
 

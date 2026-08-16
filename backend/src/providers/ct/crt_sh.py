@@ -10,13 +10,30 @@ means "no logged certificate found", not "no certificate" and not
 
 crt.sh is a free, unauthenticated, community-run service with no formal
 uptime guarantee and no official JSON API contract — it can be slow or
-briefly unavailable. Every request goes through `providers.http.get_with_retry`
-for bounded retry/backoff, and a failure here is always non-fatal to the
-investigation as a whole (see `services/enrichment/service.py`).
+briefly unavailable, and was observed being genuinely unstable while this
+was built. That instability is exactly what the latency policy below exists
+to contain:
+
+- a short per-request timeout (`request_timeout`, default 3s)
+- a small number of attempts (`max_attempts`, default 2), retried only on
+  502/503/504/429 — the "upstream is having a bad moment" statuses, not a
+  broad 5xx catch-all
+- exponential backoff with jitter between attempts
+- a hard overall time budget (`time_budget`, default 6s) enforced with
+  `asyncio.wait_for` around the whole fetch, regardless of how the attempts
+  and backoff above add up — this is the actual guarantee, not the per-
+  attempt numbers, which describe the common case rather than the worst one
+
+A CT failure of any kind is always non-fatal to the investigation as a
+whole — see `services/enrichment/service.py` — and, critically, is now
+bounded well below the ~20s+ this used to take when crt.sh was struggling.
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -26,9 +43,11 @@ import httpx
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
-from providers.http import get_with_retry
+from providers.http import NARROW_RETRYABLE_STATUSES, RetryOutcome, get_with_retry_tracked
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock
+
+logger = logging.getLogger("phishscan.providers.ct")
 
 CRT_SH_BASE_URL = "https://crt.sh/"
 
@@ -37,6 +56,8 @@ CRT_SH_BASE_URL = "https://crt.sh/"
 # infrastructure look like right now".
 _MAX_ENTRIES_CONSIDERED = 50
 _MAX_RELATED_DOMAINS = 25
+
+_JITTER_RATIO = 0.3
 
 
 def _parse_crt_sh_datetime(value: str | None) -> datetime | None:
@@ -59,30 +80,65 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
         self,
         *,
         http_client: httpx.AsyncClient | None = None,
-        timeout: float = 5.0,
+        request_timeout: float = 3.0,
+        max_attempts: int = 2,
+        time_budget: float = 6.0,
+        retry_backoff_seconds: float = 0.3,
         base_url: str = CRT_SH_BASE_URL,
         clock: Clock | None = None,
-        retry_backoff_seconds: float = 0.5,
     ) -> None:
         self._client = http_client or httpx.AsyncClient()
         self._owns_client = http_client is None
-        self._timeout = timeout
+        self._request_timeout = request_timeout
+        self._max_attempts = max_attempts
+        self._time_budget = time_budget
+        self._retry_backoff_seconds = retry_backoff_seconds
         self._base_url = base_url
         self._clock = clock or SystemClock()
-        self._retry_backoff_seconds = retry_backoff_seconds
 
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
 
     async def lookup(self, hostname: str) -> CertificateTransparencyResult:
+        started = time.monotonic()
         url = f"{self._base_url.rstrip('/')}/?q={quote(hostname)}&output=json"
+
         try:
-            response = await get_with_retry(
-                self._client, url, timeout=self._timeout, backoff_base_seconds=self._retry_backoff_seconds
+            outcome = await asyncio.wait_for(self._fetch(url), timeout=self._time_budget)
+        except TimeoutError as exc:
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "crt.sh exceeded its time budget",
+                extra={
+                    "hostname": hostname,
+                    "ct_duration_ms": duration_ms,
+                    "ct_status": "budget_exceeded",
+                },
             )
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise ProviderError(ProviderErrorCode.CT_TIMEOUT, f"crt.sh request timed out: {exc}") from exc
+            raise ProviderError(
+                ProviderErrorCode.CT_TIMEOUT,
+                f"crt.sh did not respond within the {self._time_budget}s budget for '{hostname}'",
+            ) from exc
+        except ProviderError:
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "crt.sh request failed",
+                extra={"hostname": hostname, "ct_duration_ms": duration_ms, "ct_status": "error"},
+            )
+            raise
+
+        duration_ms = round((time.monotonic() - started) * 1000, 1)
+        response = outcome.response
+        logger.info(
+            "crt.sh request completed",
+            extra={
+                "hostname": hostname,
+                "ct_duration_ms": duration_ms,
+                "ct_attempt_count": outcome.attempts,
+                "ct_status": response.status_code,
+            },
+        )
 
         if response.status_code == 404:
             # crt.sh's convention for "no certificates found" on some query shapes.
@@ -104,6 +160,20 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
             raise ProviderError(ProviderErrorCode.CT_INVALID_RESPONSE, "crt.sh response was not a JSON array")
 
         return self._parse(hostname, records)
+
+    async def _fetch(self, url: str) -> RetryOutcome:
+        try:
+            return await get_with_retry_tracked(
+                self._client,
+                url,
+                timeout=self._request_timeout,
+                max_attempts=self._max_attempts,
+                backoff_base_seconds=self._retry_backoff_seconds,
+                retryable_statuses=NARROW_RETRYABLE_STATUSES,
+                jitter_ratio=_JITTER_RATIO,
+            )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            raise ProviderError(ProviderErrorCode.CT_TIMEOUT, f"crt.sh request timed out: {exc}") from exc
 
     def _parse(self, hostname: str, raw_entries: list[Any]) -> CertificateTransparencyResult:
         now = self._clock.now()

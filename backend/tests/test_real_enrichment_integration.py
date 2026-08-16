@@ -23,7 +23,7 @@ from providers.ct.crt_sh import RealCertificateTransparencyProvider
 from providers.dns.resolver import RealDnsProvider, ResolvedRecordSet
 from providers.rdap.client import RealRdapProvider
 from services.enrichment.service import EnrichmentService
-from services.graph.builder import SUBJECT_NODE_ID, GraphBuilder
+from services.graph.builder import GraphBuilder, subject_node_id
 from services.investigation.url_normalization import normalize_url
 from utils.clock import FixedClock
 
@@ -158,22 +158,31 @@ class TestRealEnrichmentIntegration:
             EdgeType.REGISTERED_WITH,
             EdgeType.DELEGATED_TO,
             EdgeType.PRESENTS_CERT,
+            EdgeType.SHARES_SAN,
             EdgeType.STRUCTURALLY_IDENTICAL_TO,
         }
 
+        subject_id = subject_node_id(normalized.hostname)
+
         # Domain -> resolves-to -> IP -> announced-by -> ASN
         domain_to_ip = next(e for e in graph.edges if e.type == EdgeType.RESOLVES_TO)
-        assert domain_to_ip.source == SUBJECT_NODE_ID
+        assert domain_to_ip.source == subject_id
         ip_node_id = domain_to_ip.target
         ip_to_asn = next(e for e in graph.edges if e.type == EdgeType.ANNOUNCED_BY)
         assert ip_to_asn.source == ip_node_id
 
         # Domain -> registered-with -> Registrar, Domain -> delegated-to -> Nameserver
-        assert any(e.type == EdgeType.REGISTERED_WITH and e.source == SUBJECT_NODE_ID for e in graph.edges)
-        assert any(e.type == EdgeType.DELEGATED_TO and e.source == SUBJECT_NODE_ID for e in graph.edges)
+        assert any(e.type == EdgeType.REGISTERED_WITH and e.source == subject_id for e in graph.edges)
+        assert any(e.type == EdgeType.DELEGATED_TO and e.source == subject_id for e in graph.edges)
 
-        # Domain -> presents-cert -> Certificate, and the CT-observed sibling
-        # domain shows up as a structurally-identical-to relation.
-        assert any(e.type == EdgeType.PRESENTS_CERT and e.source == SUBJECT_NODE_ID for e in graph.edges)
+        # Domain -> presents-cert -> Certificate -> shares-SAN -> sibling domain,
+        # and the same sibling shows up via the derived structurally-identical-to edge too.
+        assert any(e.type == EdgeType.PRESENTS_CERT and e.source == subject_id for e in graph.edges)
+        cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
+        shares_san_edge = next(e for e in graph.edges if e.type == EdgeType.SHARES_SAN)
+        assert shares_san_edge.source == cert_node.id
         sibling_nodes = [n for n in graph.nodes if n.label == "example-secure-login.com"]
         assert len(sibling_nodes) == 1
+        assert any(
+            e.type == EdgeType.STRUCTURALLY_IDENTICAL_TO and e.target == sibling_nodes[0].id for e in graph.edges
+        )

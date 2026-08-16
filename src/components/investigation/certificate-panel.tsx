@@ -17,7 +17,10 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
       <SectionHeader title="TLS certificate" icon={<FileKey className="size-4" aria-hidden />} />
       {!certificate ? (
         <div className="mt-4">
-          <EmptyState title="No certificate observed" description="The site did not present a TLS certificate." />
+          <EmptyState
+            title="No certificate transparency evidence"
+            description="No logged certificate was found for this domain. This does not confirm the site has no TLS — self-signed and unlogged certificates aren't visible to certificate transparency, so absence of evidence here isn't evidence of absence."
+          />
         </div>
       ) : (
         <div className="mt-4 space-y-4">

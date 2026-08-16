@@ -68,6 +68,37 @@ def _find_entity_name(entities: Any, role: str) -> str | None:
     return None
 
 
+def _entity_iana_registrar_id(entity: dict[str, Any]) -> str | None:
+    public_ids = entity.get("publicIds")
+    if not isinstance(public_ids, list):
+        return None
+    for public_id in public_ids:
+        if isinstance(public_id, dict) and public_id.get("type") == "IANA Registrar ID":
+            identifier = public_id.get("identifier")
+            return str(identifier) if identifier is not None else None
+    return None
+
+
+def _find_registrar_id(entities: Any) -> str | None:
+    """Search for the registrar entity's IANA Registrar ID — a stable
+    identifier, unlike the registrar's display name (see
+    `canonical_registrar_identity`)."""
+    if not isinstance(entities, list):
+        return None
+    for entity in entities:
+        if not isinstance(entity, dict):
+            continue
+        roles = entity.get("roles") or []
+        if "registrar" in roles:
+            registrar_id = _entity_iana_registrar_id(entity)
+            if registrar_id:
+                return registrar_id
+        nested = _find_registrar_id(entity.get("entities"))
+        if nested:
+            return nested
+    return None
+
+
 def _event_date(events: Any, action: str) -> datetime | None:
     if not isinstance(events, list):
         return None
@@ -209,5 +240,6 @@ class RealRdapProvider(RdapProvider):
             nameservers=nameservers,
             status=status,
             registrant_organization=_find_entity_name(data.get("entities"), "registrant"),
+            registrar_id=_find_registrar_id(data.get("entities")),
             source=EnrichmentSource(provider="rdap", retrieved_at=now),
         )

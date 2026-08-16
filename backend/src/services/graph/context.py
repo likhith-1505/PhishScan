@@ -27,6 +27,22 @@ def _strength_for(edge_count: int) -> GraphContextStrength:
     return GraphContextStrength.RICH
 
 
+def _numeric_strength_for(edge_count: int) -> float:
+    """`strength` as a normalized float in [0, 1] instead of a bucket.
+
+    Deliberately the simplest thing that's monotonic and matches the same
+    `_MODERATE_EDGE_THRESHOLD` the categorical bucket uses: 0 edges -> 0.0,
+    `_MODERATE_EDGE_THRESHOLD` or more edges -> 1.0, linear in between. Not
+    a calibrated statistic — see the module docstring — and not prediction
+    confidence; it exists purely so a numeric consumer (a future GraphSAGE
+    input, most concretely) doesn't have to re-derive a number from the
+    categorical bucket itself.
+    """
+    if _MODERATE_EDGE_THRESHOLD <= 0:
+        return 0.0
+    return round(min(1.0, edge_count / _MODERATE_EDGE_THRESHOLD), 4)
+
+
 class GraphContextCalculator:
     def calculate(self, graph: InfrastructureGraph, subject_node_id: str) -> GraphContext:
         node_count = len(graph.nodes)
@@ -55,4 +71,5 @@ class GraphContextCalculator:
             neighbourhood_density=round(neighbourhood_density, 4),
             known_related_domains=known_related_domains,
             strength=_strength_for(edge_count),
+            graph_context_strength=_numeric_strength_for(edge_count),
         )
