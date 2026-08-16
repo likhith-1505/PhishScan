@@ -80,11 +80,22 @@ src/ml/graphsage/       inductive GraphSAGE over InfrastructureGraph — feature
                         imports providers/, services/enrichment/, or services/investigation/. Not
                         wired into the API yet — see "GraphSAGE" below.
 src/ml/dataset/         the temporal training dataset pipeline: source adapters, URL/label
-                        normalization, dedup, graph_at_time, chronological splits, overlap
-                        diagnostics, cold-start stratification, and experiment orchestration. Depends
-                        on ml/graphsage/ (one-directional); reuses services.investigation's URL
-                        normalizer and services.graph's context calculator, nothing else from
-                        services/ or providers/ — see "Temporal dataset & training pipeline" below.
+                        normalization, dedup, graph_at_time, chronological splits (generic — shared
+                        with the semantic branch below), overlap diagnostics, cold-start
+                        stratification, and experiment orchestration. Depends on ml/graphsage/
+                        (one-directional); reuses services.investigation's URL normalizer and
+                        services.graph's context calculator, nothing else from services/ or
+                        providers/ — see "Temporal dataset & training pipeline" below.
+src/ml/semantic/        the independent URL-semantic Transformer branch: a custom character-level
+                        tokenizer, a small CPU Transformer encoder, a classification head, training,
+                        inference, evaluation, and serialization. Never imports ml.graphsage,
+                        providers/, services/enrichment/, or the orchestrator — the only exceptions
+                        are services.investigation's URL normalizer and (in experiment.py only)
+                        ml.graphsage's generic metrics/threshold utilities — see "Semantic
+                        Transformer" below.
+src/ml/seeding.py       one seed_everything() shared by both ml/ branches — no graph or URL
+                        knowledge of its own; ml/graphsage/seeding.py and ml/semantic/seeding.py both
+                        re-export it for backward-compatible import paths.
 src/providers/          DnsProvider, RdapProvider, CertificateTransparencyProvider, AsnProvider —
                         abstract interfaces, each with a mock implementation and a real one
                         (resolver.py, client.py, crt_sh.py, client.py). Nothing above this layer
@@ -109,16 +120,19 @@ src/api/                 request/response schemas (camelCase over the wire), rou
 src/app/                 composition root (dependencies.py) and the FastAPI app factory (main.py)
 src/mocks/               shared deterministic mock data generation (seeded by hostname)
 src/config/              environment-based settings (pydantic-settings)
-tests/                   410 tests: 200 covering URL normalization, canonicalization, graph
+tests/                   489 tests: 200 covering URL normalization, canonicalization, graph
                          construction, graph context, graph snapshots, finding generation, fusion
                          weighting, orchestration, the API layer, CT latency/resilience, real
                          provider parsing/error handling against a mocked DNS/HTTP boundary, and the
-                         live-enrichment graph provider; 210 under tests/ml covering feature
-                         encoding, leakage prevention, temporal filtering, sampling, the model,
+                         live-enrichment graph provider; 212 under tests/ml covering feature
+                         encoding, leakage prevention, temporal filtering, sampling, the graph model,
                          unsupervised + supervised training, inference, metrics, thresholding,
-                         serialization, and the full dataset/experiment pipeline (including a
-                         synthetic end-to-end regression test) — see "GraphSAGE" and "Temporal
-                         dataset & training pipeline" below
+                         serialization, and the dataset/experiment pipeline (including a synthetic
+                         end-to-end regression test); 77 under tests/ml/semantic covering the
+                         tokenizer, the Transformer encoder, the classifier, training, inference,
+                         checkpointing, architectural isolation, and a second synthetic end-to-end
+                         regression test — see "GraphSAGE", "Temporal dataset & training pipeline",
+                         and "Semantic Transformer" below
 ```
 
 `app/dependencies.py` is the only file that imports a concrete provider or detector implementation
@@ -913,6 +927,224 @@ pays that once, not per call.
 project's own (metrics are pure Python; see "Metrics" above), no new CSV/dataset library beyond the
 standard library's own `csv` module.
 
+## Semantic Transformer
+
+`src/ml/semantic/` is the independent URL-semantic branch — a second, architecturally separate
+modality alongside GraphSAGE, existing to answer one narrow research question:
+
+> How much predictive signal is present in the URL string itself?
+
+**This is not the graph branch with a different encoder bolted on — it is a genuinely separate
+codebase that happens to reuse the same dataset/split/evaluation *infrastructure* where that reuse
+was explicitly required.** `ml/semantic/` never imports `ml.graphsage`, `providers/`,
+`services/enrichment/`, or the investigation orchestrator; the model never receives a graph, an IP,
+an ASN, a certificate, a registrar, a nameserver, or a graph-context number of any kind — there is no
+code path in this package that could reach one. Two narrow, documented exceptions exist, both
+generic utilities rather than graph-specific logic:
+`services.investigation.url_normalization.normalize_url` (reused, never reimplemented — required by
+this milestone's spec), and, only inside `ml/semantic/experiment.py`,
+`ml.graphsage.metrics`/`ml.graphsage.threshold` (label/probability-only evaluation utilities with no
+graph knowledge in them at all). `tests/ml/semantic/test_architectural_isolation.py` enforces this
+boundary structurally — an AST walk over every file in the package, not a hand-maintained claim —
+and fails the moment a new import violates it.
+
+**No fusion. No hybrid classifier. Not wired into the API.** `services/detection/` is completely
+untouched by this milestone; the live investigation pipeline still runs its existing mock detectors
+regardless of `PHISHSCAN_ENRICHMENT_MODE`. **Semantic-only performance is evaluated independently and
+has not yet been fused with the infrastructure graph** — that comparison, and the eventual
+context-aware fusion gate, are explicitly the next milestones, not this one.
+
+**Pipeline.**
+
+```
+raw URL string
+    -> services.investigation.url_normalization.normalize_url   (reused, not reimplemented)
+    -> NormalizedUrl.canonical                                   (the model's input string)
+    -> ml.semantic.tokenizer.CharTokenizer
+    -> ml.semantic.input.SemanticInputBuilder
+    -> ml.semantic.model.SemanticUrlEncoder
+    -> url_embedding
+    -> ml.semantic.classifier.SemanticOnlyClassifier
+    -> semantic_logit / semantic_probability
+```
+
+**The model's input string.** Exactly `NormalizedUrl.canonical` — the same string a live
+investigation already computes, not a second serialization invented for this branch. For
+`scheme://hostname[:port]path[?query]`: scheme is lowercased and always present (`http`/`https`
+only); hostname is lowercased with a trailing root dot stripped, but **not** IDNA/punycode-encoded by
+`normalize_url` itself, so a raw Unicode IDN hostname can reach the tokenizer as literal Unicode; port
+appears as `:<port>` only when explicitly non-default; path is preserved verbatim, including case;
+query is preserved verbatim when present, prefixed with `?`; **fragment is always dropped** —
+`normalize_url` never includes one in `.canonical` at all, since fragments are never sent to a
+server, so this branch inherits that omission rather than deciding it separately. No information is
+silently added or altered beyond what the production normalizer already does.
+
+**Tokenization strategy — character-level, and why.** URLs have no whitespace and are
+punctuation-dense; ordinary word tokenization assumes neither. A trained subword tokenizer
+(BPE/WordPiece) needs a training corpus and a fitting step of its own — real complexity for a project
+whose actual dataset situation is "no real dataset is configured yet" (see "Temporal dataset &
+training pipeline" above, which applies identically here). A pretrained tokenizer would either
+download something at runtime (a dependency this project avoids everywhere — see "Security" under
+Enrichment) or require vendoring a large static asset this project has no precedent for shipping.
+Character-level tokenization needs none of that: a fixed, enumerable vocabulary decided once in code,
+no fitting step, no external asset — and it satisfies this milestone's explicit requirement to
+preserve structural punctuation (`. / - _ ? = & % :`) for free, since at the character level every one
+of those already *is* its own token, nothing collapsed or stripped. `ml/semantic/tokenizer.py`'s
+`CharTokenizer` vocabulary: three special tokens (`<pad>`, `<unk>`, `<cls>`) followed by ASCII
+lowercase, ASCII uppercase, digits, RFC 3986's reserved/unreserved punctuation, and a literal space —
+any other character (including raw Unicode) maps deterministically to `<unk>`, never a crash.
+
+**Sequence length and truncation.** `max_sequence_length = 256` by default (including the leading
+`<cls>` token, so 255 characters of URL content) — a real, felt constraint at the character level.
+Truncation is deterministic and policy-documented, never silent: `CharTokenizer.encode` keeps the
+first `max_sequence_length - 1` characters and drops the rest, never the middle. Because the input
+always starts `scheme://hostname...`, truncating from the end preserves the scheme, the full
+hostname, and the beginning of the path — at the cost of the path/query tail on the longest URLs.
+Every `TokenizedUrl` carries `.truncated`/`.original_length`, and `SemanticOnlyTrainer`/
+`run_semantic_experiment` report the truncation rate over an actual run
+(`SemanticTrainingResult.train_truncated_fraction`) rather than leaving it an unmeasured effect — see
+"Synthetic evaluation" below for an observed (synthetic-only) number.
+
+**Model library and architecture.** Built directly on `torch.nn.TransformerEncoder`/
+`TransformerEncoderLayer` — already a dependency via the GraphSAGE encoder's CPU-only `torch` pin —
+**not** HuggingFace `transformers` or any pretrained checkpoint. Three reasons, all from this
+milestone's own constraints: avoiding a runtime download or a vendored binary asset (see
+"Tokenization" above); this project's current image size (~1.15GB) already carries real weight from
+`torch`/`torch_geometric`, and a pretrained ecosystem would add more, unavoidably; and there is, today,
+no real dataset to fine-tune a large pretrained model against anyway. A small custom encoder needs
+zero new dependencies and is exactly sized for what it's being asked to do. Architecture: token
+embedding + learned positional embedding → `nn.TransformerEncoder` stack → `<cls>`-token pooling (the
+standard BERT-style pattern — a dedicated position the encoder learns to aggregate the whole sequence
+into, rather than mean-pooling, which would weight a long URL's many path/query characters the same
+as its comparatively few, often more decisive, hostname characters) → `url_embedding`. Default
+configuration (`SemanticEncoderConfig`) — a practical baseline, not a tuned architecture:
+
+| | Default |
+|---|---|
+| `embedding_dimension` | 64 |
+| `num_layers` | 2 |
+| `num_heads` | 4 |
+| `feed_forward_dimension` | 128 |
+| `max_sequence_length` | 256 |
+| `dropout` | 0.1 |
+
+**`SemanticOnlyModel` — the semantic-only classifier.** `ml/semantic/classifier.py`: the
+`SemanticUrlEncoder` plus a small MLP head (`SemanticOnlyClassifier`, default 16 hidden units),
+trained end-to-end. Its input is **only** `url_embedding` — never infrastructure/graph features and
+never the label as an input feature; `forward()` returns a raw `semantic_logit`, `predict_proba()`
+returns a `[0, 1]` **`semantic_probability`** — never called a "confidence" until calibration is
+specifically evaluated, which this milestone does not attempt (see "Metrics and calibration" below).
+The naming mirrors `ml.graphsage.classifier.GraphOnlyModel` on purpose, without either package
+importing the other.
+
+**Dataset reuse and comparability.** The semantic branch operates on `NormalizedSample`
+(`ml/dataset/types.py`) directly — no `InfrastructureGraph`, no `GraphProvider`, no `graph_at_time`
+step, since a URL string carries no infrastructure to filter. Reusing `NormalizedSample` (rather than
+inventing a semantic-specific sample type) is what keeps a `GraphSample` and a `NormalizedSample`
+sharing the same `sample_id`/`label`/`reference_time`/`source`/`source_id` identity, so a future
+graph-vs-semantic comparison can run on exactly the same underlying samples. `ml.dataset.splits.chronological_split`
+— the graph branch's own split function — was made generic (`TemporalLabeledSample`, a structural
+`Protocol` requiring only `reference_time`/`reference_time_confidence`/`label`) specifically so both
+`GraphSample` and `NormalizedSample` share **one** split implementation rather than two that could
+silently diverge; `tests/ml/dataset/test_splits.py::TestSharedAcrossModalities` proves the same
+boundaries partition both sample types identically. No new/random split exists for this branch.
+
+**Leakage controls.** The encoder is reproducible from the normalized URL string and model
+configuration alone — verified structurally (an AST walk confirming `tokenizer.py`/`input.py`/
+`model.py` never read `.label`) and behaviourally (two `NormalizedSample`s with an identical URL but
+different label/source/source_id embed identically; the same URL, encoded independently twice with
+the same seed, produces bit-identical output) in `tests/ml/semantic/test_leakage.py`. A URL string
+carries no time-dependent infrastructure to begin with, so there is no analogue of the graph branch's
+future-edge leakage risk — `reference_time` still exists on every sample, purely for split assignment
+and experiment bookkeeping, and never influences the encoder's input.
+
+**Cold-start — deliberately not invented.** There is no graph neighbourhood here, so this branch does
+not manufacture a `ColdStartGroup` analogue. What it does track, label-independently
+(`ml/semantic/url_groups.py`): whether a test sample's target domain was seen during training
+(`UNSEEN_TARGET_DOMAIN`), whether the normalized URL exceeds a fixed length threshold (`LONG_URL`,
+default 100 characters — independent of `max_sequence_length`), whether the tokenizer actually
+truncated it (`TRUNCATED`), and whether its hostname is IDN/punycode (`IDN_PUNYCODE`). These are
+independent boolean flags, not mutually-exclusive buckets like the graph branch's cold-start groups —
+a URL can be both long and IDN at once — and `run_semantic_experiment` reports test metrics separately
+for each non-empty flag group, never using the label to define them.
+
+**Training.** `ml/semantic/training.py::SemanticOnlyTrainer` — deliberately consistent in *technique*
+with `ml.graphsage.supervised_training.GraphOnlyTrainer` (inverse-frequency class-weighted loss, early
+stopping on validation loss, the same configuration shape: learning rate, weight decay, epochs, batch
+size, patience, seed), reimplemented independently rather than imported, since this package doesn't
+depend on `ml.graphsage`. TRAIN fits the model; VALIDATION selects the best checkpoint; **TEST is
+evaluated exactly once**, after the threshold is already frozen.
+
+**Threshold selection and metrics.** Both reused directly from the graph branch —
+`ml.graphsage.threshold.select_threshold` (`MAX_F1` or `TARGET_RECALL`, run on validation
+probabilities only, then frozen) and `ml.graphsage.metrics` (precision/recall/F1/accuracy/ROC-AUC/
+PR-AUC/confusion matrix, pure Python, no `sklearn`) — see "Threshold selection" and "Metrics" under
+"Temporal dataset & training pipeline" above for the full rationale, which applies here unchanged.
+Accuracy is still not the headline metric.
+
+**Calibration.** Not attempted here. `semantic_probability` is exactly what `torch.sigmoid` produces
+from the classifier's logit — a probability in the technical sense, not a claim that it's
+well-calibrated. If calibration is evaluated, it will be a separate, later experiment, not folded into
+this milestone.
+
+**Checkpointing.** `ml/semantic/model_store.py::SemanticModelStore` — the identical two-file, safe
+`state_dict` + JSON-sidecar format `GraphSAGEModelStore` uses (`torch.load(..., weights_only=True)`,
+never a pickled `nn.Module`), an independent implementation rather than an import. Metadata includes
+the format version, the exact `SemanticEncoderConfig` and `classifier_hidden_dimension` needed to
+reconstruct the architecture, a **vocabulary fingerprint** (a SHA-256 hash of the character set, in
+order — `CharTokenizer`'s vocabulary is a fixed constant in code, not a fitted file, so this is what
+detects a checkpoint trained against a since-reordered/resized character set, which `load_model`
+refuses rather than silently mismatching every character's learned embedding row), a save timestamp,
+and caller-supplied `extra` metadata (experiment ID, dataset description, split sizes, selected
+threshold). No trained checkpoint is committed to this repository.
+
+**Experiment artifacts.** `ml.semantic.artifacts.write_semantic_experiment_artifacts` writes to the
+same `artifacts/experiments/<experiment-id>/` convention the graph branch uses:
+`config.json`, `metrics.json` (overall + by URL diagnostic group), `confusion_matrix.json`,
+`tokenizer_schema.json` (vocab size, vocab fingerprint, max sequence length), `model_metadata.json`
+(epoch history, truncation rate, timings), and `model.pt`/`model.json`. `SemanticExperimentConfig`
+forces `encoder_config.seed`, `training_config.random_seed`, and its own `random_seed` to match — one
+seed recorded, not several that could drift apart — the same discipline `ExperimentConfig` uses for
+the graph branch. Never committed — see `.gitignore` below.
+
+**Synthetic evaluation — clearly labeled, not a benchmark.** This repository ships no real
+phishing/legitimate URL dataset (see "Temporal dataset & training pipeline" above; the same gap
+applies identically here — none of PhishTank/OpenPhish/UCI supply what this branch would need
+either). `tests/ml/semantic/test_end_to_end.py` runs the complete pipeline — a 25-sample synthetic
+URL fixture → chronological split → train → validate → test → checkpoint → reload → inference — and
+passes, proving the pipeline is wired correctly end-to-end. **No number from that run, or from any
+other synthetic run in this codebase, is reported here as a real-world result** — doing so would be
+exactly the kind of fabrication this milestone's spec explicitly forbids.
+
+**CPU performance.** Measured on this project's development machine, single-threaded CPU, no GPU —
+timings only, explicitly excluding any infrastructure-enrichment latency (this branch performs none):
+
+| Stage | Observed |
+|---|---|
+| Tokenize + batch-build, 50 URLs | ~0.2ms / ~2.6ms |
+| Single-URL encode (forward pass, default config) | ~5ms |
+| Single-URL classify (encode + head) | ~13ms |
+| Single-target inference (`SemanticUrlInferenceService.predict`, includes one-time model construction) | ~18ms |
+| Batch of 32, classify | ~15ms total (~0.5ms/URL) |
+
+As with the graph branch, the first inference call in a process pays a one-time model-construction
+cost; a service reused across calls pays that once, not per call.
+
+**CPU requirements and dependencies.** **No new dependencies were added for this milestone either.**
+`ml/semantic/` is built entirely from the Python standard library plus the `torch` already pinned for
+GraphSAGE — no `transformers`, no pretrained checkpoint, no tokenizer library, no CUDA. Every model
+parameter and tensor is CPU by construction, asserted directly in `tests/ml/semantic/test_model.py`
+and `test_classifier.py`. The Dockerfile did not need to change; the backend image was rebuilt with
+Podman and stayed at the same **~1.15GB** (no size regression — nothing new was added to
+`requirements.txt`), reached `healthy`, and ran a synthetic semantic dataset → train → checkpoint →
+reload → inference pass successfully inside the running container under Python 3.12.
+
+**A known, harmless warning.** PyTorch's `nn.TransformerEncoder` prints a `UserWarning` about its
+nested-tensor "fast path" the first time it runs with a padding mask
+(`torch._nested_tensor_from_mask`) — an internal PyTorch optimization notice, not an error, and not
+specific to this project's code; it appears in this project's own test output and is left unsuppressed
+rather than silently filtered.
+
 ## Configuration
 
 All settings are environment variables prefixed `PHISHSCAN_` (see `.env.example`):
@@ -938,20 +1170,26 @@ services together.
 
 ## What this build deliberately does not do
 
-- No trained-and-deployed model of any kind, and no phishing-relevant Transformer/semantic model yet.
-  Inductive GraphSAGE (`src/ml/graphsage/`) and a graph-only training/evaluation pipeline
-  (`src/ml/dataset/`, see "Temporal dataset & training pipeline" above) both exist and are fully
-  tested — a `GraphOnlyModel` genuinely can be trained on labels now — but none of it is wired into
-  the API, none of it is fused with anything, no trained checkpoint is committed to this repository,
-  and this repository ships no actual phishing dataset: every test and example run uses a small,
-  synthetic, clearly-marked fixture. No performance number anywhere in this codebase is a real-world
-  result.
+- No trained-and-deployed model of any kind. Inductive GraphSAGE (`src/ml/graphsage/`) with a
+  graph-only training/evaluation pipeline (`src/ml/dataset/`) **and** an independent URL-semantic
+  Transformer with its own training/evaluation pipeline (`src/ml/semantic/`, see "Semantic
+  Transformer" above) both exist and are fully tested — `GraphOnlyModel` and `SemanticOnlyModel`
+  genuinely can be trained on labels now, each in isolation — but neither is wired into the API,
+  neither is fused with the other or with anything else, no trained checkpoint of either kind is
+  committed to this repository, and this repository ships no actual phishing/legitimate dataset for
+  either modality: every test and example run uses a small, synthetic, clearly-marked fixture. No
+  performance number anywhere in this codebase is a real-world result.
+- No fusion gate, no hybrid classifier, no combination of the graph and semantic branches of any
+  kind — deliberately deferred to a later milestone, after both modalities have been independently
+  validated. `ml/graphsage/` and `ml/semantic/` do not import each other (two narrow, documented,
+  generic-utility exceptions aside — see "Semantic Transformer" above); nothing in either package
+  knows the other exists architecturally.
 - No real historical infrastructure reconstruction. Live enrichment only ever describes "now" — see
   "Historical enrichment limitation" above for exactly what that does and doesn't support.
 - No changes to the fusion gate or the phishing classifier beyond what already existed:
   `SemanticDetector`, `GraphDetector`, and `FusionDetector` are still deterministic mocks
-  regardless of `PHISHSCAN_ENRICHMENT_MODE` — real enrichment (or a real graph embedding) doesn't
-  make the verdict real.
+  regardless of `PHISHSCAN_ENRICHMENT_MODE` — real enrichment (or a real graph/semantic embedding)
+  doesn't make the verdict real.
 - No webpage crawling, no HTML rendering, no favicon fetching, no browser automation.
 - No database. Investigations — and the graph snapshot built for each one — live in memory only and
   don't survive a restart.

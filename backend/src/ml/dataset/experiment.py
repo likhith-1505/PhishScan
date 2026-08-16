@@ -103,7 +103,7 @@ class ExperimentResult:
     threshold_selection: ThresholdSelection
     test_metrics: ClassificationMetrics
     test_metrics_by_cold_start_group: dict[ColdStartGroup, ClassificationMetrics | None]
-    split_assignment: SplitAssignment
+    split_assignment: SplitAssignment[GraphSample]
     overlap_report: OverlapReport
     timings_ms: ExperimentTimings
 
@@ -139,7 +139,7 @@ def _metrics_by_cold_start_group(
     return result
 
 
-def run_experiment(split_assignment: SplitAssignment, config: ExperimentConfig) -> ExperimentResult:
+def run_experiment(split_assignment: SplitAssignment[GraphSample], config: ExperimentConfig) -> ExperimentResult:
     """Runs TRAIN -> VALIDATION (checkpoint + threshold selection) -> TEST
     (frozen threshold, evaluated exactly once) and returns everything an
     `artifacts.py::write_experiment_artifacts` call needs to persist.

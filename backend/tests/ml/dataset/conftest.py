@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 from domain.infrastructure.enums import EdgeType
 from domain.infrastructure.models import InfrastructureGraph
 from ml.dataset.labels import Label
-from ml.dataset.types import GraphSample, TemporalConfidence
+from ml.dataset.types import GraphSample, NormalizedSample, TemporalConfidence
+from services.investigation.url_normalization import normalize_url
 from tests.ml.conftest import REFERENCE_TIME, make_domain_node, make_edge, make_ip_node
 
-__all__ = ["REFERENCE_TIME", "make_graph_sample", "trivial_graph"]
+__all__ = ["REFERENCE_TIME", "make_graph_sample", "make_normalized_sample", "trivial_graph"]
 
 
 def trivial_graph(hostname: str, *, first_seen: datetime = REFERENCE_TIME) -> InfrastructureGraph:
@@ -47,6 +48,31 @@ def make_graph_sample(
         graph=graph if graph is not None else trivial_graph(target_domain, first_seen=reference_time),
         source=source,
         source_id=source_id,
+    )
+
+
+def make_normalized_sample(
+    *,
+    sample_id: str = "sample-1",
+    url: str = "https://example.com",
+    reference_time: datetime = REFERENCE_TIME,
+    label: Label = Label.LEGITIMATE,
+    source: str = "synthetic",
+    source_id: str | None = None,
+    reference_time_confidence: TemporalConfidence = TemporalConfidence.SOURCE_TIMESTAMP,
+) -> NormalizedSample:
+    normalized_url = normalize_url(url)
+    return NormalizedSample(
+        sample_id=sample_id,
+        source=source,
+        source_id=source_id,
+        normalized_url=normalized_url,
+        target_domain=normalized_url.hostname,
+        label=label,
+        reference_time=reference_time,
+        reference_time_confidence=reference_time_confidence,
+        observed_at=reference_time,
+        collected_at=reference_time,
     )
 
 

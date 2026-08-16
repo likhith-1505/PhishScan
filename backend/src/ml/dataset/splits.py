@@ -1,6 +1,8 @@
 """Chronological train/validation/test splitting — the primary evaluation
-split for this milestone (see `ml/dataset/__init__.py`; a random split is
-explicitly *not* used as the headline result, per this milestone's spec).
+split shared by *every* modality this project trains (the graph branch and
+the semantic URL branch alike; see `ml/dataset/__init__.py`). A random
+split is explicitly *not* used as the headline result, per the milestones
+that introduced this module.
 
 Two half-open boundaries partition `reference_time` into three windows:
 
@@ -11,6 +13,22 @@ Two half-open boundaries partition `reference_time` into three windows:
 Boundaries are half-open specifically so no sample's `reference_time` can
 land in two partitions at once — the split is a partition of the timeline
 by construction, not by post-hoc deduplication.
+
+GENERIC OVER SAMPLE TYPE
+==========================
+`chronological_split` is generic over any sample type that has
+`reference_time`, `reference_time_confidence`, and `label` —
+`TemporalLabeledSample` below, a structural `Protocol`, not a base class
+either sample type needs to inherit from. Both `GraphSample`
+(`ml/dataset/types.py`, used by the graph branch — carries an
+`InfrastructureGraph`) and `NormalizedSample` (same module, used by the
+semantic URL branch — carries no graph at all) satisfy it as-is. This is
+what lets the graph and semantic experiments share *one* split
+implementation and produce genuinely comparable train/validation/test
+partitions from the same boundaries, rather than each modality
+re-implementing (and risking silently diverging from) the same chronological
+logic. See `ml/semantic/experiment.py` for the semantic branch's use of
+this same function.
 """
 
 from __future__ import annotations
@@ -18,16 +36,34 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol, runtime_checkable
 
 from ml.dataset.errors import DatasetError, DatasetErrorCode
 from ml.dataset.labels import Label
-from ml.dataset.types import GraphSample, TemporalConfidence
+from ml.dataset.types import TemporalConfidence
 
 
 class SplitName(StrEnum):
     TRAIN = "train"
     VALIDATION = "validation"
     TEST = "test"
+
+
+@runtime_checkable
+class TemporalLabeledSample(Protocol):
+    """Declared with `@property` (read-only), not plain attributes,
+    specifically so frozen dataclasses — `GraphSample` and `NormalizedSample`
+    both are — satisfy it: mypy treats a frozen dataclass field as a
+    read-only attribute, which only matches a Protocol member declared the
+    same way, not a plain (implicitly settable) one.
+    """
+
+    @property
+    def reference_time(self) -> datetime: ...
+    @property
+    def reference_time_confidence(self) -> TemporalConfidence: ...
+    @property
+    def label(self) -> Label: ...
 
 
 @dataclass(frozen=True)
@@ -73,14 +109,14 @@ class SplitSummary:
 
 
 @dataclass(frozen=True)
-class SplitAssignment:
-    train: list[GraphSample]
-    validation: list[GraphSample]
-    test: list[GraphSample]
+class SplitAssignment[SampleT: TemporalLabeledSample]:
+    train: list[SampleT]
+    validation: list[SampleT]
+    test: list[SampleT]
     summary: SplitSummary
 
 
-def _summarize(samples: list[GraphSample]) -> SplitPartitionSummary:
+def _summarize[SampleT: TemporalLabeledSample](samples: list[SampleT]) -> SplitPartitionSummary:
     if not samples:
         return SplitPartitionSummary(0, 0, 0, None, None)
     times = [s.reference_time for s in samples]
@@ -93,7 +129,9 @@ def _summarize(samples: list[GraphSample]) -> SplitPartitionSummary:
     )
 
 
-def chronological_split(samples: list[GraphSample], config: TemporalSplitConfig) -> SplitAssignment:
+def chronological_split[SampleT: TemporalLabeledSample](
+    samples: list[SampleT], config: TemporalSplitConfig
+) -> SplitAssignment[SampleT]:
     """Partition `samples` by `reference_time` per `config`'s boundaries.
 
     Does not shuffle, does not balance classes across partitions, and does
@@ -119,8 +157,8 @@ def chronological_split(samples: list[GraphSample], config: TemporalSplitConfig)
     return SplitAssignment(train=train, validation=validation, test=test, summary=summary)
 
 
-def derive_boundaries_from_distribution(
-    samples: list[GraphSample],
+def derive_boundaries_from_distribution[SampleT: TemporalLabeledSample](
+    samples: list[SampleT],
     *,
     train_fraction: float = 0.7,
     validation_fraction: float = 0.15,
