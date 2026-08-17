@@ -88,10 +88,16 @@ def precision_recall_f1(cm: ConfusionMatrix) -> tuple[float, float, float]:
     return precision, recall, f1
 
 
-def _ranks(values: list[float]) -> list[float]:
+def fractional_ranks(values: list[float]) -> list[float]:
     """Average (fractional) rank of each value, 1-indexed — ties share the
     mean of the ranks they'd occupy, the standard tie-handling rule the
-    Mann-Whitney-U form of ROC-AUC below depends on."""
+    Mann-Whitney-U form of ROC-AUC below depends on.
+
+    Public (not module-private) because it's a generic ranking utility, not
+    ROC-AUC-specific — `ml.experiments.stats` reuses it directly for rank
+    (Spearman) correlation rather than a second implementation of the same
+    tie-breaking rule.
+    """
     order = sorted(range(len(values)), key=lambda i: values[i])
     ranks = [0.0] * len(values)
     i = 0
@@ -118,7 +124,7 @@ def roc_auc(probabilities: list[float], labels: list[int]) -> float | None:
     if n_pos == 0 or n_neg == 0:
         return None
 
-    ranks = _ranks(probabilities)
+    ranks = fractional_ranks(probabilities)
     sum_positive_ranks = sum(rank for rank, label in zip(ranks, labels, strict=True) if label)
     auc = (sum_positive_ranks - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
     return round(auc, 6)

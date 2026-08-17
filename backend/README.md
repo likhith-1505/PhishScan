@@ -93,7 +93,13 @@ src/ml/semantic/        the independent URL-semantic Transformer branch: a custo
                         are services.investigation's URL normalizer and (in experiment.py only)
                         ml.graphsage's generic metrics/threshold utilities — see "Semantic
                         Transformer" below.
-src/ml/seeding.py       one seed_everything() shared by both ml/ branches — no graph or URL
+src/ml/experiments/     the graph-only vs. semantic-only comparison experiment: shared-sample
+                        alignment, coverage/manifest reporting, disagreement/correlation/calibration
+                        analysis, and the compare_modalities CLI. The one package allowed to depend
+                        on both ml.graphsage and ml.semantic — neither of those depends on the other
+                        or on this one. No fusion of any kind lives here — see "Graph vs. semantic
+                        comparison" below.
+src/ml/seeding.py       one seed_everything() shared by all three ml/ branches — no graph or URL
                         knowledge of its own; ml/graphsage/seeding.py and ml/semantic/seeding.py both
                         re-export it for backward-compatible import paths.
 src/providers/          DnsProvider, RdapProvider, CertificateTransparencyProvider, AsnProvider —
@@ -120,7 +126,7 @@ src/api/                 request/response schemas (camelCase over the wire), rou
 src/app/                 composition root (dependencies.py) and the FastAPI app factory (main.py)
 src/mocks/               shared deterministic mock data generation (seeded by hostname)
 src/config/              environment-based settings (pydantic-settings)
-tests/                   489 tests: 200 covering URL normalization, canonicalization, graph
+tests/                   556 tests: 200 covering URL normalization, canonicalization, graph
                          construction, graph context, graph snapshots, finding generation, fusion
                          weighting, orchestration, the API layer, CT latency/resilience, real
                          provider parsing/error handling against a mocked DNS/HTTP boundary, and the
@@ -131,8 +137,12 @@ tests/                   489 tests: 200 covering URL normalization, canonicaliza
                          end-to-end regression test); 77 under tests/ml/semantic covering the
                          tokenizer, the Transformer encoder, the classifier, training, inference,
                          checkpointing, architectural isolation, and a second synthetic end-to-end
-                         regression test — see "GraphSAGE", "Temporal dataset & training pipeline",
-                         and "Semantic Transformer" below
+                         regression test; 67 under tests/ml/experiments covering sample alignment
+                         (including a deliberately mismatched-domain adversarial fixture), coverage,
+                         the manifest, disagreement/correlation/calibration statistics, the shared
+                         split/threshold-policy guarantees, and a third synthetic end-to-end
+                         comparison — see "GraphSAGE", "Temporal dataset & training pipeline",
+                         "Semantic Transformer", and "Graph vs. semantic comparison" below
 ```
 
 `app/dependencies.py` is the only file that imports a concrete provider or detector implementation
@@ -1145,6 +1155,166 @@ nested-tensor "fast path" the first time it runs with a padding mask
 specific to this project's code; it appears in this project's own test output and is left unsuppressed
 rather than silently filtered.
 
+## Graph vs. semantic comparison
+
+`src/ml/experiments/` runs both branches — `GraphOnlyModel` and `SemanticOnlyModel` — on the *same*
+samples under a controlled protocol, to answer one question:
+
+> On exactly the same samples, under exactly the same split and threshold policy, how does each
+> independently-trained branch actually perform, and do their errors overlap or complement each
+> other?
+
+**This is explicitly not a fusion milestone.** Nothing here concatenates, weights, gates, or
+otherwise combines the two branches' outputs into a verdict — see "What this build deliberately does
+not do" below. It produces the descriptive evidence (coverage, per-group metrics, disagreement,
+correlation) a *future* fusion milestone would need; that milestone doesn't exist yet, and this
+section makes no claim about which modality is better.
+
+**Identical sample/split principle.** Both models are evaluated against samples sharing one identity
+end to end: the same `NormalizedSample.sample_id`, the same `Label`, and — critically — **one shared
+`chronological_split` call**, not two. `ml.dataset.splits.chronological_split` was generalized (see
+"Temporal dataset & training pipeline" above) specifically so both branches consume it directly
+rather than each re-deriving train/validation/test boundaries independently, which could otherwise
+silently diverge. `tests/ml/experiments/test_experiment.py::TestSharedSplitBoundaries` asserts this
+directly: every graph-available train sample is provably a subset of the one shared train partition.
+
+**Sample alignment and the comparison manifest.** `ml.experiments.alignment.align_samples` is the
+seam: every `NormalizedSample` is semantic-available by construction (no graph step in that pipeline
+at all), but graph-available only if `ml.dataset.temporal.TemporalSampleBuilder` (reused, not
+reimplemented) can actually build a `GraphSample` for it. Nothing is silently dropped — a sample the
+graph branch can't process stays in `AlignmentResult.normalized_samples_by_id`, just absent from
+`graph_samples_by_id`. `ml.experiments.manifest.build_manifest` turns this into one row per test
+sample: `sample_id`, `target_domain`, `reference_time`, `label`, `graph_available`,
+`semantic_available`, `graph_context_group`, `url_length`, `semantic_truncated` — built *before* any
+model runs, so it describes the comparison itself, not a prediction. A deliberately adversarial test
+fixture (a `GraphProvider` bug that returns the *wrong* domain's graph for a requested target) proves
+the alignment layer catches this rather than silently accepting mismatched data — see
+`tests/ml/experiments/test_alignment.py::TestMismatchedSampleFixtureCatchesAlignmentBugs`.
+
+**Coverage.** `ml.experiments.coverage.compute_coverage` reports, for the test split:
+`graph_available_count`, `semantic_available_count`, `joint_available_count`, `graph_missing_count`,
+`semantic_invalid_count` (always `0` today — every `NormalizedSample` is already valid by
+construction; see the module docstring for why), `graph_only_count`, and `semantic_only_count`. **The
+primary comparison uses the joint subset** — both models evaluated on exactly the samples both could
+process — because that's the only apples-to-apples comparison available; each branch's own
+full-coverage metrics are also reported separately (`graph_test_metrics`/`semantic_test_metrics`), so
+missing-data effects are visible, never hidden behind a single blended number.
+
+**Common threshold policy.** Both models select a threshold using the *same* criterion
+(`ThresholdCriterion.MAX_F1` by default, or `TARGET_RECALL`) — reused directly from
+`ml.graphsage.threshold`, never a second implementation — each against its own validation-set
+probabilities, then frozen before the test set is scored. Same policy, not necessarily the same
+numeric cutoff: two different models with different score distributions aren't expected to land on
+an identical threshold, and nothing here forces them to.
+
+**Common metrics.** Precision, recall, F1, accuracy, ROC-AUC, PR-AUC, and the full confusion matrix
+(true/false positives/negatives) — reused directly from `ml.graphsage.metrics` for both models, never
+a duplicate implementation. Accuracy is still not the headline metric, for the same imbalance-related
+reason documented under "Temporal dataset & training pipeline" above.
+
+**Calibration diagnostic (optional, not a claim).** `ml.experiments.stats.evaluate_calibration`
+reports a Brier score and reliability-diagram bins for each model's test-set probabilities — a
+lightweight, read-only diagnostic, not a calibration framework. Every `CalibrationDiagnostic` carries
+an explicit `note`: *"Probability calibration not evaluated as a formal claim — this is a descriptive
+diagnostic only."* Neither `graph_probability` nor `semantic_probability` is ever called a
+"confidence" anywhere in this package.
+
+**Cold-start stratification, shared across both models.** The graph branch's existing
+`ZERO`/`SPARSE`/`MEDIUM`/`DENSE` groups (`ml.dataset.cold_start`, defined from `neighbour_count`
+alone, never a label) are computed once, over the joint subset, and applied to **both** models'
+predictions on that same grouping — never redefined per model, never influenced by the semantic
+model's own behaviour. This answers the two questions this milestone's spec asks for directly: how
+semantic detection behaves when graph context is weak, and how much the graph branch's own advantage
+(if any) concentrates in domains with rich infrastructure.
+
+**URL length / truncation stratification.** Semantic-model test metrics are also reported separately
+for truncated vs. non-truncated URLs (`TokenizedUrl.truncated`, computed from actual tokenizer
+behaviour — never inferred from raw character count alone), alongside the overall truncation rate for
+the evaluation split.
+
+**Error and disagreement analysis.** `ml.experiments.disagreement.compute_disagreement` categorizes
+every joint-subset test sample: graph/semantic false positives and negatives, `both_correct`,
+`both_wrong`, `graph_correct_semantic_wrong`, and `semantic_correct_graph_wrong` — the complementarity
+signal a future fusion design would need. Complementarity is **measured, never assumed**: identical
+predictions from both models produce zero disagreement counts, proving this module reports what's
+actually there rather than presupposing the models disagree.
+
+**Output correlation.** `ml.experiments.stats.compute_correlation` reports Pearson correlation,
+Spearman rank correlation (reusing `ml.graphsage.metrics.fractional_ranks`, the same tie-handling
+rule ROC-AUC already relies on, rather than a second ranking implementation), and a plain prediction
+agreement rate between the two models' joint-subset outputs — purely descriptive, deliberately not
+over-interpreted into a fusion recommendation here.
+
+**The prediction artifact.** `ml.experiments.predictions.write_predictions_jsonl` writes one JSON
+object per joint-subset test sample to `comparison_predictions.jsonl` — `sample_id`,
+`target_domain`, `label`, `graph_probability`, `semantic_probability`, `graph_prediction`,
+`semantic_prediction`, `graph_context_group`, `url_length`, `semantic_truncated` — the artifact a
+future fusion experiment would consume directly, without needing to recompute either model's
+inference from scratch.
+
+**Shared experiment configuration.** `ComparisonExperimentConfig` holds the dataset description, both
+branches' architecture and training configs, the threshold policy, cold-start thresholds, the
+long-URL threshold, and one `random_seed` — enforced (construction fails otherwise) to match
+`graph_encoder_config.seed`, `graph_training_config.random_seed`, `semantic_encoder_config.seed`, and
+`semantic_training_config.random_seed` exactly, so there is one seed to record for the whole
+comparison, never several that could silently drift apart.
+
+**Real-data execution path.** `python -m ml.experiments.compare_modalities` is a genuine,
+runnable composition-root script — it wires `ml.dataset`'s adapters (PhishTank, OpenPhish, and an
+ad hoc `GenericCsvAdapter` legitimate-URL source via `--generic-csv-name`/`--generic-csv-path`) and a
+`services.graph.live_graph_provider.LiveEnrichmentGraphProvider` (mock or real enrichment, via
+`--enrichment-mode`), then calls the exact same `run_comparison_experiment` this section's tests use.
+It requires no proprietary or externally-downloaded data to exist in this repository: with nothing
+configured, it exits cleanly with an explanatory message (`"Nothing was fabricated; there is simply
+nothing configured to compare."`) rather than fabricating a result — verified directly in
+`tests/ml/experiments/test_cli.py`, alongside a full run against small local CSV fixtures (still
+synthetic, still clearly not real data) proving the wiring itself works end to end. **Real
+historical infrastructure still can't be reconstructed** — see "Historical enrichment limitation"
+above; `LiveEnrichmentGraphProvider`-backed samples only produce a usable graph when their
+`reference_time` is close to "now", the same limitation the graph branch already documents.
+
+**Experiment artifacts.** `ml.experiments.artifacts.write_comparison_artifacts` writes to the same
+`artifacts/experiments/<experiment-id>/` convention both branches already use individually:
+`config.json`, `split_summary.json` (shared boundaries, counts, time ranges, coverage),
+`metrics.json` (both models' full/joint/cold-start-grouped/truncation-grouped metrics + calibration),
+`comparison_predictions.jsonl`, `error_analysis.json` (per-category sample ID lists),
+`coverage.json`, `disagreement.json`, a generated `README.md` (stamped `SYNTHETIC / PIPELINE
+VALIDATION ONLY` whenever `dataset_description` says so), and both models' checkpoints
+(`graph_model.pt`/`.json` via `GraphSAGEModelStore`, `semantic_model.pt`/`.json` via
+`SemanticModelStore`). Never committed — see `.gitignore` below.
+
+**Synthetic pipeline validation — not a benchmark.** This repository still ships no real
+phishing/legitimate URL dataset (identical situation to both branches individually). The full
+comparison pipeline — shared split, independent training, threshold selection, joint-subset
+evaluation, cold-start/truncation stratification, error analysis, disagreement, correlation,
+artifacts, checkpoint reload — runs successfully end to end against a small, checked-in synthetic
+fixture (`tests/ml/experiments/fixtures.py`, deliberately including domains with **no** graph
+coverage, so the coverage statistics this milestone exists to report have something real to
+demonstrate). **No number produced by any synthetic run — in this README, in a test, or from the CLI
+against the local fixtures in `tests/ml/experiments/test_cli.py` — is a real-world result, and none
+of it supports a claim that either modality outperforms the other.** That comparison can only be made
+once a genuine legitimate-URL source is supplied.
+
+**CPU performance.** Measured on this project's development machine against the 30-sample synthetic
+comparison fixture, single-threaded CPU, no GPU — timings only, explicitly excluding any
+infrastructure-enrichment latency (measured separately from either model's own inference, per this
+milestone's spec):
+
+| Stage | Observed |
+|---|---|
+| Graph feature construction (encode + tensor build) | ~0.6ms |
+| GraphSAGE inference | ~2.4ms |
+| Semantic tokenization | ~0.2ms |
+| Transformer inference | ~4.1ms |
+| Comparison aggregation (coverage/manifest/disagreement/correlation/calibration) | ~0.5ms |
+
+**Dependencies.** **No new dependencies.** Correlation and calibration are plain Python arithmetic,
+reusing `ml.graphsage.metrics.fractional_ranks` rather than adding `numpy`/`scipy`. The Dockerfile is
+unchanged; the backend image was rebuilt with Podman and stayed at the same **~1.15GB**, reached
+`healthy`, and ran the full comparison pipeline — including `python -m ml.experiments.compare_modalities`
+itself, against local CSV fixtures with `--enrichment-mode mock` — successfully inside the running
+container under Python 3.12.
+
 ## Configuration
 
 All settings are environment variables prefixed `PHISHSCAN_` (see `.env.example`):
@@ -1183,7 +1353,11 @@ services together.
   kind — deliberately deferred to a later milestone, after both modalities have been independently
   validated. `ml/graphsage/` and `ml/semantic/` do not import each other (two narrow, documented,
   generic-utility exceptions aside — see "Semantic Transformer" above); nothing in either package
-  knows the other exists architecturally.
+  knows the other exists architecturally. `ml/experiments/` (see "Graph vs. semantic comparison"
+  above) trains and evaluates both models side by side under a controlled protocol — coverage,
+  per-group metrics, disagreement, correlation — but concatenates, weights, or gates nothing; it
+  produces the evidence a future fusion design would need, not the fusion itself, and draws no
+  conclusion about which modality is better from what is still entirely synthetic data.
 - No real historical infrastructure reconstruction. Live enrichment only ever describes "now" — see
   "Historical enrichment limitation" above for exactly what that does and doesn't support.
 - No changes to the fusion gate or the phishing classifier beyond what already existed:
