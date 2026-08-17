@@ -4,22 +4,12 @@ import { SectionHeader } from "@/components/common/section-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { EmptyState } from "@/components/common/empty-state";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
+import { RELATION_LABEL } from "@/lib/graph-labels";
 import { RelatedDomain } from "@/types/investigation";
 
 interface RelatedDomainsPanelProps {
   domains: RelatedDomain[];
 }
-
-const RELATION_LABEL: Record<RelatedDomain["relation"], string> = {
-  resolves_to: "Shares resolution",
-  shares_asn: "Shares ASN",
-  shares_certificate: "Shares certificate",
-  shares_registrar: "Shares registrar",
-  shares_nameserver: "Shares nameserver",
-  related_domain: "Related domain",
-  shares_san: "Shares certificate SAN",
-  structurally_identical_to: "Structurally identical",
-};
 
 export function RelatedDomainsPanel({ domains }: RelatedDomainsPanelProps) {
   return (

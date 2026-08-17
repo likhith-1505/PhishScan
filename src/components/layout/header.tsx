@@ -5,11 +5,13 @@ import { usePathname } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { href: "/investigate", label: "Investigate" },
-  { href: "/research", label: "Intelligence" },
+  { href: "/reports", label: "Reports" },
+  { href: "/intelligence", label: "Intelligence" },
 ] as const;
 
 export function Header() {
@@ -51,7 +53,8 @@ export function Header() {
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <ThemeToggle />
           <Button asChild size="sm" className="gap-1">
             <Link href="/investigate">
               <Plus className="size-3.5" aria-hidden />

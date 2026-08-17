@@ -149,13 +149,16 @@ export interface Finding {
   recommendation: string;
 }
 
-export type InfrastructureNodeType =
-  | "domain"
-  | "ip"
-  | "asn"
-  | "registrar"
-  | "certificate"
-  | "nameserver";
+/**
+ * Mirrors `domain.infrastructure.enums.NodeType` in the backend, verbatim —
+ * the wire API serializes `node.type.value` directly, with no translation
+ * layer (see `backend/src/domain/infrastructure/enums.py`'s module
+ * docstring). `html_hash`/`favicon_hash` are reserved backend-side for
+ * later content-hash clustering and are never actually emitted today, so
+ * they're intentionally not part of this union yet — add them here only
+ * once the backend actually produces them, not preemptively.
+ */
+export type InfrastructureNodeType = "domain" | "ip" | "asn" | "registrar" | "nameserver" | "tls_certificate";
 
 export interface InfrastructureNode {
   id: string;
@@ -168,13 +171,21 @@ export interface InfrastructureNode {
   severity?: SignalSeverity;
 }
 
+/**
+ * Mirrors `domain.infrastructure.enums.EdgeType`, verbatim — see
+ * `InfrastructureNodeType`'s doc comment above for why there's no
+ * translation layer. Each value names the actual directed relationship a
+ * provider observed (e.g. `announced_by`: an IP is announced by an ASN),
+ * not a same-type "these two share X" relationship — `structurally_identical_to`
+ * is the one edge type that *is* a sibling-domain relationship, derived
+ * from two domains sharing a certificate's SAN list.
+ */
 export type InfrastructureRelation =
   | "resolves_to"
-  | "shares_asn"
-  | "shares_certificate"
-  | "shares_registrar"
-  | "shares_nameserver"
-  | "related_domain"
+  | "announced_by"
+  | "registered_with"
+  | "delegated_to"
+  | "presents_cert"
   | "shares_san"
   | "structurally_identical_to";
 

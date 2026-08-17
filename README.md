@@ -6,9 +6,26 @@ This repo has two parts: the Next.js frontend at the root, and a FastAPI backend
 
 ## What's here
 
-- **Landing page** — dark hero with a live infrastructure-graph preview, three capability blurbs, and a worked example investigation, all rendered from the same mock data the rest of the app uses.
-- **`/investigate`** — paste a URL, watch it move through an analysis checklist, then land on the results: risk score, confidence, evidence coverage, findings, an interactive graph you can click into, semantic/infrastructure signal comparisons, and a collapsible technical-details panel.
-- **`/research`** — the methodology behind the scoring, written for a visitor rather than a changelog.
+The product reads as an investigation workspace, not a marketing site: primary nav is
+**Investigate / Reports / Intelligence**, with a persistent light/dark theme toggle
+(`components/layout/theme-toggle.tsx`, via `next-themes`) and a "+ New Investigation" CTA always
+in reach.
+
+- **Landing page** — an investigation entry point: eyebrow/headline/input above the fold, a real
+  React Flow infrastructure-graph preview (mock demonstration data, clearly a preview rather than
+  a live result), and a worked example investigation, all rendered from the same mock data the
+  rest of the app uses.
+- **`/investigate`** — paste a URL, watch it move through a staged loading sequence, then land on
+  the results: threat level, risk score, model-assessment state, evidence coverage, findings, an
+  interactive infrastructure graph you can click into, semantic/infrastructure signal comparisons,
+  and a collapsible technical-details panel. Model-derived values (risk score, confidence, signal
+  strengths) are explicitly labeled "Model assessment · Experimental" wherever they appear —
+  infrastructure evidence itself is not.
+- **`/reports`** — an honest empty state today (`+ New Investigation` is the only path in); there's
+  no backend report store yet, so this page doesn't fabricate report history.
+- **`/intelligence`** — what infrastructure intelligence PhishScan gathers (domain, IP, ASN,
+  certificates, relationships) and how it feeds the assessment, written as product documentation
+  rather than a research methodology page.
 - **`/about`** — who's behind it.
 
 Nothing on this build reflects a real trained model or real threat intelligence — the frontend's built-in mock is entirely fabricated, and even when the backend is doing real DNS/RDAP/certificate lookups, the verdict itself still comes from deterministic mock detectors. Every result is marked as such in the type system (`isMock: true`), and where the same domain is investigated twice against the mock engine, the data is deterministic — the same URL always produces the same result, which keeps demos and screenshots stable.
@@ -112,5 +129,7 @@ src/components/investigation/  everything on the /investigate screen — graph, 
 
 ## A couple of things worth knowing
 
-- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Click a node and a detail panel opens with its relationships. The same canvas powers the homepage preview, the example-investigation section, and the full investigate page — just with different sizing and controls enabled.
+- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node and a detail panel opens with its relationships, sourced directly from backend metadata; select a node and its edges highlight, everything else dims. The same canvas powers the homepage preview (mock demonstration data), the example-investigation section, and the full investigate page — just with different sizing and controls enabled.
+- **Backend/frontend contract:** `src/types/investigation.ts`'s `InfrastructureNodeType`/`InfrastructureRelation` and the backend's `domain.infrastructure.enums.NodeType`/`EdgeType` are the same vocabulary by construction, not just by convention — a prior lossy translation layer (`NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE`) used to relabel real directed relationships (e.g. an IP's `ANNOUNCED_BY` an ASN) as same-type sibling relationships (`"shares_asn"`) on the wire, which didn't describe what actually happened. It's been removed; the API now serializes `node.type.value`/`edge.type.value` directly, and `backend/tests/test_api_investigations.py` asserts every emitted node/edge type is literally a member of the domain enum, so the two sides can't drift again silently.
+- **Model status:** the current GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" if the result is mock-derived (`isMock: true`) — which is every result today, even when the backend is doing real DNS/RDAP/certificate-transparency/ASN lookups underneath. Infrastructure evidence and the graph it produces can be real independent of that flag.
 - **Dev-mode quirk:** under `next dev` (Turbopack), hard-loading `/investigate?url=...` directly — as opposed to typing a URL and clicking Investigate — can occasionally get stuck on the loading state. It's isolated to that one navigation path in Turbopack's dev server; the normal in-app flow and `next build && next start` are both unaffected. Worth re-checking against newer Next.js releases.

@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
+import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
 import { formatDateTime, truncateMiddle } from "@/lib/format";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -48,6 +49,9 @@ export function InvestigationHeader({ investigation }: InvestigationHeaderProps)
             confidence={investigation.modelConfidence}
             evidenceCoverage={investigation.evidenceCoverage}
           />
+          <div className="mt-4">
+            <ModelStatusBadge isMock={investigation.isMock} />
+          </div>
         </div>
       </div>
     </Card>

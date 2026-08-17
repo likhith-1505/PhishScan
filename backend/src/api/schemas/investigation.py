@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from domain.findings.models import Evidence, Finding
-from domain.infrastructure.enums import EDGE_TYPE_WIRE_VALUE, NODE_TYPE_WIRE_VALUE
 from domain.infrastructure.models import (
     CertificateInfo,
     DnsRecord,
@@ -182,7 +181,7 @@ def _finding(finding: Finding) -> FindingSchema:
 def _node(node: InfrastructureNode) -> InfrastructureNodeSchema:
     return InfrastructureNodeSchema(
         id=node.id,
-        type=NODE_TYPE_WIRE_VALUE.get(node.type, node.type.value),
+        type=node.type.value,
         label=node.label,
         meta=node.metadata.get("description"),
         is_subject=node.is_subject or None,
@@ -195,7 +194,7 @@ def _edge(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
         id=edge.id,
         source=edge.source,
         target=edge.target,
-        relation=EDGE_TYPE_WIRE_VALUE.get(edge.type, edge.type.value),
+        relation=edge.type.value,
         label=edge.metadata.get("label"),
     )
 
@@ -223,7 +222,7 @@ def _dns_record(record: DnsRecord) -> DnsRecordSchema:
 def _related_domain(related: RelatedDomain) -> RelatedDomainSchema:
     return RelatedDomainSchema(
         domain=related.domain,
-        relation=EDGE_TYPE_WIRE_VALUE.get(related.relation, related.relation.value),
+        relation=related.relation.value,
         risk_category=related.risk_category.value,
     )
 

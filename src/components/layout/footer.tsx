@@ -16,8 +16,11 @@ export function Footer() {
           <Link href="/investigate" className="transition-colors hover:text-foreground">
             Investigate
           </Link>
-          <Link href="/research" className="transition-colors hover:text-foreground">
-            Research
+          <Link href="/reports" className="transition-colors hover:text-foreground">
+            Reports
+          </Link>
+          <Link href="/intelligence" className="transition-colors hover:text-foreground">
+            Intelligence
           </Link>
           <Link href="/about" className="transition-colors hover:text-foreground">
             About

@@ -1,12 +1,24 @@
 """Typed vocabulary for infrastructure graph nodes and edges.
 
-These are the *internal* domain enums — richer than what the current
-frontend graph renderer understands. `NODE_TYPE_WIRE_VALUE` /
-`EDGE_TYPE_WIRE_VALUE` map them down to the exact string values the
-frontend's `InfrastructureNodeType` / `InfrastructureRelation` unions
-accept today, so the API can stay internally expressive without forcing a
-frontend rewrite. See `api/schemas/investigation.py` for where that mapping
-is applied.
+These are the *internal* domain enums, and — as of the frontend product
+redesign — also exactly what the wire API emits: `api/schemas/investigation.py`
+serializes `node.type.value` / `edge.type.value` directly, with no
+translation layer. That wasn't always true; earlier builds mapped these
+down through `NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE` tables into a
+narrower vocabulary the frontend originally shipped with with a
+transductive graph model, and specifically mislabeled the edge types
+(`ANNOUNCED_BY`, an IP -> ASN edge, was reported as `"shares_asn"` — a name
+that actually describes a domain-to-domain sibling relationship, not "this
+IP is announced by this ASN"; `REGISTERED_WITH`, `DELEGATED_TO`, and
+`PRESENTS_CERT` had the same problem). The frontend's `InfrastructureNodeType`/
+`InfrastructureRelation` unions were updated to match the real domain
+vocabulary instead of the other way around — see
+`src/types/investigation.ts` in the frontend repo, and
+`backend/README.md`'s "Frontend contract" note for the full rationale.
+
+`HTML_HASH`/`FAVICON_HASH` are reserved for later (content-hash-based
+clustering isn't part of the pipeline yet) and are never emitted by
+`GraphBuilder` today, so the frontend has no need to render them yet either.
 """
 
 from __future__ import annotations
@@ -35,27 +47,3 @@ class EdgeType(StrEnum):
     PRESENTS_CERT = "presents_cert"
     SHARES_SAN = "shares_san"
     STRUCTURALLY_IDENTICAL_TO = "structurally_identical_to"
-
-
-# The current frontend graph component only knows about six node types and
-# six relation types (see `src/types/investigation.ts` in the frontend).
-# `HTML_HASH`/`FAVICON_HASH` are intentionally not emitted by the mock graph
-# builder yet, so they have no wire mapping until the frontend adds support.
-NODE_TYPE_WIRE_VALUE: dict[NodeType, str] = {
-    NodeType.DOMAIN: "domain",
-    NodeType.IP: "ip",
-    NodeType.ASN: "asn",
-    NodeType.REGISTRAR: "registrar",
-    NodeType.NAMESERVER: "nameserver",
-    NodeType.TLS_CERTIFICATE: "certificate",
-}
-
-EDGE_TYPE_WIRE_VALUE: dict[EdgeType, str] = {
-    EdgeType.RESOLVES_TO: "resolves_to",
-    EdgeType.ANNOUNCED_BY: "shares_asn",
-    EdgeType.REGISTERED_WITH: "shares_registrar",
-    EdgeType.DELEGATED_TO: "shares_nameserver",
-    EdgeType.PRESENTS_CERT: "shares_certificate",
-    EdgeType.SHARES_SAN: "shares_san",
-    EdgeType.STRUCTURALLY_IDENTICAL_TO: "structurally_identical_to",
-}

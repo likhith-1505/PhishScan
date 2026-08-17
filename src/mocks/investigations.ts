@@ -432,7 +432,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
 
   const certNode: InfrastructureNode = {
     id: "node_cert",
-    type: "certificate",
+    type: "tls_certificate",
     label: profile.isSelfSigned ? "Self-signed certificate" : "Let's Encrypt Authority",
     meta: "TLS Certificate",
     severity: profile.isSelfSigned ? SignalSeverity.HighRisk : SignalSeverity.Info,
@@ -447,11 +447,11 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
 
   const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode, nameserverNode];
   const edges: InfrastructureEdge[] = [
-    { id: nextId("edge"), source: domainNode.id, target: ipNode.id, relation: "resolves_to", label: "resolves to" },
-    { id: nextId("edge"), source: ipNode.id, target: asnNode.id, relation: "shares_asn", label: "announced by" },
-    { id: nextId("edge"), source: domainNode.id, target: registrarNode.id, relation: "shares_registrar", label: "registered with" },
-    { id: nextId("edge"), source: domainNode.id, target: certNode.id, relation: "shares_certificate", label: "presents cert" },
-    { id: nextId("edge"), source: domainNode.id, target: nameserverNode.id, relation: "shares_nameserver", label: "delegated to" },
+    { id: nextId("edge"), source: domainNode.id, target: ipNode.id, relation: "resolves_to" },
+    { id: nextId("edge"), source: ipNode.id, target: asnNode.id, relation: "announced_by" },
+    { id: nextId("edge"), source: domainNode.id, target: registrarNode.id, relation: "registered_with" },
+    { id: nextId("edge"), source: domainNode.id, target: certNode.id, relation: "presents_cert" },
+    { id: nextId("edge"), source: domainNode.id, target: nameserverNode.id, relation: "delegated_to" },
   ];
 
   if (profile.hasBrandLookalike || profile.usesFreeTld) {
@@ -466,10 +466,15 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
       });
       edges.push({
         id: nextId("edge"),
+        source: certNode.id,
+        target: siblingId,
+        relation: "shares_san",
+      });
+      edges.push({
+        id: nextId("edge"),
         source: domainNode.id,
         target: siblingId,
-        relation: "related_domain",
-        label: "structurally identical to",
+        relation: "structurally_identical_to",
       });
     }
   }
@@ -509,7 +514,7 @@ function buildRelatedDomains(profile: DomainProfile, seed: number): RelatedDomai
   const count = 2 + (seed % 3);
   return Array.from({ length: count }, (_, i) => ({
     domain: `${base}-${suffixes[i % suffixes.length]}.${profile.usesFreeTld ? "xyz" : "com"}`,
-    relation: "shares_registrar" as const,
+    relation: "structurally_identical_to" as const,
     riskCategory: i % 2 === 0 ? RiskCategory.HighRisk : RiskCategory.Suspicious,
   }));
 }

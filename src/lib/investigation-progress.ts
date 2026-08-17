@@ -20,13 +20,12 @@ export interface InvestigationProgressStage {
 }
 
 export const INVESTIGATION_PROGRESS_STAGES: readonly InvestigationProgressStage[] = [
-  { id: "parse_url", label: "URL parsed" },
-  { id: "resolve_domain", label: "Domain resolved" },
-  { id: "enrich_infrastructure", label: "Infrastructure enriched" },
-  { id: "analyze_evidence", label: "Analyzing evidence" },
-  { id: "semantic_analysis", label: "Running semantic analysis" },
-  { id: "infrastructure_context", label: "Evaluating infrastructure context" },
-  { id: "final_assessment", label: "Computing final assessment" },
+  { id: "prepare", label: "Preparing investigation" },
+  { id: "resolve_infrastructure", label: "Resolving infrastructure" },
+  { id: "registration_evidence", label: "Collecting registration evidence" },
+  { id: "certificates", label: "Analyzing certificates" },
+  { id: "relationships", label: "Constructing relationships" },
+  { id: "assessment", label: "Preparing assessment" },
 ] as const;
 
 /**

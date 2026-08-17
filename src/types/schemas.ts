@@ -58,7 +58,7 @@ const structuredReasonSchema = z.object({
 
 const infrastructureNodeSchema = z.object({
   id: z.string(),
-  type: z.enum(["domain", "ip", "asn", "registrar", "certificate", "nameserver"]),
+  type: z.enum(["domain", "ip", "asn", "registrar", "nameserver", "tls_certificate"]),
   label: z.string(),
   meta: z.string().optional(),
   isSubject: z.boolean().optional(),
@@ -71,11 +71,10 @@ const infrastructureEdgeSchema = z.object({
   target: z.string(),
   relation: z.enum([
     "resolves_to",
-    "shares_asn",
-    "shares_certificate",
-    "shares_registrar",
-    "shares_nameserver",
-    "related_domain",
+    "announced_by",
+    "registered_with",
+    "delegated_to",
+    "presents_cert",
     "shares_san",
     "structurally_identical_to",
   ]),

@@ -103,6 +103,7 @@ export function InvestigateWorkflow() {
             graphContextStrength={investigation.graphContextStrength}
             graph={investigation.infrastructureGraph}
             relatedDomainCount={investigation.relatedDomains.length}
+            isMock={investigation.isMock}
           />
 
           <TechnicalAnalysis investigation={investigation} />

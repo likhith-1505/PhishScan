@@ -18,6 +18,7 @@ import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { cn } from "@/lib/utils";
 import { RISK_CATEGORY_DISPLAY, SIGNAL_SEVERITY_DISPLAY } from "@/lib/risk";
+import { RELATION_LABEL } from "@/lib/graph-labels";
 import {
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
@@ -30,7 +31,7 @@ const NODE_TYPE_ICON: Record<InfrastructureNodeType, typeof Globe> = {
   ip: Server,
   asn: Waypoints,
   registrar: Landmark,
-  certificate: FileKey,
+  tls_certificate: FileKey,
   nameserver: Router,
 };
 
@@ -39,7 +40,7 @@ const NODE_TYPE_LABEL: Record<InfrastructureNodeType, string> = {
   ip: "IP address",
   asn: "ASN",
   registrar: "Registrar",
-  certificate: "Certificate",
+  tls_certificate: "TLS certificate",
   nameserver: "Nameserver",
 };
 
@@ -49,7 +50,7 @@ const NODE_VALUE_LABEL: Record<InfrastructureNodeType, string> = {
   ip: "Value",
   asn: "Value",
   registrar: "Value",
-  certificate: "Issuer",
+  tls_certificate: "Issuer",
   nameserver: "Value",
 };
 
@@ -118,7 +119,7 @@ const NODE_TYPES = { infraNode: InfraNode };
 const TYPE_COLUMN: Record<InfrastructureNodeType, number> = {
   domain: 0,
   registrar: 1,
-  certificate: 1,
+  tls_certificate: 1,
   nameserver: 1,
   ip: 2,
   asn: 3,
@@ -148,19 +149,38 @@ function layoutNodes(graph: InfrastructureGraphData): Node<GraphNodeData>[] {
   });
 }
 
-function buildEdges(graph: InfrastructureGraphData): Edge[] {
-  return graph.edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    label: edge.label,
-    labelStyle: { fontSize: 10, fill: "var(--muted-foreground)" },
-    labelBgStyle: { fill: "var(--card)" },
-    labelBgPadding: [4, 2] as [number, number],
-    labelBgBorderRadius: 3,
-    style: { stroke: "var(--border)" },
-    type: "smoothstep",
-  }));
+/**
+ * `selectedNodeId` highlights every edge touching that node (brand-colored,
+ * thicker, raised above its siblings) and recedes everything else — the
+ * "edge highlighting" + "selected-node emphasis" this milestone's spec
+ * asks for. With nothing selected, every edge renders identically.
+ */
+function buildEdges(graph: InfrastructureGraphData, selectedNodeId: string | null): Edge[] {
+  return graph.edges.map((edge) => {
+    const isConnected = selectedNodeId !== null && (edge.source === selectedNodeId || edge.target === selectedNodeId);
+    const isDimmed = selectedNodeId !== null && !isConnected;
+
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      // The backend doesn't always attach an explicit human-readable label to
+      // an edge — fall back to a formatted version of the relation type it
+      // did return, never an invented relationship (see lib/graph-labels.ts).
+      label: edge.label ?? RELATION_LABEL[edge.relation],
+      labelStyle: { fontSize: 10, fill: isConnected ? "var(--brand)" : "var(--muted-foreground)" },
+      labelBgStyle: { fill: "var(--card)" },
+      labelBgPadding: [4, 2] as [number, number],
+      labelBgBorderRadius: 3,
+      style: {
+        stroke: isConnected ? "var(--brand)" : "var(--border)",
+        strokeWidth: isConnected ? 2 : 1,
+        opacity: isDimmed ? 0.35 : 1,
+      },
+      zIndex: isConnected ? 1 : 0,
+      type: "smoothstep",
+    };
+  });
 }
 
 /** Neighbor count and suspicious-neighbor count for a node, used by the detail panel. */
@@ -257,9 +277,9 @@ interface InfrastructureGraphCanvasProps {
  * results page, the homepage hero preview, ...).
  */
 export function InfrastructureGraphCanvas({ graph, showControls = false, className }: InfrastructureGraphCanvasProps) {
-  const nodes = useMemo(() => layoutNodes(graph), [graph]);
-  const edges = useMemo(() => buildEdges(graph), [graph]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const nodes = useMemo(() => layoutNodes(graph), [graph]);
+  const edges = useMemo(() => buildEdges(graph, selectedNodeId), [graph, selectedNodeId]);
 
   const handleNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {

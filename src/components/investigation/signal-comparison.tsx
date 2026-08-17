@@ -2,6 +2,7 @@ import { GitCompare } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
+import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
 import { cn } from "@/lib/utils";
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
 import { GraphContextStrength, InfrastructureGraph } from "@/types/investigation";
@@ -12,6 +13,7 @@ interface ModelEvidenceProps {
   graphContextStrength: GraphContextStrength;
   graph: InfrastructureGraph;
   relatedDomainCount: number;
+  isMock: boolean;
 }
 
 const SEGMENT_COUNT = 10;
@@ -47,6 +49,7 @@ export function ModelEvidence({
   graphContextStrength,
   graph,
   relatedDomainCount,
+  isMock,
 }: ModelEvidenceProps) {
   const context = GRAPH_CONTEXT_DISPLAY[graphContextStrength];
   const relationshipCount = graph.edges.length;
@@ -57,6 +60,7 @@ export function ModelEvidence({
         title="Model evidence"
         description="Independent signals behind the verdict — not directly comparable probabilities."
         icon={<GitCompare className="size-4" aria-hidden />}
+        action={<ModelStatusBadge isMock={isMock} />}
       />
       <div className="mt-5 grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="pb-4 sm:px-6 sm:pb-0 first:sm:pl-0">

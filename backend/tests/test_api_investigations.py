@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.main import app
+from domain.infrastructure.enums import EdgeType, NodeType
 
 client = TestClient(app)
 
@@ -66,7 +67,36 @@ class TestCreateInvestigation:
             assert "recommendation" in finding
 
         node_types = {n["type"] for n in body["infrastructureGraph"]["nodes"]}
-        assert node_types <= {"domain", "ip", "asn", "registrar", "nameserver", "certificate"}
+        assert node_types <= {"domain", "ip", "asn", "registrar", "nameserver", "tls_certificate"}
+
+        edge_relations = {e["relation"] for e in body["infrastructureGraph"]["edges"]}
+        assert edge_relations <= {
+            "resolves_to",
+            "announced_by",
+            "registered_with",
+            "delegated_to",
+            "presents_cert",
+            "shares_san",
+            "structurally_identical_to",
+        }
+
+    def test_wire_node_and_edge_types_are_the_domain_enum_values_verbatim(self) -> None:
+        """The contract test for the redesign's wire-format fix: no
+        translation layer between `domain.infrastructure.enums.NodeType`/
+        `EdgeType` and what the API actually serializes — see that module's
+        docstring for why an earlier, lossy translation table was removed."""
+        response = client.post(
+            "/api/v1/investigations", json={"url": "https://secure-paypal-verify-account.xyz/login"}
+        )
+        body = response.json()
+
+        valid_node_values = {member.value for member in NodeType}
+        valid_edge_values = {member.value for member in EdgeType}
+
+        for node in body["infrastructureGraph"]["nodes"]:
+            assert node["type"] in valid_node_values
+        for edge in body["infrastructureGraph"]["edges"]:
+            assert edge["relation"] in valid_edge_values
 
     def test_rejects_an_invalid_url_with_the_error_envelope(self) -> None:
         response = client.post("/api/v1/investigations", json={"url": "not a url"})
