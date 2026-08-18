@@ -21,7 +21,7 @@ export class HttpInvestigationService implements InvestigationService {
   constructor(private readonly baseUrl: string) {}
 
   async investigate(url: string): Promise<InvestigationResult> {
-    const response = await fetch(`${this.baseUrl}/api/v1/investigations`, {
+    const response = await this.request(`${this.baseUrl}/api/v1/investigations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
@@ -32,11 +32,29 @@ export class HttpInvestigationService implements InvestigationService {
   }
 
   async getInvestigation(id: string): Promise<InvestigationResult | null> {
-    const response = await fetch(`${this.baseUrl}/api/v1/investigations/${encodeURIComponent(id)}`);
+    const response = await this.request(`${this.baseUrl}/api/v1/investigations/${encodeURIComponent(id)}`);
     if (response.status === 404) return null;
     const result = await this.parseResult(response);
     this.cache.set(result.id, result);
     return result;
+  }
+
+  /**
+   * A network-level failure (DNS, connection refused, CORS, offline — the
+   * fetch promise itself rejecting) surfaces a raw, unfriendly browser
+   * message like "Failed to fetch". Curate that into the same
+   * `InvestigationServiceError` shape a bad HTTP response would produce, so
+   * every caller sees one honest, readable "API unavailable" message
+   * instead of an engine-specific string leaking into the UI.
+   */
+  private async request(input: string, init?: RequestInit): Promise<Response> {
+    try {
+      return await fetch(input, init);
+    } catch {
+      throw new InvestigationServiceError(
+        "The investigation service could not be reached. Check your connection and try again.",
+      );
+    }
   }
 
   async generateReport(investigationId: string): Promise<SecurityReport> {

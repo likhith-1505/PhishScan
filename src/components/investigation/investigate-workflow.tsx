@@ -18,6 +18,7 @@ import { InvestigationActions } from "@/components/investigation/investigation-a
 import { ReportPanel } from "@/components/investigation/report-panel";
 import { InvestigationLoading } from "@/components/investigation/investigation-loading";
 import { InvestigationError } from "@/components/investigation/investigation-error";
+import { PartialEvidenceNotice } from "@/components/investigation/partial-evidence-notice";
 import { useInvestigateUrl } from "@/hooks/use-investigation";
 import { extractHostnameGuess } from "@/lib/url";
 
@@ -83,7 +84,9 @@ export function InvestigateWorkflow() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: "easeOut" }}
         >
-          <InvestigationHeader investigation={investigation} />
+          <InvestigationHeader investigation={investigation} reportSectionId={REPORT_SECTION_ID} />
+
+          <PartialEvidenceNotice evidenceCoverage={investigation.evidenceCoverage} />
 
           <EvidenceSection investigation={investigation} />
 
