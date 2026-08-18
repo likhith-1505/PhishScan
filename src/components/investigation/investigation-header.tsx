@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronLeft, FileText, SearchCheck } from "lucide-react";
+import { ChevronLeft, FileText, RotateCcw, SearchCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
@@ -11,8 +11,10 @@ import { InvestigationResult, InvestigationStatus } from "@/types/investigation"
 
 interface InvestigationHeaderProps {
   investigation: InvestigationResult;
-  /** Element id of the report section — wired to a "Generate report" quick action in the top context bar. */
-  reportSectionId?: string;
+  /** Switches the workspace to its Report tab — see investigate-workflow.tsx. */
+  onGenerateReport?: () => void;
+  /** Starts a brand-new investigation against the same target URL — a new id, never overwrites this one. */
+  onReinvestigate?: () => void;
 }
 
 const STATUS_LABEL: Record<InvestigationStatus, string> = {
@@ -25,16 +27,12 @@ const STATUS_LABEL: Record<InvestigationStatus, string> = {
 
 /**
  * The top of the investigation workspace — deliberately a flush header
- * strip, not a card among cards, so it reads as the fixed context the rest
- * of the workspace hangs off rather than one more panel in a stack. Target
- * URL / investigation ID / timestamp / status on the left, the risk-score
- * anchor on the right — asymmetric on purpose.
+ * strip, not a card among cards, so it reads as the fixed context the tab
+ * bar and its content hang off, rather than one more panel in a stack.
+ * Target URL / investigation ID / timestamp / status on the left, the
+ * risk-score anchor on the right — asymmetric on purpose.
  */
-export function InvestigationHeader({ investigation, reportSectionId }: InvestigationHeaderProps) {
-  function scrollToReport() {
-    if (reportSectionId) document.getElementById(reportSectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
+export function InvestigationHeader({ investigation, onGenerateReport, onReinvestigate }: InvestigationHeaderProps) {
   return (
     <div className="border-b border-border pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -53,8 +51,14 @@ export function InvestigationHeader({ investigation, reportSectionId }: Investig
               New investigation
             </Link>
           </Button>
-          {reportSectionId ? (
-            <Button size="sm" onClick={scrollToReport} className="gap-1.5">
+          {onReinvestigate ? (
+            <Button variant="outline" size="sm" onClick={onReinvestigate} className="gap-1.5">
+              <RotateCcw className="size-3.5" aria-hidden />
+              Re-investigate
+            </Button>
+          ) : null}
+          {onGenerateReport ? (
+            <Button size="sm" onClick={onGenerateReport} className="gap-1.5">
               <FileText className="size-3.5" aria-hidden />
               Generate report
             </Button>
@@ -64,18 +68,14 @@ export function InvestigationHeader({ investigation, reportSectionId }: Investig
 
       <div className="mt-5 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="space-y-3.5">
-          <p className="text-eyebrow">Investigation</p>
+          <p className="text-eyebrow">Investigation {investigation.id}</p>
           <div>
             <p className="text-technical text-sm break-all sm:text-base" title={investigation.url}>
               {truncateMiddle(investigation.url, 64)}
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-technical text-xs text-muted-foreground">{investigation.id}</span>
-              <span className="text-muted-foreground/40" aria-hidden>
-                ·
-              </span>
-              <span className="text-technical text-xs text-muted-foreground">
-                {formatDateTime(investigation.completedAt ?? investigation.submittedAt)}
+              <span className="text-xs text-muted-foreground">
+                Analyzed {formatDateTime(investigation.completedAt ?? investigation.submittedAt)}
               </span>
               <span className="text-muted-foreground/40" aria-hidden>
                 ·

@@ -262,6 +262,68 @@ function nodeRelationships(graph: InfrastructureGraphData, nodeId: string) {
   return { neighborIds, total: neighbors.length, suspicious: suspicious.length };
 }
 
+interface EdgeDetailPanelProps {
+  graph: InfrastructureGraphData;
+  edgeId: string;
+  onClose: () => void;
+}
+
+/**
+ * "Why are these two things connected?" — source, relationship, and target,
+ * built only from fields the edge actually carries. The wire contract has
+ * no per-edge timestamp or source-provider field today (only nodes and the
+ * investigation as a whole carry those) — rather than inventing one, this
+ * says so plainly instead of rendering a permanent, unpopulatable
+ * "Not available" row.
+ */
+function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
+  const edge = graph.edges.find((e) => e.id === edgeId);
+  if (!edge) return null;
+  const source = graph.nodes.find((n) => n.id === edge.source);
+  const target = graph.nodes.find((n) => n.id === edge.target);
+  if (!source || !target) return null;
+
+  return (
+    <div className="absolute top-3 right-3 bottom-3 w-64 overflow-hidden rounded-sm border border-border bg-popover shadow-lg">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Waypoints className="size-3.5 shrink-0 text-brand" aria-hidden />
+          <p className="truncate text-xs font-semibold tracking-wide text-foreground uppercase">Relationship</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close relationship detail"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
+      <dl className="divide-y divide-border px-3.5 text-sm">
+        <div className="py-2.5 first:pt-3">
+          <dt className="text-[11px] text-muted-foreground uppercase">Source</dt>
+          <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{source.label}</dd>
+          <dd className="text-[11px] text-muted-foreground">{NODE_TYPE_LABEL[source.type]}</dd>
+        </div>
+        <div className="py-2.5">
+          <dt className="text-[11px] text-muted-foreground uppercase">Relationship</dt>
+          <dd className="mt-0.5 font-medium text-brand">{edge.label ?? RELATION_LABEL[edge.relation]}</dd>
+          <dd className="text-technical text-[11px] text-muted-foreground">{edge.relation}</dd>
+        </div>
+        <div className="py-2.5">
+          <dt className="text-[11px] text-muted-foreground uppercase">Target</dt>
+          <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{target.label}</dd>
+          <dd className="text-[11px] text-muted-foreground">{NODE_TYPE_LABEL[target.type]}</dd>
+        </div>
+      </dl>
+      <p className="border-t border-border px-3.5 py-3 text-[11px] leading-relaxed text-muted-foreground">
+        Per-relationship evidence source and observation timestamp aren&rsquo;t available at the relationship level —
+        see the connected nodes&rsquo; own detail panels for what backs them.
+      </p>
+    </div>
+  );
+}
+
 interface NodeDetailPanelProps {
   graph: InfrastructureGraphData;
   nodeId: string;
@@ -478,6 +540,7 @@ interface InfrastructureGraphCanvasProps {
 
 function GraphCanvasInner({ graph, showControls = false, className }: InfrastructureGraphCanvasProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [hiddenNodeTypes, setHiddenNodeTypes] = useState<Set<InfrastructureNodeType>>(() => new Set());
   const [hiddenEdgeCategories, setHiddenEdgeCategories] = useState<Set<EdgeCategory>>(() => new Set());
   const { fitView } = useReactFlow();
@@ -528,13 +591,29 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
 
   const handleNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
-      if (showControls) setSelectedNodeId(node.id);
+      if (showControls) {
+        setSelectedNodeId(node.id);
+        setSelectedEdgeId(null);
+      }
     },
     [showControls],
   );
-  const handlePaneClick = useCallback(() => setSelectedNodeId(null), []);
+  const handleEdgeClick = useCallback(
+    (_: React.MouseEvent, edge: Edge) => {
+      if (showControls) {
+        setSelectedEdgeId(edge.id);
+        setSelectedNodeId(null);
+      }
+    },
+    [showControls],
+  );
+  const handlePaneClick = useCallback(() => {
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  }, []);
   const handleReset = useCallback(() => {
     setSelectedNodeId(null);
+    setSelectedEdgeId(null);
     setHiddenNodeTypes(new Set());
     setHiddenEdgeCategories(new Set());
     void fitView({ padding: isSparse ? 0.6 : 0.25, duration: 200 });
@@ -551,10 +630,11 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
         proOptions={{ hideAttribution: true }}
         nodesConnectable={false}
         nodesDraggable={showControls}
-        edgesFocusable={false}
+        edgesFocusable={showControls}
         zoomOnScroll={showControls}
         panOnDrag={showControls}
         onNodeClick={handleNodeClick}
+        onEdgeClick={handleEdgeClick}
         onPaneClick={handlePaneClick}
         minZoom={0.4}
         maxZoom={1.5}
@@ -590,6 +670,8 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
 
       {showControls && selectedNodeId && visibleNodeIds.has(selectedNodeId) ? (
         <NodeDetailPanel graph={cleanGraph} nodeId={selectedNodeId} onClose={() => setSelectedNodeId(null)} />
+      ) : showControls && selectedEdgeId ? (
+        <EdgeDetailPanel graph={cleanGraph} edgeId={selectedEdgeId} onClose={() => setSelectedEdgeId(null)} />
       ) : null}
 
       {showControls ? (

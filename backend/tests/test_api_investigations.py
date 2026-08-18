@@ -39,6 +39,7 @@ _REQUIRED_TOP_LEVEL_FIELDS = {
     "relatedDomainsTotal",
     "suspiciousNeighborsCount",
     "isMock",
+    "diagnostics",
 }
 
 

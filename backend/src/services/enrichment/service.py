@@ -14,6 +14,7 @@ import time
 from collections.abc import Coroutine
 from typing import Any
 
+from domain.investigation.diagnostics import ProviderDiagnostic
 from providers.asn.interface import AsnProvider
 from providers.ct.interface import CertificateTransparencyProvider
 from providers.dns.interface import DnsProvider
@@ -51,13 +52,17 @@ class EnrichmentService:
             )
         )
 
-        dns_result, rdap_result, ct_result = await asyncio.gather(dns_task, rdap_task, ct_task)
+        (dns_result, dns_diag), (rdap_result, rdap_diag), (ct_result, ct_diag) = await asyncio.gather(
+            dns_task, rdap_task, ct_task
+        )
+        diagnostics = [dns_diag, rdap_diag, ct_diag]
 
         asn_result = None
         if dns_result is not None and dns_result.ip_addresses:
-            asn_result = await self._safe_call(
+            asn_result, asn_diag = await self._safe_call(
                 "asn", hostname, investigation_id, self._asn.lookup(dns_result.ip_addresses[0])
             )
+            diagnostics.append(asn_diag)
 
         return EnrichmentResult(
             hostname=hostname,
@@ -65,11 +70,12 @@ class EnrichmentService:
             rdap=rdap_result,
             certificate_transparency=ct_result,
             asn=asn_result,
+            diagnostics=diagnostics,
         )
 
     async def _safe_call[T](
         self, provider_name: str, hostname: str, investigation_id: str | None, coro: Coroutine[Any, Any, T]
-    ) -> T | None:
+    ) -> tuple[T | None, ProviderDiagnostic]:
         """Run a provider call, logging and swallowing failures rather than failing the whole investigation.
 
         One provider being unavailable should degrade evidence coverage, not
@@ -78,6 +84,11 @@ class EnrichmentService:
         of papered over. This is currently a uniform, fail-open policy for
         every provider, DNS included; extend it deliberately (not silently)
         if a future provider's failure needs to be treated as fatal.
+
+        The returned `ProviderDiagnostic` is the real timing/outcome of
+        *this* call — it's what `InvestigationDiagnostics` (see
+        `domain/investigation/diagnostics.py`) is built from, not a log-only
+        side effect anymore.
         """
         started = time.monotonic()
         log_extra: dict[str, Any] = {
@@ -89,19 +100,26 @@ class EnrichmentService:
         try:
             result = await coro
         except ProviderError as exc:
-            log_extra["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            log_extra["duration_ms"] = duration_ms
             log_extra["success"] = False
             log_extra["error_code"] = exc.code
             logger.warning("enrichment provider failed", extra=log_extra)
-            return None
+            return None, ProviderDiagnostic(
+                provider=provider_name, success=False, duration_ms=duration_ms, error_code=exc.code
+            )
         except Exception:
-            log_extra["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            log_extra["duration_ms"] = duration_ms
             log_extra["success"] = False
             log_extra["error_code"] = "unclassified_error"
             logger.warning("enrichment provider failed", extra=log_extra, exc_info=True)
-            return None
+            return None, ProviderDiagnostic(
+                provider=provider_name, success=False, duration_ms=duration_ms, error_code="unclassified_error"
+            )
         else:
-            log_extra["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            log_extra["duration_ms"] = duration_ms
             log_extra["success"] = True
             logger.info("enrichment provider completed", extra=log_extra)
-            return result
+            return result, ProviderDiagnostic(provider=provider_name, success=True, duration_ms=duration_ms)

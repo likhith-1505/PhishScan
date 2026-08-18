@@ -6,6 +6,7 @@ from domain.findings.enums import Severity
 from domain.findings.models import Evidence, Finding
 from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.models import InfrastructureEdge, InfrastructureGraph, InfrastructureNode
+from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
 from domain.investigation.models import InvestigationResult
 from domain.report.models import ModelStatus
@@ -266,6 +267,12 @@ class TestGraphRenderingData:
             infrastructure_graph=graph,
             related_domains_total=0,
             suspicious_neighbors_count=0,
+            diagnostics=InvestigationDiagnostics(
+                graph_construction_duration_ms=1.0,
+                total_duration_ms=10.0,
+                graph_node_count=len(graph.nodes),
+                graph_edge_count=len(graph.edges),
+            ),
         )
         report = ReportBuilder().build(result)
         assert report.infrastructure.graph_context.target_degree == 1

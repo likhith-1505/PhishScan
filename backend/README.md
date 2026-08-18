@@ -56,7 +56,8 @@ All under `/api/v1`:
 |--------|--------------------------------------------|------------------------------------------------------|
 | GET    | `/health`                                  | Liveness/readiness check                              |
 | POST   | `/investigations`                          | Run the full pipeline against a URL, synchronously   |
-| GET    | `/investigations/{id}`                     | Look up a previously completed investigation          |
+| GET    | `/investigations`                          | Investigation history, most recent first — compact, never the full graph/findings payload |
+| GET    | `/investigations/{id}`                     | Look up a previously completed investigation (the full result — reopening a history item uses this, never a re-run) |
 | POST   | `/investigations/{id}/reports`             | Build and persist a security report for a completed investigation |
 | GET    | `/reports`                                 | List generated reports, most recent first             |
 | GET    | `/reports/{report_id}`                     | Get a previously generated report (full structured content) |
@@ -64,11 +65,35 @@ All under `/api/v1`:
 
 `POST /investigations` takes `{"url": "https://example.com"}` and returns the full
 `InvestigationResult` — verdict, risk score, confidence, evidence coverage, findings, the
-infrastructure graph, DNS/certificate/registrar data, related domains, and more. Failures come
-back as `{"error": {"code": "...", "message": "..."}}`, never a stack trace.
+infrastructure graph, DNS/certificate/registrar data, related domains, real diagnostics, and more.
+Failures come back as `{"error": {"code": "...", "message": "..."}}`, never a stack trace.
 
 Full request/response schemas, example payloads, and failure modes are in the generated docs at
 `/docs` (Swagger UI) and `/redoc`.
+
+## Investigation history and diagnostics
+
+`InMemoryInvestigationRepository` (already the only investigation store this backend has ever had)
+gained a `list()` method — `GET /investigations` returns every tracked investigation
+(queued/running/completed/failed), most recent first, via a compact `InvestigationListItemSchema`
+(id, target URL/domain, status, verdict, risk score, finding count, created-at). It deliberately
+never includes the graph or findings payload — a history view fetches the full
+`InvestigationResultSchema` only once the user opens a specific investigation
+(`GET /investigations/{id}`), which is also how "reopen a past investigation" works on the frontend:
+that route never re-runs the pipeline. Re-investigating (resubmitting the same URL) always calls
+`POST /investigations` again and always gets a new id — nothing here overwrites a prior
+investigation's history entry.
+
+**Diagnostics** (`InvestigationResult.diagnostics`) are real, measured data, not estimates: each
+enrichment provider call in `EnrichmentService._safe_call` now returns its own timing/outcome
+(`ProviderDiagnostic`), graph construction is timed separately in the orchestrator, and the two are
+assembled into `InvestigationDiagnostics` alongside the real total investigation duration and graph
+node/edge counts. `model_latency_status` is a fixed `"not_deployed"` — an honest statement, since no
+real detection model is wired into this build, not a measurement of one.
+
+**Session-lived persistence, still.** Both the investigation and report repositories are in-memory
+and process-local — restarting the backend loses all history and reports. There is still no
+database in this build; see "What this build deliberately does not do" below.
 
 ## Report generation
 

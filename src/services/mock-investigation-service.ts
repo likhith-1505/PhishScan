@@ -1,6 +1,12 @@
 import { generateAndValidateMockInvestigation } from "@/mocks/investigations";
 import { buildReportText, buildSecurityReport } from "@/lib/report-builder";
-import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import {
+  InvestigationListItem,
+  InvestigationResult,
+  InvestigationTrackingStatus,
+  ReportSummary,
+  SecurityReport,
+} from "@/types/investigation";
 import { securityReportSchema } from "@/types/schemas";
 import { MOCK_INVESTIGATION_DURATION_MS } from "@/lib/investigation-progress";
 import { InvestigationService, InvestigationServiceError } from "./investigation-service";
@@ -15,6 +21,7 @@ import { InvestigationService, InvestigationServiceError } from "./investigation
  */
 export class MockInvestigationService implements InvestigationService {
   private cache = new Map<string, InvestigationResult>();
+  private order: string[] = [];
   private reports = new Map<string, SecurityReport>();
   private reportOrder: string[] = [];
 
@@ -30,12 +37,33 @@ export class MockInvestigationService implements InvestigationService {
     await this.delay(MOCK_INVESTIGATION_DURATION_MS);
     const result = generateAndValidateMockInvestigation(url);
     this.cache.set(result.id, result);
+    this.order.push(result.id);
     return result;
   }
 
   async getInvestigation(id: string): Promise<InvestigationResult | null> {
     await this.delay(150);
     return this.cache.get(id) ?? null;
+  }
+
+  async listInvestigations(): Promise<InvestigationListItem[]> {
+    await this.delay(150);
+    return [...this.order]
+      .reverse()
+      .map((id) => this.cache.get(id))
+      .filter((result): result is InvestigationResult => Boolean(result))
+      .map((result) => ({
+        id: result.id,
+        targetUrl: result.url,
+        targetDomain: result.domain,
+        // The mock generator always completes synchronously — there is no
+        // queued/running state to represent client-side.
+        status: InvestigationTrackingStatus.Completed,
+        verdict: result.riskCategory,
+        riskScore: result.riskScore,
+        findingCount: result.findings.length,
+        createdAt: result.submittedAt,
+      }));
   }
 
   async generateReport(investigationId: string): Promise<SecurityReport> {

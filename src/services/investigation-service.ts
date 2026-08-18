@@ -1,4 +1,4 @@
-import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import { InvestigationListItem, InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
 
 /**
  * Abstraction boundary between UI code and however investigations are
@@ -15,6 +15,8 @@ export interface InvestigationService {
   investigate(url: string): Promise<InvestigationResult>;
   /** Looks up a previously completed investigation by id, if still cached. */
   getInvestigation(id: string): Promise<InvestigationResult | null>;
+  /** Investigation history, most recent first — the compact list shape, never the full graph/findings payload. */
+  listInvestigations(): Promise<InvestigationListItem[]>;
   /** Generates and persists a security assessment report for a completed investigation. */
   generateReport(investigationId: string): Promise<SecurityReport>;
   /** Looks up a previously generated report by id — what the report preview page renders. */

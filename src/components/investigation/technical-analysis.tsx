@@ -12,6 +12,7 @@ import { InvestigationResult } from "@/types/investigation";
 
 interface TechnicalAnalysisProps {
   investigation: InvestigationResult;
+  defaultExpanded?: boolean;
 }
 
 interface FieldRow {
@@ -20,8 +21,8 @@ interface FieldRow {
 }
 
 /** Collapsible, structured technical detail. Only ever shows fields that exist — never a fabricated value. */
-export function TechnicalAnalysis({ investigation }: TechnicalAnalysisProps) {
-  const [expanded, setExpanded] = useState(false);
+export function TechnicalAnalysis({ investigation, defaultExpanded = false }: TechnicalAnalysisProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
   const { infrastructure, certificate, dnsRecords } = investigation;
 

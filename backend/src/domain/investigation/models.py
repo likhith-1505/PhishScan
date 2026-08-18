@@ -20,6 +20,7 @@ from domain.infrastructure.models import (
     InfrastructureGraph,
     RelatedDomain,
 )
+from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import (
     Classification,
     GraphContextStrength,
@@ -78,6 +79,7 @@ class InvestigationResult(BaseModel):
     related_domains_total: int = 0
     suspicious_neighbors_count: int = 0
     is_mock: bool = True
+    diagnostics: InvestigationDiagnostics
 
 
 class Investigation(BaseModel):

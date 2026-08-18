@@ -235,6 +235,29 @@ export interface InvestigationSummary {
   hostingProvider?: string;
 }
 
+/** One enrichment provider call's real, measured outcome — see backend/src/services/enrichment/service.py's `_safe_call`. */
+export interface ProviderDiagnostic {
+  provider: string;
+  success: boolean;
+  durationMs: number;
+  errorCode?: string;
+}
+
+/**
+ * Real, measured timing/status data about how an investigation was
+ * produced — never estimated or fabricated. `modelLatencyStatus` is a
+ * fixed `"not_deployed"` because no real detection model is wired into
+ * this build yet; that's an honest statement, not a measurement.
+ */
+export interface InvestigationDiagnostics {
+  providers: ProviderDiagnostic[];
+  graphConstructionDurationMs: number;
+  totalDurationMs: number;
+  graphNodeCount: number;
+  graphEdgeCount: number;
+  modelLatencyStatus: "not_deployed";
+}
+
 /**
  * The complete, backend-agnostic result of investigating a single URL.
  */
@@ -278,10 +301,40 @@ export interface InvestigationResult {
   suspiciousNeighborsCount: number;
   /** True when this record was produced by mock data, not a real backend. */
   isMock: true;
+  diagnostics: InvestigationDiagnostics;
 }
 
 export interface InvestigationRequest {
   url: string;
+}
+
+/**
+ * The job-tracking status of an `Investigation` record — distinct from
+ * `InvestigationStatus` above, which is the terminal `status` field
+ * embedded in a completed *result*. Mirrors the backend's
+ * `domain.investigation.enums.InvestigationStatus` (the tracking-record
+ * enum, not the result one) verbatim.
+ */
+export enum InvestigationTrackingStatus {
+  Queued = "queued",
+  Running = "running",
+  Completed = "completed",
+  Failed = "failed",
+}
+
+/**
+ * The compact shape the investigation history list needs — never the full
+ * graph/findings payload. See `GET /api/v1/investigations` in the backend.
+ */
+export interface InvestigationListItem {
+  id: string;
+  targetUrl: string;
+  targetDomain: string;
+  status: InvestigationTrackingStatus;
+  verdict?: RiskCategory;
+  riskScore?: number;
+  findingCount: number;
+  createdAt: string;
 }
 
 /**

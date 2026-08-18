@@ -13,7 +13,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, status
 
 from api.schemas.errors import ErrorResponse
-from api.schemas.investigation import InvestigationRequest, InvestigationResultSchema, to_api_result
+from api.schemas.investigation import (
+    InvestigationListItemSchema,
+    InvestigationRequest,
+    InvestigationResultSchema,
+    to_api_list_item,
+    to_api_result,
+)
 from app.dependencies import get_investigation_service
 from services.investigation.orchestrator import InvestigationService
 
@@ -47,6 +53,23 @@ async def create_investigation(
 ) -> InvestigationResultSchema:
     result = await investigation_service.investigate(request.url)
     return to_api_result(result)
+
+
+@router.get(
+    "",
+    response_model=list[InvestigationListItemSchema],
+    summary="List investigation history",
+    description=(
+        "Every tracked investigation (queued/running/completed/failed) this process has run, most "
+        "recent first. Compact by design — never the graph or findings payload; fetch "
+        "`GET /investigations/{id}` for the full result once the user opens one."
+    ),
+)
+async def list_investigations(
+    investigation_service: InvestigationService = Depends(get_investigation_service),
+) -> list[InvestigationListItemSchema]:
+    investigations = await investigation_service.list_investigations()
+    return [to_api_list_item(i) for i in investigations]
 
 
 @router.get(

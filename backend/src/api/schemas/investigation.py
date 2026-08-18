@@ -26,7 +26,8 @@ from domain.infrastructure.models import (
     InfrastructureNode,
     RelatedDomain,
 )
-from domain.investigation.models import InvestigationResult, InvestigationSummary
+from domain.investigation.diagnostics import InvestigationDiagnostics, ProviderDiagnostic
+from domain.investigation.models import Investigation, InvestigationResult, InvestigationSummary
 from domain.investigation.signals import EvidenceSignal, StructuredReason
 
 
@@ -129,6 +130,22 @@ class StructuredReasonSchema(_CamelModel):
     weight: float
 
 
+class ProviderDiagnosticSchema(_CamelModel):
+    provider: str
+    success: bool
+    duration_ms: float
+    error_code: str | None = None
+
+
+class InvestigationDiagnosticsSchema(_CamelModel):
+    providers: list[ProviderDiagnosticSchema]
+    graph_construction_duration_ms: float
+    total_duration_ms: float
+    graph_node_count: int
+    graph_edge_count: int
+    model_latency_status: str
+
+
 class InvestigationResultSchema(_CamelModel):
     id: str
     url: str
@@ -157,6 +174,26 @@ class InvestigationResultSchema(_CamelModel):
     related_domains_total: int
     suspicious_neighbors_count: int
     is_mock: Literal[True] = True
+    diagnostics: InvestigationDiagnosticsSchema
+
+
+class InvestigationListItemSchema(_CamelModel):
+    """The compact shape `GET /investigations` (history) needs — never the full graph/findings payload.
+
+    Named `...ListItem`, not `InvestigationSummary`, to avoid colliding with
+    `InvestigationSummarySchema` above (the *infrastructure* summary —
+    registrar/IP/ASN — embedded in a full result). Two different things
+    that happen to both be "a summary of an investigation" in prose.
+    """
+
+    id: str
+    target_url: str
+    target_domain: str
+    status: str
+    verdict: str | None = None
+    risk_score: float | None = None
+    finding_count: int
+    created_at: datetime
 
 
 # -- domain -> wire mapping ---------------------------------------------------
@@ -261,6 +298,26 @@ def _reason(reason: StructuredReason) -> StructuredReasonSchema:
     )
 
 
+def _provider_diagnostic(diagnostic: ProviderDiagnostic) -> ProviderDiagnosticSchema:
+    return ProviderDiagnosticSchema(
+        provider=diagnostic.provider,
+        success=diagnostic.success,
+        duration_ms=diagnostic.duration_ms,
+        error_code=diagnostic.error_code,
+    )
+
+
+def _diagnostics(diagnostics: InvestigationDiagnostics) -> InvestigationDiagnosticsSchema:
+    return InvestigationDiagnosticsSchema(
+        providers=[_provider_diagnostic(p) for p in diagnostics.providers],
+        graph_construction_duration_ms=diagnostics.graph_construction_duration_ms,
+        total_duration_ms=diagnostics.total_duration_ms,
+        graph_node_count=diagnostics.graph_node_count,
+        graph_edge_count=diagnostics.graph_edge_count,
+        model_latency_status=diagnostics.model_latency_status,
+    )
+
+
 def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
     """The single place an internal `InvestigationResult` becomes the wire response."""
     return InvestigationResultSchema(
@@ -291,4 +348,25 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         related_domains_total=result.related_domains_total,
         suspicious_neighbors_count=result.suspicious_neighbors_count,
         is_mock=True,
+        diagnostics=_diagnostics(result.diagnostics),
+    )
+
+
+def to_api_list_item(investigation: Investigation) -> InvestigationListItemSchema:
+    """The single place an internal `Investigation` tracking record becomes a history-list entry.
+
+    Deliberately never touches `investigation.result.infrastructure_graph`
+    or `.findings` (only their count) — see the class docstring on why the
+    list endpoint must stay light.
+    """
+    result = investigation.result
+    return InvestigationListItemSchema(
+        id=investigation.id,
+        target_url=investigation.target_url.canonical,
+        target_domain=investigation.target_url.hostname,
+        status=investigation.status.value,
+        verdict=result.risk_category.value if result else None,
+        risk_score=result.risk_score if result else None,
+        finding_count=len(result.findings) if result else 0,
+        created_at=investigation.created_at,
     )

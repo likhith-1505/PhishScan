@@ -18,6 +18,7 @@ from domain.findings.models import Finding
 from domain.infrastructure.enums import EdgeType
 from domain.infrastructure.models import InfrastructureGraph, RelatedDomain
 from domain.infrastructure.snapshot import build_graph_snapshot
+from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import (
     InvestigationStatus,
     ResultStatus,
@@ -109,7 +110,9 @@ class InvestigationService:
 
         try:
             enrichment = await self._enrichment.enrich(normalized.hostname, investigation_id=investigation_id)
+            graph_started = time.monotonic()
             graph = self._graph_builder.build(normalized.hostname, enrichment)
+            graph_construction_duration_ms = round((time.monotonic() - graph_started) * 1000, 1)
             context = self._graph_context_calculator.calculate(graph, subject_node_id(normalized.hostname))
 
             semantic_signal = await self._semantic_detector.predict(normalized)
@@ -147,6 +150,14 @@ class InvestigationService:
             certificate = enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
 
             completed_at = self._clock.now()
+            total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
+            diagnostics = InvestigationDiagnostics(
+                providers=enrichment.diagnostics,
+                graph_construction_duration_ms=graph_construction_duration_ms,
+                total_duration_ms=total_duration_ms,
+                graph_node_count=len(graph.nodes),
+                graph_edge_count=len(graph.edges),
+            )
             result = InvestigationResult(
                 id=investigation_id,
                 url=normalized.original,
@@ -175,6 +186,7 @@ class InvestigationService:
                 related_domains_total=len(related_domains),
                 suspicious_neighbors_count=sum(1 for d in related_domains if d.risk_category != RiskCategory.LOW),
                 is_mock=True,
+                diagnostics=diagnostics,
             )
 
             await self._repository.update(tracking.with_result(result, completed_at=completed_at))
@@ -215,6 +227,17 @@ class InvestigationService:
         if tracking is None or tracking.result is None:
             raise InvestigationNotFoundError(f"No investigation found with id '{investigation_id}'.")
         return tracking.result
+
+    async def list_investigations(self) -> list[Investigation]:
+        """Every tracked investigation (queued/running/completed/failed), most recent first.
+
+        Returns the tracking record, not just completed results — a history
+        view legitimately wants to show a `FAILED` entry too, not silently
+        drop it. Callers that only care about completed investigations
+        filter on `.status`/`.result` themselves; see
+        `api/schemas/investigation.py`'s list-item mapping.
+        """
+        return await self._repository.list()
 
     # -- assembly helpers -------------------------------------------------
 

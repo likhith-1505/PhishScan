@@ -8,6 +8,7 @@ import {
   InfrastructureEdge,
   InfrastructureGraph,
   InfrastructureNode,
+  InvestigationDiagnostics,
   InvestigationResult,
   InvestigationStatus,
   InvestigationSummary,
@@ -574,6 +575,8 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
           relatedDomains.filter((d) => d.riskCategory !== RiskCategory.Low).length + (seed % 5),
         );
 
+  const infrastructureGraph = buildInfrastructureGraph(profile, seed, riskCategory);
+
   const result: InvestigationResult = {
     id: nextId("inv"),
     url: rawUrl,
@@ -595,16 +598,40 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
     semanticSignals: buildSemanticSignals(profile, seed),
     infrastructureSignals: buildInfrastructureSignals(profile, seed),
     reasons: buildReasons(profile),
-    infrastructureGraph: buildInfrastructureGraph(profile, seed, riskCategory),
+    infrastructureGraph,
     certificate: buildCertificate(profile),
     dnsRecords: buildDnsRecords(profile, seed),
     relatedDomains,
     relatedDomainsTotal,
     suspiciousNeighborsCount,
     isMock: true,
+    diagnostics: buildDiagnostics(seed, infrastructureGraph),
   };
 
   return result;
+}
+
+/**
+ * Mock provider timing — fabricated, deterministically, same as the rest of
+ * this generator; the real diagnostics come from
+ * `backend/src/domain/investigation/diagnostics.py`'s actually-measured
+ * equivalent. `modelLatencyStatus` stays honestly `"not_deployed"` even in
+ * mock mode — no build of this product has a real detection model wired in.
+ */
+function buildDiagnostics(seed: number, graph: InfrastructureGraph): InvestigationDiagnostics {
+  const providerNames = ["dns", "rdap", "certificate_transparency", "asn"] as const;
+  return {
+    providers: providerNames.map((provider, index) => ({
+      provider,
+      success: true,
+      durationMs: 8 + ((seed >> (index * 3)) % 140),
+    })),
+    graphConstructionDurationMs: 1 + (seed % 6),
+    totalDurationMs: 60 + (seed % 220),
+    graphNodeCount: graph.nodes.length,
+    graphEdgeCount: graph.edges.length,
+    modelLatencyStatus: "not_deployed",
+  };
 }
 
 /**

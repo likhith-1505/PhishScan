@@ -1,5 +1,5 @@
-import { investigationResultSchema, reportSummarySchema, securityReportSchema } from "@/types/schemas";
-import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import { investigationListItemSchema, investigationResultSchema, reportSummarySchema, securityReportSchema } from "@/types/schemas";
+import { InvestigationListItem, InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
 import { InvestigationService, InvestigationServiceError } from "./investigation-service";
 
 interface ApiErrorBody {
@@ -37,6 +37,11 @@ export class HttpInvestigationService implements InvestigationService {
     const result = await this.parseJson(response, investigationResultSchema, "investigation");
     this.cache.set(result.id, result);
     return result;
+  }
+
+  async listInvestigations(): Promise<InvestigationListItem[]> {
+    const response = await this.request(`${this.baseUrl}/api/v1/investigations`);
+    return this.parseJson(response, investigationListItemSchema.array(), "investigation history");
   }
 
   async generateReport(investigationId: string): Promise<SecurityReport> {

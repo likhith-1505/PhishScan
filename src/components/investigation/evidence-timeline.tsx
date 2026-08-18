@@ -1,0 +1,128 @@
+import { Clock } from "lucide-react";
+import { SectionHeader } from "@/components/common/section-header";
+import { EmptyState } from "@/components/common/empty-state";
+import { InvestigationResult } from "@/types/investigation";
+
+interface TimelineEvent {
+  timestamp: string;
+  eventType: string;
+  description: string;
+  source: string;
+}
+
+/**
+ * Derives a chronological list of infrastructure observations from fields
+ * `InvestigationResult` already carries — never a new backend field, never
+ * a fabricated timestamp. Each event only exists here because a real
+ * timestamp backs it (registration date, certificate issuance, this
+ * investigation's own submit/complete time); there is deliberately no
+ * "timestamp unavailable" placeholder event, because an event with no real
+ * timestamp is simply not constructed at all.
+ */
+function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
+  const events: TimelineEvent[] = [];
+
+  if (investigation.infrastructure.registeredOn) {
+    events.push({
+      timestamp: investigation.infrastructure.registeredOn,
+      eventType: "Domain registered",
+      description: `Registration observed for ${investigation.domain}${investigation.infrastructure.registrar ? ` via ${investigation.infrastructure.registrar}` : ""}.`,
+      source: "RDAP",
+    });
+  }
+
+  if (investigation.certificate) {
+    events.push({
+      timestamp: investigation.certificate.validFrom,
+      eventType: "Certificate issued",
+      description: `TLS certificate issued by ${investigation.certificate.issuer}.`,
+      source: "crt.sh",
+    });
+  }
+
+  events.push({
+    timestamp: investigation.submittedAt,
+    eventType: "Investigation submitted",
+    description: `Investigation started for ${investigation.domain}.`,
+    source: "PhishScan",
+  });
+
+  if (investigation.completedAt) {
+    const g = investigation.infrastructureGraph;
+    events.push({
+      timestamp: investigation.completedAt,
+      eventType: "Infrastructure observed",
+      description: `DNS, ASN, and registration data collected — ${g.nodes.length} node(s), ${g.edges.length} relationship(s).`,
+      source: "DNS / RDAP / ASN",
+    });
+  }
+
+  return events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+}
+
+function groupByDay(events: TimelineEvent[]): { day: string; events: TimelineEvent[] }[] {
+  const groups: { day: string; events: TimelineEvent[] }[] = [];
+  for (const event of events) {
+    const day = new Date(event.timestamp).toLocaleDateString(undefined, {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const existing = groups.find((g) => g.day === day);
+    if (existing) existing.events.push(event);
+    else groups.push({ day, events: [event] });
+  }
+  return groups;
+}
+
+interface EvidenceTimelineProps {
+  investigation: InvestigationResult;
+}
+
+/** A professional vertical technical timeline — see the spec's "not a social-media timeline" note. */
+export function EvidenceTimeline({ investigation }: EvidenceTimelineProps) {
+  const groups = groupByDay(buildTimeline(investigation));
+
+  return (
+    <div className="rounded-md border border-border bg-card p-6">
+      <SectionHeader
+        title="Evidence timeline"
+        description="The sequence of infrastructure observations behind this investigation."
+        icon={<Clock className="size-4" aria-hidden />}
+      />
+      {groups.length === 0 ? (
+        <div className="mt-4">
+          <EmptyState variant="inline" title="No timestamped observations" description="No dated infrastructure evidence was available for this investigation." />
+        </div>
+      ) : (
+        <div className="mt-5 space-y-6">
+          {groups.map((group) => (
+            <div key={group.day}>
+              <p className="text-metadata">{group.day}</p>
+              <div className="mt-2 border-l border-border pl-4">
+                {group.events.map((event, index) => (
+                  <div key={index} className="relative pb-4 last:pb-0">
+                    <span
+                      aria-hidden
+                      className="absolute top-1.5 -left-[18.5px] size-2 rounded-full border-2 border-card bg-brand"
+                    />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <p className="text-technical text-xs text-muted-foreground">
+                        {new Date(event.timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+                      </p>
+                      <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                        {event.source}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-sm font-medium text-foreground">{event.eventType}</p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{event.description}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

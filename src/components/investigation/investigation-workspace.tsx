@@ -1,9 +1,17 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FileSearch, Fingerprint, Network, ShieldCheck, Waypoints } from "lucide-react";
+import { ArrowRight, Fingerprint, Network, Search, ShieldCheck, Waypoints } from "lucide-react";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
-import { EXAMPLE_URLS } from "@/mocks/investigations";
+import { EmptyState } from "@/components/common/empty-state";
+import { StatusBadge } from "@/components/common/status-badge";
+import { InlineSpinner } from "@/components/common/loading-state";
+import { useInvestigationsList } from "@/hooks/use-investigation";
+import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
+import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { InvestigationListItem, RiskCategory } from "@/types/investigation";
 
 const ANALYSIS_CATEGORIES = [
   { icon: Fingerprint, label: "Semantic" },
@@ -11,6 +19,46 @@ const ANALYSIS_CATEGORIES = [
   { icon: ShieldCheck, label: "Certificates" },
   { icon: Waypoints, label: "Relationships" },
 ] as const;
+
+type RiskFilter = "all" | RiskCategory;
+const RISK_FILTERS: { value: RiskFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: RiskCategory.Critical, label: "Critical" },
+  { value: RiskCategory.HighRisk, label: "High" },
+  { value: RiskCategory.Suspicious, label: "Suspicious" },
+  { value: RiskCategory.Low, label: "Low" },
+];
+
+type SortOrder = "newest" | "oldest" | "risk" | "findings";
+const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "risk", label: "Highest risk" },
+  { value: "findings", label: "Most findings" },
+];
+
+function matchesQuery(item: InvestigationListItem, query: string): boolean {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return item.targetDomain.toLowerCase().includes(q) || item.targetUrl.toLowerCase().includes(q) || item.id.toLowerCase().includes(q);
+}
+
+function sortItems(items: InvestigationListItem[], order: SortOrder): InvestigationListItem[] {
+  const sorted = [...items];
+  switch (order) {
+    case "oldest":
+      return sorted.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    case "risk":
+      // Investigations without a risk score (e.g. a failed run) sort to the
+      // bottom rather than being dropped — never invent a score to compare with.
+      return sorted.sort((a, b) => (b.riskScore ?? -1) - (a.riskScore ?? -1));
+    case "findings":
+      return sorted.sort((a, b) => b.findingCount - a.findingCount);
+    case "newest":
+    default:
+      return sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+}
 
 interface InvestigationWorkspaceProps {
   onSubmit: (url: string) => void;
@@ -20,9 +68,23 @@ interface InvestigationWorkspaceProps {
 /**
  * The pre-submission state of /investigate. Deliberately not a generic
  * "empty state" placeholder — it's the workspace itself: the input, what
- * it analyzes, and a way to jump straight into a worked example.
+ * it analyzes, and this session's real investigation history (search +
+ * filter + sort, all client-side over the compact list endpoint — see
+ * `GET /api/v1/investigations`).
  */
 export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWorkspaceProps) {
+  const { data: investigations, isPending } = useInvestigationsList();
+  const [query, setQuery] = useState("");
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+
+  const filtered = useMemo(() => {
+    const items = investigations ?? [];
+    const byQuery = items.filter((item) => matchesQuery(item, query));
+    const byRisk = riskFilter === "all" ? byQuery : byQuery.filter((item) => item.verdict === riskFilter);
+    return sortItems(byRisk, sortOrder);
+  }, [investigations, query, riskFilter, sortOrder]);
+
   return (
     <div>
       <p className="text-eyebrow">Investigations</p>
@@ -45,25 +107,110 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
         ))}
       </div>
 
-      <div className="mt-10 max-w-2xl">
-        <div className="flex items-center gap-2 text-metadata">
-          <FileSearch className="size-3.5" aria-hidden />
-          Example investigations
+      <div className="mt-10 border-t border-border pt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-metadata">Investigations</p>
+          {investigations && investigations.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search investigations"
+                  className="h-8 w-48 rounded-sm border border-border bg-card pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
+                />
+              </div>
+              <select
+                value={riskFilter}
+                onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
+                className="h-8 rounded-sm border border-border bg-card px-2 text-xs text-foreground"
+                aria-label="Filter by verdict"
+              >
+                {RISK_FILTERS.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+                className="h-8 rounded-sm border border-border bg-card px-2 text-xs text-foreground"
+                aria-label="Sort investigations"
+              >
+                {SORT_OPTIONS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
         </div>
-        <div className="mt-2 divide-y divide-border rounded-sm border border-border">
-          {EXAMPLE_URLS.map((url) => (
-            <Link
-              key={url}
-              href={`/investigate?url=${encodeURIComponent(url)}`}
-              className="group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/40"
-            >
-              <span className="text-technical truncate">{new URL(url).hostname}</span>
-              <ArrowRight
-                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
-                aria-hidden
+
+        <div className="mt-3 overflow-hidden rounded-md border border-border">
+          <div className="hidden grid-cols-[1fr_auto_auto_auto_auto] items-center gap-4 border-b border-border bg-muted/30 px-4 py-2 sm:grid">
+            <span className="text-metadata">Target</span>
+            <span className="text-metadata">Verdict</span>
+            <span className="text-metadata">Findings</span>
+            <span className="text-metadata">Created</span>
+            <span className="text-metadata">Action</span>
+          </div>
+
+          {isPending ? (
+            <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
+              <InlineSpinner /> Loading investigations…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="px-4 py-6">
+              <EmptyState
+                variant="inline"
+                title={investigations && investigations.length > 0 ? "No matching investigations" : "No investigations"}
+                description={
+                  investigations && investigations.length > 0
+                    ? "Try a different search term or filter."
+                    : "Start by entering a URL to investigate above."
+                }
               />
-            </Link>
-          ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {filtered.map((item) => {
+                const risk = item.verdict ? RISK_CATEGORY_DISPLAY[item.verdict] : undefined;
+                return (
+                  <Link
+                    key={item.id}
+                    href={`/investigate?id=${encodeURIComponent(item.id)}`}
+                    className="grid grid-cols-2 items-center gap-2 px-4 py-3 transition-colors hover:bg-muted/40 sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
+                  >
+                    <div className="min-w-0 sm:col-span-1">
+                      <p className="text-technical truncate text-sm">{item.targetDomain}</p>
+                      <p className="text-technical text-xs text-muted-foreground">{item.id}</p>
+                    </div>
+                    {risk ? (
+                      <StatusBadge display={risk} size="sm" />
+                    ) : (
+                      <span className="text-xs text-muted-foreground italic">
+                        {item.status === "failed" ? "Failed" : "Pending"}
+                      </span>
+                    )}
+                    <span className="text-sm text-foreground">{item.findingCount}</span>
+                    <span className="text-xs text-muted-foreground">{formatDateTime(item.createdAt)}</span>
+                    <span
+                      className={cn(
+                        "col-span-2 inline-flex items-center gap-1 text-xs font-medium text-brand sm:col-span-1",
+                      )}
+                    >
+                      View
+                      <ArrowRight className="size-3 shrink-0" aria-hidden />
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

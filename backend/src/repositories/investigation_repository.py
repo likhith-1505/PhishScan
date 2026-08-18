@@ -26,6 +26,10 @@ class InvestigationRepository(ABC):
     async def update(self, investigation: Investigation) -> Investigation:
         raise NotImplementedError
 
+    @abstractmethod
+    async def list(self) -> list[Investigation]:
+        raise NotImplementedError
+
 
 class InMemoryInvestigationRepository(InvestigationRepository):
     """A process-local dict. Fine for this milestone; gone the moment the process restarts.
@@ -37,10 +41,13 @@ class InMemoryInvestigationRepository(InvestigationRepository):
 
     def __init__(self) -> None:
         self._store: dict[str, Investigation] = {}
+        self._order: list[str] = []
         self._lock = asyncio.Lock()
 
     async def create(self, investigation: Investigation) -> Investigation:
         async with self._lock:
+            if investigation.id not in self._store:
+                self._order.append(investigation.id)
             self._store[investigation.id] = investigation
         return investigation
 
@@ -49,5 +56,15 @@ class InMemoryInvestigationRepository(InvestigationRepository):
 
     async def update(self, investigation: Investigation) -> Investigation:
         async with self._lock:
+            # `investigation.id` is always already in `_order` by the time
+            # `update` is called (the RUNNING tracking record was `create`d
+            # first) — this branch only guards against a hypothetical future
+            # caller that updates without creating.
+            if investigation.id not in self._store:
+                self._order.append(investigation.id)
             self._store[investigation.id] = investigation
         return investigation
+
+    async def list(self) -> list[Investigation]:
+        # Most recently created first — what a history view should show.
+        return [self._store[investigation_id] for investigation_id in reversed(self._order)]

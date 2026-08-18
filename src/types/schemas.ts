@@ -3,6 +3,7 @@ import {
   Classification,
   GraphContextStrength,
   InvestigationStatus,
+  InvestigationTrackingStatus,
   ModelStatus,
   RiskCategory,
   Severity,
@@ -120,6 +121,22 @@ const investigationSummarySchema = z.object({
   hostingProvider: z.string().optional(),
 });
 
+const providerDiagnosticSchema = z.object({
+  provider: z.string(),
+  success: z.boolean(),
+  durationMs: z.number().nonnegative(),
+  errorCode: z.string().optional(),
+});
+
+const investigationDiagnosticsSchema = z.object({
+  providers: z.array(providerDiagnosticSchema),
+  graphConstructionDurationMs: z.number().nonnegative(),
+  totalDurationMs: z.number().nonnegative(),
+  graphNodeCount: z.number().nonnegative(),
+  graphEdgeCount: z.number().nonnegative(),
+  modelLatencyStatus: z.literal("not_deployed"),
+});
+
 export const investigationResultSchema = z.object({
   id: z.string(),
   url: z.string(),
@@ -148,6 +165,18 @@ export const investigationResultSchema = z.object({
   relatedDomainsTotal: z.number().nonnegative(),
   suspiciousNeighborsCount: z.number().nonnegative(),
   isMock: z.literal(true),
+  diagnostics: investigationDiagnosticsSchema,
+});
+
+export const investigationListItemSchema = z.object({
+  id: z.string(),
+  targetUrl: z.string(),
+  targetDomain: z.string(),
+  status: z.enum(InvestigationTrackingStatus),
+  verdict: z.enum(RiskCategory).optional(),
+  riskScore: percent.optional(),
+  findingCount: z.number().nonnegative(),
+  createdAt: z.string(),
 });
 
 // -- SecurityReport ------------------------------------------------------

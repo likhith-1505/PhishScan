@@ -15,12 +15,14 @@ in reach.
   React Flow infrastructure-graph preview (mock demonstration data, clearly a preview rather than
   a live result), and a worked example investigation, all rendered from the same mock data the
   rest of the app uses.
-- **`/investigate`** — paste a URL, watch it move through a staged loading sequence, then land on
-  the results: threat level, risk score, model-assessment state, evidence coverage, findings, an
-  interactive infrastructure graph you can click into, semantic/infrastructure signal comparisons,
-  and a collapsible technical-details panel. Model-derived values (risk score, confidence, signal
-  strengths) are explicitly labeled "Model assessment · Experimental" wherever they appear —
-  infrastructure evidence itself is not.
+- **`/investigate`** — a real investigation workspace, not a single long page. Submitting a URL (or
+  opening a past one from history) lands on a tabbed case view — Overview / Findings /
+  Infrastructure / Evidence / Report — with the target, verdict, risk score, and
+  New investigation / Re-investigate / Generate report actions pinned above the tabs. See
+  "Investigation workspace & history" below for what each tab shows and how reopening/
+  re-investigating actually work. Model-derived values (risk score, confidence, signal strengths)
+  are explicitly labeled "Model assessment · Experimental" wherever they appear — infrastructure
+  evidence itself is not.
 - **`/reports`** — a real reports library backed by the backend's report repository: search/filter/
   sort chrome plus a live list of previously generated reports (target, verdict, findings, generated
   date), or an honest "No reports yet" state if none exist. Session-lived — see "Report generation"
@@ -135,6 +137,48 @@ src/components/investigation/  everything on the /investigate screen — graph, 
                                 risk score, technical panel, and so on
 ```
 
+## Investigation workspace & history
+
+`/investigate` with no `url`/`id` query param shows the workspace's entry state: the target-URL
+input, and this session's real investigation history (`InvestigationService.listInvestigations`) —
+searchable by domain/URL/id, filterable by verdict, sortable by newest/oldest/highest risk/most
+findings, all client-side over the compact `InvestigationListItem` shape (never the full graph or
+findings payload — see `backend/README.md`'s "Investigation history and diagnostics").
+
+Submitting a URL routes to `/investigate?url=<url>` and runs a real (or mock) investigation.
+Clicking a history row routes to `/investigate?id=<id>` instead, which only ever *reads* a
+previously completed investigation (`getInvestigation`) — reopening a past case never re-runs the
+pipeline. The one deliberate exception is the workspace header's **Re-investigate** action: it
+takes the currently open investigation's target URL and submits it as a genuinely new investigation
+(`?url=`), which always gets a new id and is added to history alongside the original — the two are
+independent records, not an overwrite, which is what would let a future milestone compare
+infrastructure across two points in time for the same target.
+
+Once an investigation is loaded, its content is organized into tabs — switching tabs is local
+component state, never a refetch:
+
+- **Overview** — target/verdict/score (in the persistent header above the tabs), a partial-evidence
+  notice if applicable, observed-evidence strip, the top 1–2 findings with a link to the full list,
+  a node/edge/related-domain count teaser linking to the full graph, "why it was flagged", and the
+  compact model-evidence metrics. Deliberately not a re-render of the other tabs.
+- **Findings** — the full ranked findings list.
+- **Infrastructure** — the full interactive graph workspace (see the graph note below), including
+  node click *and* edge click: selecting a relationship opens a compact "why are these connected"
+  panel (source → relationship → target) built only from fields the edge actually carries — there is
+  no per-relationship timestamp or source-provider field in the wire contract today, so the panel
+  says that plainly instead of inventing one.
+- **Evidence** — technical evidence, semantic signals, an **evidence timeline** (chronological
+  infrastructure observations derived from fields the result already has — registration date,
+  certificate issuance, this investigation's own submit/complete time; an event is only ever shown
+  because a real timestamp backs it, never with a placeholder "unavailable" time), and a collapsible
+  **diagnostics** panel (real, measured per-provider latency, graph-construction time, total
+  investigation latency, and an honest "Not deployed" for model latency — see
+  `backend/README.md`).
+- **Report** — shows an existing report's status if one was already generated for this
+  investigation (via the real `/reports` list, filtered by investigation id), or the generation
+  control if not. Report-building logic itself lives only in `ReportPanel`/`ReportBuilder` — never
+  duplicated here.
+
 ## Report generation
 
 Clicking "Generate report" on a completed investigation calls `InvestigationService.generateReport`,
@@ -160,7 +204,7 @@ mode, the frontend itself) — never fabricated report history.
 
 ## A couple of things worth knowing
 
-- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node and a detail panel opens with its relationships, sourced directly from backend metadata; select a node and its edges highlight, everything else dims. The same canvas powers the homepage preview (mock demonstration data), the example-investigation section, and the full investigate page — just with different sizing and controls enabled.
+- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node and a detail panel opens with its relationships, sourced directly from backend metadata; click an edge instead and a relationship-explanation panel opens (source → relationship → target); either selection highlights connected edges and dims everything else. The same canvas powers the homepage preview (mock demonstration data), the example-investigation section, and the full investigate page — just with different sizing and controls enabled.
 - **Backend/frontend contract:** `src/types/investigation.ts`'s `InfrastructureNodeType`/`InfrastructureRelation` and the backend's `domain.infrastructure.enums.NodeType`/`EdgeType` are the same vocabulary by construction, not just by convention — a prior lossy translation layer (`NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE`) used to relabel real directed relationships (e.g. an IP's `ANNOUNCED_BY` an ASN) as same-type sibling relationships (`"shares_asn"`) on the wire, which didn't describe what actually happened. It's been removed; the API now serializes `node.type.value`/`edge.type.value` directly, and `backend/tests/test_api_investigations.py` asserts every emitted node/edge type is literally a member of the domain enum, so the two sides can't drift again silently.
 - **Model status:** the current GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" if the result is mock-derived (`isMock: true`) — which is every result today, even when the backend is doing real DNS/RDAP/certificate-transparency/ASN lookups underneath. Infrastructure evidence and the graph it produces can be real independent of that flag.
 - **Dev-mode quirk:** under `next dev` (Turbopack), hard-loading `/investigate?url=...` directly — as opposed to typing a URL and clicking Investigate — can occasionally get stuck on the loading state. It's isolated to that one navigation path in Turbopack's dev server; the normal in-app flow and `next build && next start` are both unaffected. Worth re-checking against newer Next.js releases.

@@ -4,8 +4,9 @@ interface InvestigationErrorProps {
   /**
    * `failed` — the investigation request itself errored.
    * `unavailable` — the investigation completed but expected data is missing.
+   * `not_found` — a reopen-by-id request found no matching investigation.
    */
-  variant?: "failed" | "unavailable";
+  variant?: "failed" | "unavailable" | "not_found";
   description?: string;
   onRetry?: () => void;
 }
@@ -18,6 +19,10 @@ const COPY = {
   unavailable: {
     title: "Data unavailable",
     description: "Part of this investigation's data couldn't be loaded.",
+  },
+  not_found: {
+    title: "Investigation not found",
+    description: "This investigation doesn't exist, or isn't available in this session.",
   },
 } as const;
 

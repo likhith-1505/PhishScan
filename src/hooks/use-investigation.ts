@@ -1,23 +1,37 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { investigationService } from "@/services/investigation-service.instance";
 
 /**
  * Submits a URL for investigation. Components should call this rather than
  * importing `investigationService` directly, so query caching/invalidation
- * stays centralized.
+ * stays centralized. Invalidates the history list so a freshly-submitted
+ * investigation shows up there without a manual refetch.
  */
 export function useInvestigateUrl() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (url: string) => investigationService.investigate(url),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["investigation", result.id], result);
+      void queryClient.invalidateQueries({ queryKey: ["investigations"] });
+    },
   });
 }
 
-/** Fetches a previously completed investigation by id. */
+/** Fetches a previously completed investigation by id — does not start a new investigation. */
 export function useInvestigation(id: string | undefined) {
   return useQuery({
     queryKey: ["investigation", id],
     queryFn: () => investigationService.getInvestigation(id as string),
     enabled: Boolean(id),
+  });
+}
+
+/** Investigation history, most recent first — the compact list shape. */
+export function useInvestigationsList() {
+  return useQuery({
+    queryKey: ["investigations"],
+    queryFn: () => investigationService.listInvestigations(),
   });
 }
 
