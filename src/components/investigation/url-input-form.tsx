@@ -62,7 +62,7 @@ export function UrlInputForm({
         className={cn(
           isHero
             ? cn(
-                "mt-2.5 flex flex-col gap-1.5 rounded-xl p-1.5 transition-shadow duration-150 sm:flex-row sm:items-center sm:gap-1.5",
+                "mt-2.5 flex flex-col gap-1.5 rounded-md p-1.5 transition-shadow duration-150 sm:flex-row sm:items-center sm:gap-1.5",
                 dark
                   ? cn(
                       "border border-white/10 bg-white/[0.04] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]",

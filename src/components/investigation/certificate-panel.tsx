@@ -18,6 +18,7 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
       {!certificate ? (
         <div className="mt-4">
           <EmptyState
+            variant="inline"
             title="No certificate transparency evidence"
             description="No logged certificate was found for this domain. This does not confirm the site has no TLS — self-signed and unlogged certificates aren't visible to certificate transparency, so absence of evidence here isn't evidence of absence."
           />

@@ -18,7 +18,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    // Dark is the primary design anchor — a premium analyst workspace by
+    // default — but this only sets the *first-visit* default. A system
+    // preference or an explicit toggle (ThemeToggle) always wins after that.
+    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </ThemeProvider>
   );

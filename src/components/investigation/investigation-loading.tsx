@@ -36,11 +36,28 @@ export function InvestigationLoading({ domain }: InvestigationLoadingProps) {
 
   return (
     <Card className="p-6" role="status" aria-live="polite">
-      <p className="text-sm font-medium text-foreground">
-        Investigating {domain ? <span className="font-mono">{domain}</span> : "domain"}
-      </p>
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm font-medium text-foreground">
+          Investigating {domain ? <span className="text-technical">{domain}</span> : "domain"}
+        </p>
+        <span className="text-metadata tabular-nums">
+          {Math.min(activeIndex + 1, INVESTIGATION_PROGRESS_STAGES.length)}/{INVESTIGATION_PROGRESS_STAGES.length}
+        </span>
+      </div>
 
-      <ul className="mt-4 space-y-2.5">
+      <div className="mt-3 flex gap-1" aria-hidden>
+        {INVESTIGATION_PROGRESS_STAGES.map((stage, index) => (
+          <span
+            key={stage.id}
+            className={cn(
+              "h-1 flex-1 rounded-[1px] transition-colors duration-300",
+              index <= activeIndex ? "bg-brand" : "bg-muted",
+            )}
+          />
+        ))}
+      </div>
+
+      <ul className="mt-5 space-y-2.5">
         {INVESTIGATION_PROGRESS_STAGES.map((stage, index) => {
           const state = index < activeIndex ? "done" : index === activeIndex ? "active" : "pending";
           return (

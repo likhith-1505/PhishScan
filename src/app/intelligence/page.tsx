@@ -1,85 +1,99 @@
 import type { Metadata } from "next";
-import { Fingerprint, GitBranch, Landmark, ScanSearch, Server, ShieldCheck, Waypoints } from "lucide-react";
 import { Container } from "@/components/layout/container";
-import { Card } from "@/components/ui/card";
-import { SectionHeader } from "@/components/common/section-header";
-import { Divider } from "@/components/common/divider";
+import { InfrastructureGraphCanvas } from "@/components/investigation/infrastructure-graph";
+import { RELATION_LABEL } from "@/lib/graph-labels";
+import { HERO_GRAPH } from "@/mocks/hero-graph";
+import type { InfrastructureNodeType } from "@/types/investigation";
 
 export const metadata: Metadata = {
   title: "Intelligence — PhishScan",
-  description: "The infrastructure intelligence categories PhishScan analyzes for every investigation.",
+  description: "The infrastructure intelligence PhishScan gathers for every investigation.",
 };
 
-const INTELLIGENCE_CATEGORIES = [
-  {
-    icon: Fingerprint,
-    title: "Domain",
-    description:
-      "Hostname structure, subdomain depth, and character patterns associated with credential-harvesting or brand-impersonation lures.",
-  },
-  {
-    icon: Server,
-    title: "IP",
-    description: "The hosting IP a domain resolves to, and the infrastructure footprint it actually depends on.",
-  },
-  {
-    icon: Waypoints,
-    title: "ASN",
-    description: "The autonomous system and organization announcing that IP — who actually operates the hosting.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Certificates",
-    description:
-      "TLS certificate issuance and certificate-transparency evidence, including when no logged certificate exists.",
-  },
-  {
-    icon: GitBranch,
-    title: "Relationships",
-    description: "Shared hosting, certificates, or registrars connecting this domain to other known domains.",
-  },
-  {
-    icon: Landmark,
-    title: "Registrar & nameservers",
-    description: "Registration and delegation evidence — who registered a domain, and who resolves it.",
-  },
-] as const;
+const NODE_TYPES: { type: InfrastructureNodeType; label: string; description: string }[] = [
+  { type: "domain", label: "Domain", description: "The URL's hostname, and any structurally related domains." },
+  { type: "ip", label: "IP", description: "The address a domain currently resolves to." },
+  { type: "asn", label: "ASN", description: "The autonomous system announcing that IP — who operates the hosting." },
+  { type: "registrar", label: "Registrar", description: "Who the domain is registered through." },
+  { type: "nameserver", label: "Nameserver", description: "Who resolves the domain — its DNS delegation." },
+  { type: "tls_certificate", label: "TLS certificate", description: "Issued certificates, sourced from certificate transparency logs." },
+];
+
+const EVIDENCE_SOURCES = [
+  { label: "DNS", description: "Resolution records: A/AAAA, NS, and related record types." },
+  { label: "RDAP", description: "Registration data — registrar, registrant organization, registration date." },
+  { label: "crt.sh", description: "Certificate transparency logs — issued certificates and their SANs." },
+  { label: "ASN", description: "Routing/allocation data — which network operator announces an IP." },
+];
 
 export default function IntelligencePage() {
   return (
-    <Container className="py-12">
-      <div className="max-w-2xl">
-        <p className="text-xs font-semibold tracking-[0.2em] text-muted-foreground uppercase">Intelligence</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
-          Infrastructure intelligence, not just a URL string
-        </h1>
+    <Container className="py-10">
+      <div className="max-w-2xl border-b border-border pb-8">
+        <p className="text-eyebrow">Intelligence</p>
+        <h1 className="text-page-title mt-2 text-foreground">Infrastructure intelligence, not just a URL string</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           PhishScan treats a URL as an entry point into a chain of infrastructure that can be inspected. Every
-          investigation gathers evidence across the categories below, then surfaces it as a graph of real
-          relationships — not an inferred or fabricated one.
+          investigation gathers evidence across domain, IP, ASN, certificate, registrar, and nameserver data, then
+          surfaces it as a graph of real relationships — not an inferred or fabricated one.
         </p>
       </div>
 
-      <Divider className="my-8" />
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div>
+          <p className="text-metadata">Threat graph — illustrative structure</p>
+          <InfrastructureGraphCanvas graph={HERO_GRAPH} className="mt-2.5 h-[26rem]" />
+          <p className="mt-2 text-xs text-muted-foreground">
+            Demonstration data illustrating the graph shape a real investigation produces — see{" "}
+            <span className="text-technical text-xs">/investigate</span> for a live result.
+          </p>
+        </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {INTELLIGENCE_CATEGORIES.map(({ icon: Icon, title, description }) => (
-          <Card key={title} className="p-5">
-            <SectionHeader title={title} icon={<Icon className="size-4" aria-hidden />} compact />
-            <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
-          </Card>
-        ))}
+        <div className="space-y-6">
+          <div>
+            <p className="text-metadata">Node types</p>
+            <dl className="mt-2 divide-y divide-border rounded-md border border-border">
+              {NODE_TYPES.map((node) => (
+                <div key={node.type} className="flex items-start justify-between gap-4 px-4 py-2.5">
+                  <dt className="text-technical shrink-0 text-xs">{node.label}</dt>
+                  <dd className="text-right text-xs text-muted-foreground">{node.description}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div>
+            <p className="text-metadata">Relationships</p>
+            <dl className="mt-2 divide-y divide-border rounded-md border border-border">
+              {(Object.keys(RELATION_LABEL) as (keyof typeof RELATION_LABEL)[]).map((relation) => (
+                <div key={relation} className="flex items-center justify-between gap-4 px-4 py-2">
+                  <dt className="text-technical text-xs">{relation}</dt>
+                  <dd className="text-xs text-muted-foreground">{RELATION_LABEL[relation]}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
       </div>
 
-      <Divider className="my-8" />
+      <div className="mt-10 border-t border-border pt-8">
+        <p className="text-metadata">Evidence sources</p>
+        <div className="mt-2.5 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4">
+          {EVIDENCE_SOURCES.map((source) => (
+            <div key={source.label} className="bg-card px-4 py-3.5">
+              <p className="text-technical text-sm">{source.label}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{source.description}</p>
+            </div>
+          ))}
+        </div>
+      </div>
 
-      <Card className="p-6">
-        <SectionHeader
-          title="Risk score, model confidence, and evidence coverage"
-          icon={<ScanSearch className="size-4" aria-hidden />}
-          description="Three numbers, not one, because a single score understates uncertainty."
-        />
-        <div className="mt-4 grid grid-cols-1 gap-4 text-sm leading-relaxed text-muted-foreground sm:grid-cols-3">
+      <div className="mt-10 border-t border-border pt-8">
+        <p className="text-metadata">Risk score, model confidence, and evidence coverage</p>
+        <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
+          Three numbers, not one, because a single score understates uncertainty.
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-6 text-sm leading-relaxed text-muted-foreground sm:grid-cols-3">
           <p>
             <span className="font-medium text-foreground">Risk score</span> reflects how strongly the aggregated
             evidence points toward malicious intent, on a 0–100 scale.
@@ -93,7 +107,7 @@ export default function IntelligencePage() {
             data — DNS, certificate, registrar, network — was actually available to reach that conclusion.
           </p>
         </div>
-      </Card>
+      </div>
     </Container>
   );
 }

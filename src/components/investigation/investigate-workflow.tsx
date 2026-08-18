@@ -82,36 +82,38 @@ export function InvestigateWorkflow() {
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: "easeOut" }}
-          className="space-y-5"
         >
           <InvestigationHeader investigation={investigation} />
 
           <EvidenceSection investigation={investigation} />
 
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <FindingList findings={investigation.findings} />
-            <InfrastructureGraph graph={investigation.infrastructureGraph} canvasHeightClassName="h-[36rem]" />
+            <InfrastructureGraph graph={investigation.infrastructureGraph} canvasHeightClassName="h-[40rem]" />
           </div>
 
-          <ReasonsList reasons={investigation.reasons} />
+          <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+            <ReasonsList reasons={investigation.reasons} />
+            <SemanticAnalysisCard score={investigation.semanticScore} signals={investigation.semanticSignals} />
+          </div>
 
-          <SemanticAnalysisCard score={investigation.semanticScore} signals={investigation.semanticSignals} />
+          <div className="mt-5 space-y-5">
+            <ModelEvidence
+              semanticScore={investigation.semanticScore}
+              graphSignal={investigation.graphSignal}
+              graphContextStrength={investigation.graphContextStrength}
+              graph={investigation.infrastructureGraph}
+              relatedDomainCount={investigation.relatedDomains.length}
+              isMock={investigation.isMock}
+            />
 
-          <ModelEvidence
-            semanticScore={investigation.semanticScore}
-            graphSignal={investigation.graphSignal}
-            graphContextStrength={investigation.graphContextStrength}
-            graph={investigation.infrastructureGraph}
-            relatedDomainCount={investigation.relatedDomains.length}
-            isMock={investigation.isMock}
-          />
+            <TechnicalAnalysis investigation={investigation} />
 
-          <TechnicalAnalysis investigation={investigation} />
+            <InvestigationActions reportSectionId={REPORT_SECTION_ID} />
 
-          <InvestigationActions reportSectionId={REPORT_SECTION_ID} />
-
-          <div id={REPORT_SECTION_ID}>
-            <ReportPanel investigationId={investigation.id} domain={investigation.domain} />
+            <div id={REPORT_SECTION_ID}>
+              <ReportPanel investigationId={investigation.id} domain={investigation.domain} />
+            </div>
           </div>
         </motion.div>
       ) : null}

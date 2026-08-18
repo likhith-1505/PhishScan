@@ -25,20 +25,20 @@ interface InvestigationWorkspaceProps {
 export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWorkspaceProps) {
   return (
     <div>
-      <p className="text-xs font-semibold tracking-[0.2em] text-muted-foreground uppercase">Investigations</p>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">New investigation</h1>
+      <p className="text-eyebrow">Investigations</p>
+      <h1 className="text-page-title mt-2 text-foreground">New investigation</h1>
       <p className="mt-1 max-w-lg text-sm text-muted-foreground">
         Submit a URL to analyze its semantics, infrastructure, and supporting evidence.
       </p>
 
       <div className="mt-7 max-w-2xl">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Target URL</p>
+        <p className="text-metadata">Target URL</p>
         <UrlInputForm onSubmit={onSubmit} isLoading={isLoading} variant="compact" className="mt-2" />
       </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-border bg-border sm:grid-cols-4">
         {ANALYSIS_CATEGORIES.map(({ icon: Icon, label }) => (
-          <div key={label} className="flex items-center gap-2 rounded-md border border-border px-3 py-2.5">
+          <div key={label} className="flex items-center gap-2 bg-card px-3 py-2.5">
             <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="text-sm text-foreground">{label}</span>
           </div>
@@ -46,18 +46,18 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
       </div>
 
       <div className="mt-10 max-w-2xl">
-        <div className="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <div className="flex items-center gap-2 text-metadata">
           <FileSearch className="size-3.5" aria-hidden />
           Example investigations
         </div>
-        <div className="mt-2 divide-y divide-border rounded-md border border-border">
+        <div className="mt-2 divide-y divide-border rounded-sm border border-border">
           {EXAMPLE_URLS.map((url) => (
             <Link
               key={url}
               href={`/investigate?url=${encodeURIComponent(url)}`}
               className="group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/40"
             >
-              <span className="truncate font-mono text-sm text-foreground">{new URL(url).hostname}</span>
+              <span className="text-technical truncate">{new URL(url).hostname}</span>
               <ArrowRight
                 className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
                 aria-hidden

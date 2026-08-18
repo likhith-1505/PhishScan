@@ -21,7 +21,7 @@ export function RelatedDomainsPanel({ domains }: RelatedDomainsPanelProps) {
       />
       <div className="mt-4">
         {domains.length === 0 ? (
-          <EmptyState title="No related domains found" description="No infrastructure overlap with other known domains was detected." />
+          <EmptyState variant="inline" title="No related domains found" description="No infrastructure overlap with other known domains was detected." />
         ) : (
           <ul className="divide-y divide-border">
             {domains.map((related) => (

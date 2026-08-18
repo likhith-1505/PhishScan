@@ -19,7 +19,7 @@ export function SignalList({ title, description, icon, signals }: SignalListProp
       <SectionHeader title={title} description={description} icon={icon} />
       <div className="mt-5">
         {signals.length === 0 ? (
-          <EmptyState title="No signals detected" description="This category did not surface any evidence." />
+          <EmptyState variant="inline" title="No signals detected" description="This category did not surface any evidence." />
         ) : (
           <ul className="divide-y divide-border">
             {signals.map((signal) => (

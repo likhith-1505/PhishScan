@@ -25,7 +25,7 @@ export function ModelStatusBadge({ isMock, className }: ModelStatusBadgeProps) {
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          className={className ?? "inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-[10.5px] font-medium tracking-wide text-muted-foreground uppercase"}
+          className={className ?? "inline-flex w-fit items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1 text-[10.5px] font-medium tracking-wide text-muted-foreground uppercase"}
         >
           <FlaskConical className="size-3" aria-hidden />
           Model assessment · Experimental

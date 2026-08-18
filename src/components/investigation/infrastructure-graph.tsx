@@ -76,7 +76,7 @@ function InfraNode({ data, selected }: NodeProps<GraphNodeData>) {
   return (
     <div
       className={cn(
-        "min-w-44 rounded-md border bg-card px-3 py-2.5 shadow-sm transition-all duration-150",
+        "min-w-40 rounded-sm border bg-card px-2.5 py-2 transition-all duration-150",
         data.isSubject ? "border-brand/50 ring-2 ring-brand/15" : "border-border",
         selected && "border-brand ring-2 ring-brand/30 shadow-md",
         !selected && "hover:border-foreground/25",
@@ -212,7 +212,7 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
   const { total, suspicious } = nodeRelationships(graph, nodeId);
 
   return (
-    <div className="absolute top-3 right-3 bottom-3 w-64 overflow-hidden rounded-md border border-border bg-card shadow-lg">
+    <div className="absolute top-3 right-3 bottom-3 w-64 overflow-hidden rounded-sm border border-border bg-popover shadow-lg">
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Icon className="size-3.5 shrink-0 text-brand" aria-hidden />
@@ -290,7 +290,7 @@ export function InfrastructureGraphCanvas({ graph, showControls = false, classNa
   const handlePaneClick = useCallback(() => setSelectedNodeId(null), []);
 
   return (
-    <div className={cn("relative h-96 w-full overflow-hidden rounded-md border border-border bg-muted/20", className)}>
+    <div className={cn("relative h-96 w-full overflow-hidden rounded-sm border border-border bg-muted/25", className)}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -325,15 +325,22 @@ interface InfrastructureGraphProps {
   className?: string;
 }
 
-/** Interactive infrastructure relationship graph, in its own titled card, for the investigate results page. */
+/**
+ * Interactive infrastructure relationship graph — the dominant surface of
+ * the investigation workspace. The canvas bleeds to the panel edges under a
+ * slim header bar rather than sitting inside standard card padding, so it
+ * reads as a dedicated graph workspace rather than one more padded card.
+ */
 export function InfrastructureGraph({ graph, canvasHeightClassName = "h-96", className }: InfrastructureGraphProps) {
   return (
-    <Card className={cn("p-6", className)}>
-      <SectionHeader
-        title="Infrastructure graph"
-        description="Relationships between this domain and its supporting infrastructure. Click a node for detail."
-      />
-      <InfrastructureGraphCanvas graph={graph} showControls className={cn("mt-4", canvasHeightClassName)} />
+    <Card size="sm" className={cn("gap-0 p-0", className)}>
+      <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-3.5">
+        <SectionHeader
+          title="Infrastructure graph"
+          description="Relationships between this domain and its supporting infrastructure. Click a node for detail."
+        />
+      </div>
+      <InfrastructureGraphCanvas graph={graph} showControls className={cn("rounded-none border-0", canvasHeightClassName)} />
     </Card>
   );
 }

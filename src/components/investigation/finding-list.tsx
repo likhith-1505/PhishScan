@@ -24,7 +24,7 @@ export function FindingList({ findings }: FindingListProps) {
       />
       <div className="mt-5 space-y-3">
         {sorted.length === 0 ? (
-          <EmptyState title="No findings" description="The investigation did not surface any findings to review." />
+          <EmptyState variant="inline" title="No findings" description="The investigation did not surface any findings to review." />
         ) : (
           sorted.map((finding, index) => (
             <FindingCard key={finding.id} finding={finding} defaultExpanded={index === 0} />
