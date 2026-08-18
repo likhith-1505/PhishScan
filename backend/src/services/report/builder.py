@@ -1,0 +1,376 @@
+"""Turns a completed `InvestigationResult` into a `SecurityReport`.
+
+Everything here is a pure, deterministic transformation of already-computed
+investigation data:
+
+- No network requests, no provider calls (`services/enrichment` already ran
+  before this point).
+- No ML inference (`services/detection` already ran before this point).
+- No LLM calls, ever — the executive summary and recommendation are built
+  from fixed string templates over structured fields, not generated prose.
+
+That's what makes `ReportBuilder.build` cheap to call repeatedly and safe to
+unit-test without mocking anything external.
+"""
+
+from __future__ import annotations
+
+from domain.findings.enums import SEVERITY_ORDER
+from domain.infrastructure.models import InfrastructureGraph
+from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
+from domain.investigation.models import InvestigationResult
+from domain.report.models import (
+    Assessment,
+    EvidenceSourceEntry,
+    ExecutiveSummary,
+    GraphContextSummary,
+    InfrastructureAnalysis,
+    ModelStatus,
+    ReportFinding,
+    ReportMetadata,
+    SecurityReport,
+    TechnicalEvidenceRow,
+    TechnicalEvidenceSection,
+)
+from utils.clock import Clock, SystemClock
+from utils.ids import new_report_id
+
+_RISK_CATEGORY_LABEL: dict[RiskCategory, str] = {
+    RiskCategory.LOW: "Low",
+    RiskCategory.GUARDED: "Guarded",
+    RiskCategory.SUSPICIOUS: "Suspicious",
+    RiskCategory.HIGH_RISK: "High Risk",
+    RiskCategory.CRITICAL: "Critical",
+}
+
+_CLASSIFICATION_LABEL: dict[Classification, str] = {
+    Classification.LEGITIMATE: "legitimate",
+    Classification.SUSPICIOUS: "suspicious",
+    Classification.PHISHING: "phishing",
+}
+
+_GRAPH_CONTEXT_LABEL: dict[GraphContextStrength, str] = {
+    GraphContextStrength.LIMITED: "limited",
+    GraphContextStrength.MODERATE: "moderate",
+    GraphContextStrength.RICH: "rich",
+}
+
+# Deterministic disposition text, keyed by risk category — see the
+# milestone brief's "RECOMMENDATION" section for the exact CRITICAL/
+# SUSPICIOUS/LOW wording this mirrors. GUARDED and HIGH_RISK fill the two
+# gaps the brief didn't spell out, at the same register as their neighbors.
+_RECOMMENDATION: dict[RiskCategory, str] = {
+    RiskCategory.LOW: "No strong malicious indicators were identified in the available evidence.",
+    RiskCategory.GUARDED: (
+        "Minor signals were observed, none individually conclusive. Standard caution applies; "
+        "re-check if the target's infrastructure or behavior changes."
+    ),
+    RiskCategory.SUSPICIOUS: "Perform additional verification before trusting the target.",
+    RiskCategory.HIGH_RISK: (
+        "Treat the target as high risk. Investigate associated infrastructure and avoid "
+        "interacting with it until additional verification is complete."
+    ),
+    RiskCategory.CRITICAL: (
+        "Treat the target as high risk and investigate associated infrastructure before "
+        "allowing interaction."
+    ),
+}
+
+_GENERAL_DISCLAIMER = (
+    "PhishScan findings reflect the evidence available to the investigation at the time of "
+    "analysis. Missing or unavailable enrichment does not imply that no corresponding "
+    "infrastructure exists."
+)
+_EXPERIMENTAL_MODEL_DISCLAIMER = (
+    "Model assessment is experimental and should not be interpreted as independently validated "
+    "production detection. Observed infrastructure and findings are independent of this "
+    "assessment and are not affected by it."
+)
+_NO_CT_EVIDENCE = (
+    "No certificate transparency evidence was found. This does not confirm the absence of a "
+    "TLS certificate — self-signed and unlogged certificates are not visible to certificate "
+    "transparency."
+)
+_CT_EVIDENCE_LOGGED = "A logged certificate was found — see the TLS Certificate section above."
+
+
+def _subject_node_id(graph: InfrastructureGraph) -> str | None:
+    for node in graph.nodes:
+        if node.is_subject:
+            return node.id
+    return None
+
+
+def _graph_context_summary(
+    investigation: InvestigationResult,
+) -> GraphContextSummary:
+    graph = investigation.infrastructure_graph
+    subject_id = _subject_node_id(graph)
+    neighbor_ids: set[str] = set()
+    target_degree = 0
+    if subject_id is not None:
+        for edge in graph.edges:
+            if edge.source == subject_id:
+                neighbor_ids.add(edge.target)
+                target_degree += 1
+            elif edge.target == subject_id:
+                neighbor_ids.add(edge.source)
+                target_degree += 1
+
+    return GraphContextSummary(
+        strength=investigation.graph_context_strength,
+        node_count=len(graph.nodes),
+        edge_count=len(graph.edges),
+        target_degree=target_degree,
+        neighbor_count=len(neighbor_ids),
+        related_domain_count=investigation.related_domains_total,
+    )
+
+
+def _infrastructure_observations(investigation: InvestigationResult, context: GraphContextSummary) -> list[str]:
+    observations: list[str] = []
+    if context.edge_count > 0:
+        observations.append(
+            f"{context.edge_count} infrastructure relationship"
+            f"{'s were' if context.edge_count != 1 else ' was'} observed connecting the target to "
+            f"{context.neighbor_count} distinct piece{'s' if context.neighbor_count != 1 else ''} of "
+            "infrastructure."
+        )
+    else:
+        observations.append("No infrastructure relationships were observed for the target.")
+
+    if context.related_domain_count > 0:
+        observations.append(
+            f"{context.related_domain_count} related domain"
+            f"{'s' if context.related_domain_count != 1 else ''} "
+            f"{'share' if context.related_domain_count != 1 else 'shares'} infrastructure with the target "
+            f"({investigation.suspicious_neighbors_count} flagged as suspicious or worse)."
+        )
+
+    if context.strength is GraphContextStrength.LIMITED:
+        observations.append(
+            "Graph context for this investigation is limited — this reflects how much "
+            "infrastructure evidence was available, not the safety of the target."
+        )
+
+    return observations
+
+
+def _technical_evidence(investigation: InvestigationResult) -> list[TechnicalEvidenceSection]:
+    infra = investigation.infrastructure
+    nameservers = [record.value for record in investigation.dns_records if record.type == "NS"]
+    certificate = investigation.certificate
+
+    sections = [
+        TechnicalEvidenceSection(
+            heading="Domain",
+            rows=[
+                TechnicalEvidenceRow(label="Domain", value=investigation.domain),
+                TechnicalEvidenceRow(label="Target URL", value=investigation.url),
+            ],
+        ),
+        TechnicalEvidenceSection(
+            heading="IP",
+            rows=[TechnicalEvidenceRow(label="IP address", value=infra.ip_address)],
+        ),
+        TechnicalEvidenceSection(
+            heading="ASN",
+            rows=[
+                TechnicalEvidenceRow(label="ASN", value=infra.asn),
+                TechnicalEvidenceRow(label="Organization", value=infra.asn_organization),
+                TechnicalEvidenceRow(label="Country", value=infra.country),
+                TechnicalEvidenceRow(label="Hosting provider", value=infra.hosting_provider),
+            ],
+        ),
+        TechnicalEvidenceSection(
+            heading="Registrar",
+            rows=[
+                TechnicalEvidenceRow(label="Registrar", value=infra.registrar),
+                TechnicalEvidenceRow(
+                    label="Registered on",
+                    value=infra.registered_on.date().isoformat() if infra.registered_on else None,
+                ),
+                TechnicalEvidenceRow(
+                    label="Domain age (days)",
+                    value=str(infra.domain_age_days) if infra.domain_age_days is not None else None,
+                ),
+            ],
+        ),
+        TechnicalEvidenceSection(
+            heading="Nameservers",
+            rows=(
+                [TechnicalEvidenceRow(label="Nameserver", value=ns) for ns in nameservers]
+                if nameservers
+                else [TechnicalEvidenceRow(label="Nameservers", value=None)]
+            ),
+        ),
+        TechnicalEvidenceSection(
+            heading="TLS Certificate",
+            rows=(
+                [
+                    TechnicalEvidenceRow(label="Issuer", value=certificate.issuer),
+                    TechnicalEvidenceRow(label="Subject", value=certificate.subject),
+                    TechnicalEvidenceRow(label="Valid from", value=certificate.valid_from.date().isoformat()),
+                    TechnicalEvidenceRow(label="Valid to", value=certificate.valid_to.date().isoformat()),
+                    TechnicalEvidenceRow(label="Serial number", value=certificate.serial_number),
+                    TechnicalEvidenceRow(label="Self-signed", value="Yes" if certificate.is_self_signed else "No"),
+                ]
+                if certificate
+                else [TechnicalEvidenceRow(label="Certificate", value=None)]
+            ),
+        ),
+        TechnicalEvidenceSection(
+            heading="Certificate Transparency",
+            # A deliberate exception to "unavailable -> None": the honest
+            # distinction between "no CT evidence" and "no TLS certificate"
+            # (see the report-engine brief's §24) needs its own sentence,
+            # not a bare "Not available".
+            rows=[
+                TechnicalEvidenceRow(
+                    label="CT evidence",
+                    value=_CT_EVIDENCE_LOGGED if certificate else _NO_CT_EVIDENCE,
+                )
+            ],
+        ),
+        TechnicalEvidenceSection(
+            heading="Observation Timestamps",
+            rows=[
+                TechnicalEvidenceRow(label="Submitted", value=investigation.submitted_at.isoformat()),
+                TechnicalEvidenceRow(
+                    label="Completed",
+                    value=investigation.completed_at.isoformat() if investigation.completed_at else None,
+                ),
+                TechnicalEvidenceRow(
+                    label="Registration observed",
+                    value=infra.registered_on.isoformat() if infra.registered_on else None,
+                ),
+            ],
+        ),
+    ]
+    return sections
+
+
+def _evidence_sources(investigation: InvestigationResult) -> list[EvidenceSourceEntry]:
+    infra = investigation.infrastructure
+    sources: list[EvidenceSourceEntry] = []
+
+    if investigation.dns_records:
+        sources.append(
+            EvidenceSourceEntry(
+                source="DNS",
+                contribution=f"Resolved {len(investigation.dns_records)} DNS record(s) for the target.",
+            )
+        )
+    if infra.registrar or infra.registered_on:
+        sources.append(
+            EvidenceSourceEntry(source="RDAP", contribution="Registration, registrar, and registrant details.")
+        )
+    if investigation.certificate:
+        sources.append(
+            EvidenceSourceEntry(source="crt.sh", contribution="Certificate issuance and validity details.")
+        )
+    if infra.asn:
+        sources.append(
+            EvidenceSourceEntry(source="ASN", contribution="Network operator attribution for the hosting IP.")
+        )
+    return sources
+
+
+def _executive_summary(investigation: InvestigationResult, context: GraphContextSummary) -> ExecutiveSummary:
+    verdict_label = _RISK_CATEGORY_LABEL[investigation.risk_category]
+    classification_label = _CLASSIFICATION_LABEL[investigation.classification]
+    disposition = _RECOMMENDATION[investigation.risk_category]
+
+    findings_count = len(investigation.findings)
+    findings_clause = (
+        f"{findings_count} finding{'s were' if findings_count != 1 else ' was'} identified"
+        if findings_count
+        else "No findings were identified"
+    )
+
+    narrative = (
+        f"PhishScan investigated {investigation.domain} and assessed it as {verdict_label} "
+        f"(classified as {classification_label}), with a risk score of "
+        f"{investigation.risk_score:.0f}/100. {findings_clause}. Infrastructure evidence coverage "
+        f"was {investigation.evidence_coverage:.0f}%, with {_GRAPH_CONTEXT_LABEL[context.strength]} "
+        f"graph context ({context.node_count} node(s), {context.edge_count} relationship(s), "
+        f"{context.related_domain_count} related domain(s)). {disposition}"
+    )
+
+    return ExecutiveSummary(
+        narrative=narrative,
+        findings_count=findings_count,
+        related_domains_count=investigation.related_domains_total,
+        evidence_coverage=investigation.evidence_coverage,
+        recommended_disposition=disposition,
+    )
+
+
+class ReportBuilder:
+    """Builds a `SecurityReport` from a completed `InvestigationResult`.
+
+    Takes an injectable `Clock` (see `utils.clock`) purely for
+    `generated_at` — every other field is copied or derived from the
+    investigation itself, so two calls against the same investigation and
+    the same clock produce byte-identical reports.
+    """
+
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock or SystemClock()
+
+    def build(self, investigation: InvestigationResult) -> SecurityReport:
+        context = _graph_context_summary(investigation)
+        model_status = ModelStatus.EXPERIMENTAL if investigation.is_mock else ModelStatus.PRODUCTION
+
+        findings = [
+            ReportFinding(
+                id=finding.id,
+                severity=finding.severity,
+                title=finding.title,
+                description=finding.description,
+                evidence=list(finding.evidence),
+                why_it_matters=finding.why_it_matters,
+                recommendation=finding.recommendation,
+            )
+            for finding in sorted(
+                investigation.findings,
+                key=lambda f: SEVERITY_ORDER.index(f.severity),
+                reverse=True,
+            )
+        ]
+
+        disclaimers = [_GENERAL_DISCLAIMER]
+        if model_status is ModelStatus.EXPERIMENTAL:
+            disclaimers.append(_EXPERIMENTAL_MODEL_DISCLAIMER)
+
+        return SecurityReport(
+            metadata=ReportMetadata(
+                report_id=new_report_id(investigation.id),
+                investigation_id=investigation.id,
+                generated_at=self._clock.now(),
+                target_url=investigation.url,
+                domain=investigation.domain,
+                verdict=investigation.risk_category,
+                classification=investigation.classification,
+                risk_score=investigation.risk_score,
+            ),
+            executive_summary=_executive_summary(investigation, context),
+            assessment=Assessment(
+                verdict=investigation.risk_category,
+                classification=investigation.classification,
+                risk_score=investigation.risk_score,
+                model_confidence=investigation.model_confidence,
+                evidence_coverage=investigation.evidence_coverage,
+                model_status=model_status,
+            ),
+            findings=findings,
+            infrastructure=InfrastructureAnalysis(
+                graph=investigation.infrastructure_graph,
+                graph_context=context,
+                observations=_infrastructure_observations(investigation, context),
+            ),
+            technical_evidence=_technical_evidence(investigation),
+            evidence_sources=_evidence_sources(investigation),
+            recommendation=_RECOMMENDATION[investigation.risk_category],
+            disclaimers=disclaimers,
+        )

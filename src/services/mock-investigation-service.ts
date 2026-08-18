@@ -1,8 +1,9 @@
 import { generateAndValidateMockInvestigation } from "@/mocks/investigations";
-import { buildReportMarkdown } from "@/lib/report";
-import { InvestigationResult, SecurityReport } from "@/types/investigation";
+import { buildReportText, buildSecurityReport } from "@/lib/report-builder";
+import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import { securityReportSchema } from "@/types/schemas";
 import { MOCK_INVESTIGATION_DURATION_MS } from "@/lib/investigation-progress";
-import { InvestigationService } from "./investigation-service";
+import { InvestigationService, InvestigationServiceError } from "./investigation-service";
 
 /**
  * Mock implementation of InvestigationService.
@@ -14,6 +15,8 @@ import { InvestigationService } from "./investigation-service";
  */
 export class MockInvestigationService implements InvestigationService {
   private cache = new Map<string, InvestigationResult>();
+  private reports = new Map<string, SecurityReport>();
+  private reportOrder: string[] = [];
 
   private delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,14 +42,51 @@ export class MockInvestigationService implements InvestigationService {
     await this.delay(900);
     const investigation = this.cache.get(investigationId);
     if (!investigation) {
-      throw new Error(`No cached investigation found for id "${investigationId}"`);
+      throw new InvestigationServiceError(`No cached investigation found for id "${investigationId}"`);
     }
+    // Validated through the same schema `HttpInvestigationService` validates
+    // a real backend response against — see mocks/investigations.ts for why
+    // the mock generator holds itself to the real contract.
+    const report = buildSecurityReport(investigation);
+    securityReportSchema.parse(report);
+    if (!this.reports.has(report.metadata.reportId)) this.reportOrder.push(report.metadata.reportId);
+    this.reports.set(report.metadata.reportId, report);
+    return report;
+  }
+
+  async getReport(reportId: string): Promise<SecurityReport | null> {
+    await this.delay(150);
+    return this.reports.get(reportId) ?? null;
+  }
+
+  async listReports(): Promise<ReportSummary[]> {
+    await this.delay(150);
+    return [...this.reportOrder]
+      .reverse()
+      .map((id) => this.reports.get(id))
+      .filter((report): report is SecurityReport => Boolean(report))
+      .map((report) => ({
+        reportId: report.metadata.reportId,
+        investigationId: report.metadata.investigationId,
+        generatedAt: report.metadata.generatedAt,
+        targetUrl: report.metadata.targetUrl,
+        domain: report.metadata.domain,
+        verdict: report.metadata.verdict,
+        riskScore: report.metadata.riskScore,
+        findingsCount: report.findings.length,
+        reportVersion: report.metadata.reportVersion,
+      }));
+  }
+
+  async downloadReport(reportId: string): Promise<{ blob: Blob; filename: string }> {
+    const report = this.reports.get(reportId);
+    if (!report) {
+      throw new InvestigationServiceError(`No cached report found for id "${reportId}"`);
+    }
+    const text = buildReportText(report);
     return {
-      id: `report_${investigationId}`,
-      investigationId,
-      generatedAt: new Date().toISOString(),
-      title: `Security Assessment — ${investigation.domain}`,
-      markdown: buildReportMarkdown(investigation),
+      blob: new Blob([text], { type: "text/plain" }),
+      filename: `phishscan-report-${report.metadata.domain}.txt`,
     };
   }
 }

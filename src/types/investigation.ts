@@ -284,11 +284,118 @@ export interface InvestigationRequest {
   url: string;
 }
 
-export interface SecurityReport {
-  id: string;
+/**
+ * Whether the assessment behind a report came from a validated production
+ * model. Today this is always `Experimental` — see `InvestigationResult.isMock`.
+ */
+export enum ModelStatus {
+  Experimental = "experimental",
+  Production = "production",
+}
+
+/**
+ * A generated security assessment report — a separate, derived artifact
+ * built *from* a completed `InvestigationResult`, not a property of one.
+ * Mirrors the backend's `SecurityReport` domain model
+ * (`backend/src/domain/report/models.py`) field-for-field; see that
+ * module's docstring for why the two stay decoupled. Built by
+ * `services/investigation-service.ts`'s `generateReport` — either the real
+ * backend's `ReportBuilder`, or `lib/report-builder.ts`'s TypeScript port
+ * of it for the mock service.
+ */
+export interface ReportMetadata {
+  reportId: string;
   investigationId: string;
   generatedAt: string;
+  targetUrl: string;
+  domain: string;
+  verdict: RiskCategory;
+  classification: Classification;
+  riskScore?: number;
+  reportVersion: string;
+}
+
+export interface Assessment {
+  verdict: RiskCategory;
+  classification: Classification;
+  riskScore: number;
+  modelConfidence: number;
+  evidenceCoverage: number;
+  modelStatus: ModelStatus;
+}
+
+export interface ExecutiveSummary {
+  narrative: string;
+  findingsCount: number;
+  relatedDomainsCount: number;
+  evidenceCoverage: number;
+  recommendedDisposition: string;
+}
+
+/** The report's own copy of a finding — see `ReportMetadata`'s doc comment on why reports don't reference `Finding` directly. */
+export interface ReportFinding {
+  id: string;
+  severity: Severity;
   title: string;
-  /** Rendered markdown body of the report. */
-  markdown: string;
+  description: string;
+  evidence: Evidence[];
+  evidenceCount: number;
+  whyItMatters: string;
+  recommendation: string;
+}
+
+export interface GraphContextSummary {
+  strength: GraphContextStrength;
+  nodeCount: number;
+  edgeCount: number;
+  targetDegree: number;
+  neighborCount: number;
+  relatedDomainCount: number;
+}
+
+export interface InfrastructureAnalysis {
+  graph: InfrastructureGraph;
+  graphContext: GraphContextSummary;
+  observations: string[];
+}
+
+export interface TechnicalEvidenceRow {
+  label: string;
+  /** `undefined`/absent means the renderer must show "Not available" — never a fabricated placeholder. */
+  value?: string;
+}
+
+export interface TechnicalEvidenceSection {
+  heading: string;
+  rows: TechnicalEvidenceRow[];
+}
+
+export interface EvidenceSourceEntry {
+  source: string;
+  contribution: string;
+}
+
+export interface SecurityReport {
+  metadata: ReportMetadata;
+  executiveSummary: ExecutiveSummary;
+  assessment: Assessment;
+  findings: ReportFinding[];
+  infrastructure: InfrastructureAnalysis;
+  technicalEvidence: TechnicalEvidenceSection[];
+  evidenceSources: EvidenceSourceEntry[];
+  recommendation: string;
+  disclaimers: string[];
+}
+
+/** The compact shape the Reports library needs — no findings/graph payload. */
+export interface ReportSummary {
+  reportId: string;
+  investigationId: string;
+  generatedAt: string;
+  targetUrl: string;
+  domain: string;
+  verdict: RiskCategory;
+  riskScore?: number;
+  findingsCount: number;
+  reportVersion: string;
 }

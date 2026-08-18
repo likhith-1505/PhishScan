@@ -3,6 +3,7 @@ import {
   Classification,
   GraphContextStrength,
   InvestigationStatus,
+  ModelStatus,
   RiskCategory,
   Severity,
   SignalCategory,
@@ -103,6 +104,11 @@ const relatedDomainSchema = z.object({
   riskCategory: z.enum(RiskCategory),
 });
 
+const infrastructureGraphSchema = z.object({
+  nodes: z.array(infrastructureNodeSchema),
+  edges: z.array(infrastructureEdgeSchema),
+});
+
 const investigationSummarySchema = z.object({
   registrar: z.string().optional(),
   registeredOn: z.string().optional(),
@@ -135,14 +141,112 @@ export const investigationResultSchema = z.object({
   semanticSignals: z.array(evidenceSignalSchema),
   infrastructureSignals: z.array(evidenceSignalSchema),
   reasons: z.array(structuredReasonSchema),
-  infrastructureGraph: z.object({
-    nodes: z.array(infrastructureNodeSchema),
-    edges: z.array(infrastructureEdgeSchema),
-  }),
+  infrastructureGraph: infrastructureGraphSchema,
   certificate: certificateInfoSchema.optional(),
   dnsRecords: z.array(dnsRecordSchema),
   relatedDomains: z.array(relatedDomainSchema),
   relatedDomainsTotal: z.number().nonnegative(),
   suspiciousNeighborsCount: z.number().nonnegative(),
   isMock: z.literal(true),
+});
+
+// -- SecurityReport ------------------------------------------------------
+//
+// Mirrors `backend/src/api/schemas/report.py`'s wire contract field-for-
+// field, the same discipline `investigationResultSchema` above follows for
+// `InvestigationResult`. Both `HttpInvestigationService` and the mock
+// report builder (`lib/report-builder.ts`) validate through this.
+
+const reportMetadataSchema = z.object({
+  reportId: z.string(),
+  investigationId: z.string(),
+  generatedAt: z.string(),
+  targetUrl: z.string(),
+  domain: z.string(),
+  verdict: z.enum(RiskCategory),
+  classification: z.enum(Classification),
+  riskScore: percent.optional(),
+  reportVersion: z.string(),
+});
+
+const assessmentSchema = z.object({
+  verdict: z.enum(RiskCategory),
+  classification: z.enum(Classification),
+  riskScore: percent,
+  modelConfidence: percent,
+  evidenceCoverage: percent,
+  modelStatus: z.enum(ModelStatus),
+});
+
+const executiveSummarySchema = z.object({
+  narrative: z.string(),
+  findingsCount: z.number().nonnegative(),
+  relatedDomainsCount: z.number().nonnegative(),
+  evidenceCoverage: percent,
+  recommendedDisposition: z.string(),
+});
+
+const reportFindingSchema = z.object({
+  id: z.string(),
+  severity: z.enum(Severity),
+  title: z.string(),
+  description: z.string(),
+  evidence: z.array(evidenceSchema),
+  evidenceCount: z.number().nonnegative(),
+  whyItMatters: z.string(),
+  recommendation: z.string(),
+});
+
+const graphContextSummarySchema = z.object({
+  strength: z.enum(GraphContextStrength),
+  nodeCount: z.number().nonnegative(),
+  edgeCount: z.number().nonnegative(),
+  targetDegree: z.number().nonnegative(),
+  neighborCount: z.number().nonnegative(),
+  relatedDomainCount: z.number().nonnegative(),
+});
+
+const infrastructureAnalysisSchema = z.object({
+  graph: infrastructureGraphSchema,
+  graphContext: graphContextSummarySchema,
+  observations: z.array(z.string()),
+});
+
+const technicalEvidenceRowSchema = z.object({
+  label: z.string(),
+  value: z.string().optional(),
+});
+
+const technicalEvidenceSectionSchema = z.object({
+  heading: z.string(),
+  rows: z.array(technicalEvidenceRowSchema),
+});
+
+const evidenceSourceEntrySchema = z.object({
+  source: z.string(),
+  contribution: z.string(),
+});
+
+export const securityReportSchema = z.object({
+  metadata: reportMetadataSchema,
+  executiveSummary: executiveSummarySchema,
+  assessment: assessmentSchema,
+  findings: z.array(reportFindingSchema),
+  infrastructure: infrastructureAnalysisSchema,
+  technicalEvidence: z.array(technicalEvidenceSectionSchema),
+  evidenceSources: z.array(evidenceSourceEntrySchema),
+  recommendation: z.string(),
+  disclaimers: z.array(z.string()),
+});
+
+export const reportSummarySchema = z.object({
+  reportId: z.string(),
+  investigationId: z.string(),
+  generatedAt: z.string(),
+  targetUrl: z.string(),
+  domain: z.string(),
+  verdict: z.enum(RiskCategory),
+  riskScore: percent.optional(),
+  findingsCount: z.number().nonnegative(),
+  reportVersion: z.string(),
 });

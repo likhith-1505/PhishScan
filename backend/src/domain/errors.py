@@ -30,3 +30,11 @@ class InvestigationNotFoundError(PhishScanError):
 
 class InvestigationFailedError(PhishScanError):
     code = "INVESTIGATION_FAILED"
+
+
+class ReportNotFoundError(PhishScanError):
+    code = "REPORT_NOT_FOUND"
+
+
+class ReportGenerationFailedError(PhishScanError):
+    code = "REPORT_GENERATION_FAILED"

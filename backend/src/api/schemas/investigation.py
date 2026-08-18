@@ -199,7 +199,7 @@ def _edge(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
     )
 
 
-def _graph(graph: InfrastructureGraph) -> InfrastructureGraphSchema:
+def graph_to_schema(graph: InfrastructureGraph) -> InfrastructureGraphSchema:
     return InfrastructureGraphSchema(nodes=[_node(n) for n in graph.nodes], edges=[_edge(e) for e in graph.edges])
 
 
@@ -284,7 +284,7 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         semantic_signals=[_evidence_signal(s) for s in result.semantic_signals],
         infrastructure_signals=[_evidence_signal(s) for s in result.infrastructure_signals],
         reasons=[_reason(r) for r in result.reasons],
-        infrastructure_graph=_graph(result.infrastructure_graph),
+        infrastructure_graph=graph_to_schema(result.infrastructure_graph),
         certificate=_certificate(result.certificate) if result.certificate else None,
         dns_records=[_dns_record(r) for r in result.dns_records],
         related_domains=[_related_domain(r) for r in result.related_domains],

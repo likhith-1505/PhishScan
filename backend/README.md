@@ -50,13 +50,17 @@ python -m ruff check .
 
 ## API surface
 
-Three endpoints, all under `/api/v1`:
+All under `/api/v1`:
 
-| Method | Path                          | Purpose                                             |
-|--------|-------------------------------|------------------------------------------------------|
-| GET    | `/health`                     | Liveness/readiness check                              |
-| POST   | `/investigations`              | Run the full pipeline against a URL, synchronously   |
-| GET    | `/investigations/{id}`         | Look up a previously completed investigation          |
+| Method | Path                                       | Purpose                                             |
+|--------|--------------------------------------------|------------------------------------------------------|
+| GET    | `/health`                                  | Liveness/readiness check                              |
+| POST   | `/investigations`                          | Run the full pipeline against a URL, synchronously   |
+| GET    | `/investigations/{id}`                     | Look up a previously completed investigation          |
+| POST   | `/investigations/{id}/reports`             | Build and persist a security report for a completed investigation |
+| GET    | `/reports`                                 | List generated reports, most recent first             |
+| GET    | `/reports/{report_id}`                     | Get a previously generated report (full structured content) |
+| GET    | `/reports/{report_id}/download`            | Download a report as PDF, streamed from memory        |
 
 `POST /investigations` takes `{"url": "https://example.com"}` and returns the full
 `InvestigationResult` — verdict, risk score, confidence, evidence coverage, findings, the
@@ -65,6 +69,47 @@ back as `{"error": {"code": "...", "message": "..."}}`, never a stack trace.
 
 Full request/response schemas, example payloads, and failure modes are in the generated docs at
 `/docs` (Swagger UI) and `/redoc`.
+
+## Report generation
+
+`POST /investigations/{id}/reports` turns a completed `InvestigationResult` into a `SecurityReport`
+(`domain/report/models.py`) and returns it — a professional, auditable assessment report with a
+cover, executive summary, ranked findings, an infrastructure relationship map, technical evidence
+tables, evidence sources, graph context, a deterministic recommendation, and disclaimers. Nothing
+in the pipeline is an LLM call: `services/report/builder.py`'s `ReportBuilder` builds the executive
+summary and recommendation from fixed string templates over structured fields, the same discipline
+as everything else in this backend.
+
+**PDF rendering.** `services/report/pdf_renderer.py`'s `PdfRenderer` builds the PDF directly with
+[reportlab](https://www.reportlab.com/) (Platypus flowables, plus one custom `Flowable` for the
+infrastructure graph page) — not an HTML-to-PDF pipeline and not a screenshot of the web UI.
+reportlab was chosen over WeasyPrint (needs a system-level Cairo/Pango/GDK-Pixbuf dependency the
+container image would otherwise need to carry) and over a browser-automation stack like Playwright
+(nothing here renders arbitrary HTML/CSS or needs to execute JavaScript — see the security posture
+below). It installs as a pure-Python-compatible wheel (`reportlab` + `pillow`, both manylinux
+wheels) with no extra system packages, and adds a few megabytes to the image — negligible next to
+the existing PyTorch/PyG dependency.
+
+**Graph rendering.** The PDF's infrastructure graph page uses `services/report/graph_layout.py`'s
+`layout_graph` — a small, dependency-free breadth-first layering from the subject node (not the
+frontend's dagre, which is JS-only) — so the report's graph page is deterministic and topology-aware
+without pulling in a new dependency just for one static page. It draws directly from
+`graph.nodes`/`graph.edges`; no relationships are inferred or invented for the report.
+
+**Persistence.** `repositories/report_repository.py`'s `InMemoryReportRepository` mirrors
+`InMemoryInvestigationRepository` exactly — process-local, gone on restart. A real store can replace
+it later without changing `ReportService` or anything above it.
+
+**Security posture.** Report generation never fetches a URL, never renders arbitrary HTML/CSS,
+never executes JavaScript, and never touches the filesystem — `PdfRenderer.render()` takes a
+`SecurityReport` (already-structured data) and returns `bytes` entirely in memory.
+`GET /reports/{id}/download` streams those bytes directly; there is no report-id → file-path
+construction anywhere, so there's no path to get wrong. `Content-Disposition`'s filename is
+sanitized before it's ever interpolated into a header.
+
+**Model status.** Every report's `assessment.modelStatus` is `"experimental"` for as long as
+`InvestigationResult.is_mock` is `true` — today, always. The report's disclaimers section says so
+explicitly, and observed infrastructure/findings are described as independent of that flag.
 
 ## How it's put together
 

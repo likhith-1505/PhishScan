@@ -25,6 +25,11 @@ disallow_untyped_defs = false
 module = "torch_geometric.*"
 ignore_missing_imports = true
 
+# reportlab ships no py.typed marker / type stubs either.
+[[tool.mypy.overrides]]
+module = "reportlab.*"
+ignore_missing_imports = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

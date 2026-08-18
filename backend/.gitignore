@@ -34,3 +34,8 @@ build/
 # fetched automatically, and nothing under this path should be committed.
 /artifacts/
 /datasets/
+
+# report engine — PdfRenderer.render() returns bytes in memory; nothing here
+# writes a PDF to disk in normal operation. This is a safety net for stray
+# local-testing output only — never commit a generated report.
+*.pdf

@@ -30,6 +30,7 @@ from repositories.investigation_repository import (
     InMemoryInvestigationRepository,
     InvestigationRepository,
 )
+from repositories.report_repository import InMemoryReportRepository, ReportRepository
 from services.detection.fusion import FusionDetector, MockFusionDetector
 from services.detection.graph import GraphDetector, MockGraphDetector
 from services.detection.semantic import MockSemanticDetector, SemanticDetector
@@ -38,6 +39,9 @@ from services.findings.engine import FindingEngine
 from services.graph.builder import GraphBuilder
 from services.graph.context import GraphContextCalculator
 from services.investigation.orchestrator import InvestigationService
+from services.report.builder import ReportBuilder
+from services.report.pdf_renderer import PdfRenderer
+from services.report.service import ReportService
 
 
 @lru_cache
@@ -133,6 +137,32 @@ def get_investigation_service() -> InvestigationService:
         fusion_detector=get_fusion_detector(),
         finding_engine=get_finding_engine(),
         repository=get_investigation_repository(),
+    )
+
+
+@lru_cache
+def get_report_repository() -> ReportRepository:
+    """A process-wide in-memory store — same lifetime/limits as `get_investigation_repository`."""
+    return InMemoryReportRepository()
+
+
+@lru_cache
+def get_report_builder() -> ReportBuilder:
+    return ReportBuilder()
+
+
+@lru_cache
+def get_pdf_renderer() -> PdfRenderer:
+    return PdfRenderer()
+
+
+@lru_cache
+def get_report_service() -> ReportService:
+    return ReportService(
+        investigation_service=get_investigation_service(),
+        report_builder=get_report_builder(),
+        report_repository=get_report_repository(),
+        pdf_renderer=get_pdf_renderer(),
     )
 
 

@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.errors import install_exception_handlers
-from api.routes import health, investigations
+from api.routes import health, investigations, reports
 from app.dependencies import close_providers
 from config.settings import get_settings
 from utils.logging import configure_logging
@@ -58,12 +58,19 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
+        # `Content-Disposition` isn't on the CORS response-header safelist —
+        # without this, `response.headers.get("content-disposition")` in
+        # HttpInvestigationService.downloadReport silently returns null on a
+        # cross-origin request, and the frontend falls back to a report-id
+        # filename instead of the real `phishscan-report-<domain>.pdf`.
+        expose_headers=["Content-Disposition"],
     )
 
     install_exception_handlers(app)
 
     app.include_router(health.router, prefix=API_V1_PREFIX)
     app.include_router(investigations.router, prefix=API_V1_PREFIX)
+    app.include_router(reports.router, prefix=API_V1_PREFIX)
 
     return app
 

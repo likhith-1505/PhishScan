@@ -8,6 +8,16 @@ uvicorn[standard]==0.52.1
 httpx==0.28.1
 dnspython==2.8.0
 
+# --- report engine (see backend/README.md's "Report generation" section) ---
+# reportlab: pure-Python-wheel PDF generation (Platypus flowables + direct
+# canvas drawing for the graph page). Chosen over WeasyPrint/HTML-to-PDF to
+# avoid a system-level Cairo/Pango/GDK-Pixbuf dependency in the container
+# image, and over a browser-automation stack (Playwright/Chromium) since
+# nothing here needs to render arbitrary HTML/CSS or execute JavaScript —
+# see the security constraints in the report-engine milestone notes.
+reportlab==5.0.0
+pillow==12.3.0
+
 # --- ml/graphsage (see backend/README.md's "GraphSAGE" section) ---
 # CPU-only, deliberately: the `+cpu` local version pin only exists on
 # PyTorch's own CPU wheel index, so this can never silently resolve to the

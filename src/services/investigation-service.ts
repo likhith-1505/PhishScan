@@ -1,9 +1,9 @@
-import { InvestigationResult, SecurityReport } from "@/types/investigation";
+import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
 
 /**
  * Abstraction boundary between UI code and however investigations are
  * actually produced. Components and hooks must depend only on this
- * interface, never on `MockInvestigationService` (or a future
+ * interface, never on `MockInvestigationService` (or
  * `HttpInvestigationService`) directly.
  *
  * To connect a real backend later: implement this interface against your
@@ -15,8 +15,18 @@ export interface InvestigationService {
   investigate(url: string): Promise<InvestigationResult>;
   /** Looks up a previously completed investigation by id, if still cached. */
   getInvestigation(id: string): Promise<InvestigationResult | null>;
-  /** Generates a professional security assessment report for a completed investigation. */
+  /** Generates and persists a security assessment report for a completed investigation. */
   generateReport(investigationId: string): Promise<SecurityReport>;
+  /** Looks up a previously generated report by id — what the report preview page renders. */
+  getReport(reportId: string): Promise<SecurityReport | null>;
+  /** Lists previously generated reports, most recent first — the Reports library. */
+  listReports(): Promise<ReportSummary[]>;
+  /**
+   * Fetches the downloadable artifact for a report. A real backend returns
+   * an actual PDF; the mock service returns a plain-text rendering, since
+   * there is no client-side PDF renderer — see `lib/report-builder.ts`.
+   */
+  downloadReport(reportId: string): Promise<{ blob: Blob; filename: string }>;
 }
 
 export class InvestigationServiceError extends Error {

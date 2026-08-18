@@ -1,6 +1,5 @@
-import { buildReportMarkdown } from "@/lib/report";
-import { investigationResultSchema } from "@/types/schemas";
-import { InvestigationResult, SecurityReport } from "@/types/investigation";
+import { investigationResultSchema, reportSummarySchema, securityReportSchema } from "@/types/schemas";
+import { InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
 import { InvestigationService, InvestigationServiceError } from "./investigation-service";
 
 interface ApiErrorBody {
@@ -10,8 +9,9 @@ interface ApiErrorBody {
 /**
  * Talks to the real PhishScan investigation API (see `backend/`).
  *
- * Every response is validated through `investigationResultSchema` before
- * it reaches a component — the same contract the mock generator validates
+ * Every response is validated through `investigationResultSchema` (or
+ * `securityReportSchema`/`reportSummarySchema` for reports) before it
+ * reaches a component — the same contract the mock generator validates
  * itself against — so a backend contract drift fails loudly here instead
  * of silently rendering `undefined` somewhere in the UI.
  */
@@ -26,7 +26,7 @@ export class HttpInvestigationService implements InvestigationService {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
-    const result = await this.parseResult(response);
+    const result = await this.parseJson(response, investigationResultSchema, "investigation");
     this.cache.set(result.id, result);
     return result;
   }
@@ -34,9 +34,49 @@ export class HttpInvestigationService implements InvestigationService {
   async getInvestigation(id: string): Promise<InvestigationResult | null> {
     const response = await this.request(`${this.baseUrl}/api/v1/investigations/${encodeURIComponent(id)}`);
     if (response.status === 404) return null;
-    const result = await this.parseResult(response);
+    const result = await this.parseJson(response, investigationResultSchema, "investigation");
     this.cache.set(result.id, result);
     return result;
+  }
+
+  async generateReport(investigationId: string): Promise<SecurityReport> {
+    const response = await this.request(
+      `${this.baseUrl}/api/v1/investigations/${encodeURIComponent(investigationId)}/reports`,
+      { method: "POST" },
+    );
+    return this.parseJson(response, securityReportSchema, "report");
+  }
+
+  async getReport(reportId: string): Promise<SecurityReport | null> {
+    const response = await this.request(`${this.baseUrl}/api/v1/reports/${encodeURIComponent(reportId)}`);
+    if (response.status === 404) return null;
+    return this.parseJson(response, securityReportSchema, "report");
+  }
+
+  async listReports(): Promise<ReportSummary[]> {
+    const response = await this.request(`${this.baseUrl}/api/v1/reports`);
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw this.errorFor(response, body);
+    const parsed = reportSummarySchema.array().safeParse(body);
+    if (!parsed.success) {
+      throw new InvestigationServiceError(
+        "The reports API returned a response that doesn't match the expected contract.",
+        parsed.error,
+      );
+    }
+    return parsed.data;
+  }
+
+  async downloadReport(reportId: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await this.request(`${this.baseUrl}/api/v1/reports/${encodeURIComponent(reportId)}/download`);
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      throw this.errorFor(response, body);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = /filename="?([^";]+)"?/.exec(disposition);
+    return { blob, filename: match?.[1] ?? `phishscan-report-${reportId}.pdf` };
   }
 
   /**
@@ -57,40 +97,29 @@ export class HttpInvestigationService implements InvestigationService {
     }
   }
 
-  async generateReport(investigationId: string): Promise<SecurityReport> {
-    // The API doesn't have a report endpoint yet — reports are rendered
-    // client-side from an already-fetched result, same as the mock service.
-    const investigation = this.cache.get(investigationId) ?? (await this.getInvestigation(investigationId));
-    if (!investigation) {
-      throw new InvestigationServiceError(`No cached investigation found for id "${investigationId}"`);
-    }
-    return {
-      id: `report_${investigationId}`,
-      investigationId,
-      generatedAt: new Date().toISOString(),
-      title: `Security Assessment — ${investigation.domain}`,
-      markdown: buildReportMarkdown(investigation),
-    };
+  private errorFor(response: Response, body: unknown): InvestigationServiceError {
+    const errorBody = body as ApiErrorBody | null;
+    const message = errorBody?.error?.message ?? `The API request failed (${response.status}).`;
+    return new InvestigationServiceError(message);
   }
 
-  private async parseResult(response: Response): Promise<InvestigationResult> {
+  private async parseJson<T>(
+    response: Response,
+    schema: { safeParse: (input: unknown) => { success: boolean; data?: T; error?: unknown } },
+    label: string,
+  ): Promise<T> {
     const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw this.errorFor(response, body);
 
-    if (!response.ok) {
-      const errorBody = body as ApiErrorBody | null;
-      const message = errorBody?.error?.message ?? `The investigation API request failed (${response.status}).`;
-      throw new InvestigationServiceError(message);
-    }
-
-    const parsed = investigationResultSchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) {
       throw new InvestigationServiceError(
-        "The investigation API returned a response that doesn't match the expected contract.",
+        `The ${label} API returned a response that doesn't match the expected contract.`,
         parsed.error,
       );
     }
     // Validated against the same schema the domain type is authored against;
-    // safe to treat as the hand-authored `InvestigationResult` from here on.
-    return parsed.data as InvestigationResult;
+    // safe to treat as the hand-authored type from here on.
+    return parsed.data as T;
   }
 }

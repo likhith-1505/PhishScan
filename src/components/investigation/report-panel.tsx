@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, FileText } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/common/section-header";
@@ -13,61 +14,64 @@ interface ReportPanelProps {
   domain: string;
 }
 
-/** Lets the user generate and download a security assessment report for a completed investigation. */
+/**
+ * Lets the user generate a security assessment report for a completed
+ * investigation. Generation is a single, synchronous request — there is no
+ * real per-stage backend progress to report, so the pending state is a
+ * plain activity indicator rather than a fabricated checklist (contrast
+ * with `InvestigationLoading`, whose stages are paced against a real,
+ * known mock-service delay). On success, the user lands on the report's
+ * own preview page at `/reports/[reportId]`.
+ */
 export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
-  const { mutate, data: report, isPending, isError, reset } = useGenerateReport();
+  const router = useRouter();
+  const { mutate, isPending, isError, error, reset } = useGenerateReport();
 
-  function handleDownload() {
-    if (!report) return;
-    const blob = new Blob([report.markdown], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `phishscan-report-${domain}.md`;
-    link.click();
-    URL.revokeObjectURL(url);
+  function handleGenerate() {
+    mutate(investigationId, {
+      onSuccess: (report) => router.push(`/reports/${report.metadata.reportId}`),
+    });
   }
 
   return (
     <Card className="p-6">
       <SectionHeader
         title="Security assessment report"
-        description="Generate a shareable report summarizing this investigation."
+        description="Generate a professional, auditable report summarizing this investigation."
         icon={<FileText className="size-4" aria-hidden />}
-        action={
-          report ? (
-            <Button size="sm" variant="outline" onClick={handleDownload} className="gap-1.5">
-              <Download className="size-3.5" aria-hidden />
-              Download
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => mutate(investigationId)} disabled={isPending} className="gap-1.5">
-              {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
-              {isPending ? "Generating…" : "Generate report"}
-            </Button>
-          )
-        }
       />
 
       <div className="mt-4">
         {isError ? (
           <ErrorState
             title="Report generation failed"
-            description="Something went wrong while generating the report."
+            description={error instanceof Error ? error.message : "Something went wrong while generating the report."}
             onRetry={() => {
               reset();
-              mutate(investigationId);
+              handleGenerate();
             }}
           />
-        ) : report ? (
-          <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
-            {report.markdown}
-          </pre>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            The report includes the verdict, risk score, structured reasons, and evidence signals gathered during this
-            investigation.
-          </p>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <dl className="flex flex-wrap gap-x-8 gap-y-2">
+              <div>
+                <dt className="text-metadata">Report type</dt>
+                <dd className="text-sm text-foreground">Security Investigation</dd>
+              </div>
+              <div>
+                <dt className="text-metadata">Format</dt>
+                <dd className="text-sm text-foreground">PDF</dd>
+              </div>
+              <div>
+                <dt className="text-metadata">Target</dt>
+                <dd className="text-technical text-sm">{domain}</dd>
+              </div>
+            </dl>
+            <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5 sm:shrink-0">
+              {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
+              {isPending ? "Generating report…" : "Generate report"}
+            </Button>
+          </div>
         )}
       </div>
     </Card>

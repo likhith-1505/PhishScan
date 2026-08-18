@@ -24,6 +24,11 @@
 .DS_Store
 *.pem
 
+# report engine — downloaded reports (PDF from a real backend, plain text
+# from the mock service) are a browser-download side effect of local
+# testing, never generated into the repo in normal operation.
+*.pdf
+
 # logs
 npm-debug.log*
 yarn-debug.log*
