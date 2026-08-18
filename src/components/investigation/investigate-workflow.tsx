@@ -90,9 +90,14 @@ export function InvestigateWorkflow() {
 
           <EvidenceSection investigation={investigation} />
 
-          <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
             <FindingList findings={investigation.findings} />
-            <InfrastructureGraph graph={investigation.infrastructureGraph} canvasHeightClassName="h-[40rem]" />
+            <InfrastructureGraph
+              graph={investigation.infrastructureGraph}
+              canvasHeightClassName="h-[44rem]"
+              relatedDomainsTotal={investigation.relatedDomainsTotal}
+              suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
+            />
           </div>
 
           <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
