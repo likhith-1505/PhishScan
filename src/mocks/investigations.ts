@@ -302,23 +302,29 @@ function buildFindings(profile: DomainProfile, siblingDomains: string[]): Findin
     sequence += 1;
     return `FS-${String(sequence).padStart(3, "0")}`;
   }
+  // Deterministic per finding — mirrors the backend's `utils.ids.evidence_id`
+  // scheme exactly, so mock and real evidence ids look the same shape.
+  function withEvidenceIds(findingIdValue: string, items: Omit<Finding["evidence"][number], "id">[]) {
+    return items.map((item, i) => ({ ...item, id: `${findingIdValue}-EV-${i + 1}` }));
+  }
 
   if (profile.hasBrandLookalike) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.Critical,
       title: "Brand Impersonation Pattern",
       description:
         "The hostname incorporates a well-known brand name it has no ownership relationship with, structured to resemble that brand's real domain.",
-      evidence: [
-        { type: "hostname", label: "Hostname", value: profile.domain, source: "URL" },
+      evidence: withEvidenceIds(fid, [
+        { type: "hostname", label: "Hostname", value: profile.domain, source: "url_semantics", entityId: "node_domain" },
         {
           type: "lexical_match",
           label: "Matched brand token",
           value: BRAND_LOOKALIKES.find((b) => profile.domain.includes(b)) ?? "unknown",
-          source: "Semantic analysis",
+          source: "url_semantics",
         },
-      ],
+      ]),
       whyItMatters:
         "Brand impersonation is the single strongest predictor of credential-phishing intent across observed campaigns.",
       recommendation: "Do not enter credentials on this domain. Verify the brand's URL directly from a bookmark or search.",
@@ -326,31 +332,47 @@ function buildFindings(profile: DomainProfile, siblingDomains: string[]): Findin
   }
 
   if (profile.domainAgeDays < 30) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.High,
       title: "Recently Registered Domain",
       description: `This domain was registered ${profile.domainAgeDays} day(s) ago, placing it well inside the window most associated with short-lived phishing infrastructure.`,
-      evidence: [
-        { type: "domain_age", label: "Domain age", value: `${profile.domainAgeDays} days`, source: "Registration record" },
-      ],
+      evidence: withEvidenceIds(fid, [
+        {
+          type: "domain_age",
+          label: "Domain age",
+          value: `${profile.domainAgeDays} days`,
+          source: "rdap",
+          entityId: "node_domain",
+        },
+      ]),
       whyItMatters: "Domains used in active phishing campaigns are disproportionately new, often registered within days of use.",
       recommendation: "Treat new domains requesting credentials or payment information with elevated caution.",
     });
   }
 
   if (siblingDomains.length > 0) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.High,
       title: "Suspicious Certificate Relationship",
       description: `This domain shares TLS certificate infrastructure with ${siblingDomains.length} other recently observed domain(s).`,
-      evidence: siblingDomains.slice(0, 3).map((d, i) => ({
-        type: "shared_certificate",
-        label: `Related domain ${i + 1}`,
-        value: d,
-        source: "Certificate transparency",
-      })),
+      // Deliberately no `entityId`/`relationshipId` here: this mock's
+      // sibling-domain list isn't generated from the same seed as the mock
+      // graph's sibling nodes, so there's no *real* corresponding graph
+      // entity to point at — never fabricate a link that isn't reliably
+      // true, even in mock mode.
+      evidence: withEvidenceIds(
+        fid,
+        siblingDomains.slice(0, 3).map((d, i) => ({
+          type: "shared_certificate",
+          label: `Related domain ${i + 1}`,
+          value: d,
+          source: "derived-from-observation",
+        })),
+      ),
       whyItMatters:
         "Domains that share certificate or hosting infrastructure with a cluster of similarly-named domains are frequently provisioned by the same phishing operator.",
       recommendation: "Investigate the related domains for the same infrastructure pattern before trusting any of them.",
@@ -358,36 +380,58 @@ function buildFindings(profile: DomainProfile, siblingDomains: string[]): Findin
   }
 
   if (profile.isSelfSigned) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.Medium,
       title: "Self-Signed TLS Certificate",
       description: "The site's TLS certificate is self-signed rather than issued by a recognized public certificate authority.",
-      evidence: [{ type: "certificate", label: "Issuer", value: "Self-signed", source: "TLS handshake" }],
+      evidence: withEvidenceIds(fid, [
+        {
+          type: "certificate",
+          label: "Issuer",
+          value: "Self-signed",
+          source: "certificate_transparency",
+          entityId: "node_cert",
+          relationshipId: "edge_domain_presents_cert",
+        },
+      ]),
       whyItMatters: "Legitimate production services overwhelmingly use publicly trusted certificate authorities.",
       recommendation: "Treat self-signed certificates on consumer-facing login pages as a strong caution signal.",
     });
   }
 
   if (profile.usesFreeTld) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.Medium,
       title: "Low-Cost Top-Level Domain",
       description: `The domain is registered under a TLD (.${profile.domain.split(".").pop()}) disproportionately used for disposable phishing infrastructure.`,
-      evidence: [{ type: "tld", label: "Top-level domain", value: `.${profile.domain.split(".").pop()}`, source: "DNS" }],
+      evidence: withEvidenceIds(fid, [
+        {
+          type: "tld",
+          label: "Top-level domain",
+          value: `.${profile.domain.split(".").pop()}`,
+          source: "url_semantics",
+          entityId: "node_domain",
+        },
+      ]),
       whyItMatters: "Low-cost TLDs lower the barrier to registering large numbers of short-lived lookalike domains.",
       recommendation: "Weigh this alongside other signals; the TLD alone is not conclusive.",
     });
   }
 
   if (findings.length === 0) {
+    const fid = nextFindingId();
     findings.push({
-      id: nextFindingId(),
+      id: fid,
       severity: Severity.Low,
       title: "No Corroborating Findings",
       description: "Semantic, infrastructure, and certificate checks did not surface a notable pattern for this domain.",
-      evidence: [{ type: "summary", label: "Checks run", value: "Semantic, infrastructure, certificate", source: "Investigation pipeline" }],
+      evidence: withEvidenceIds(fid, [
+        { type: "summary", label: "Checks run", value: "Semantic, infrastructure, certificate", source: "model" },
+      ]),
       whyItMatters: "Absence of findings reduces likelihood of malicious intent but is not a guarantee of safety.",
       recommendation: "Standard browsing caution still applies; re-check if the domain's behavior changes.",
     });
@@ -447,12 +491,17 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
   };
 
   const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode, nameserverNode];
+  // Stable, descriptive ids — not `nextId("edge")` (which was time-based and
+  // therefore never equal across two mock investigations of the same
+  // domain, silently breaking the comparison feature's "unchanged" detection
+  // for edges — see investigation-compare.tsx) and not fabricated-but-wrong
+  // like a finding's evidence pointing at an id that doesn't actually exist.
   const edges: InfrastructureEdge[] = [
-    { id: nextId("edge"), source: domainNode.id, target: ipNode.id, relation: "resolves_to" },
-    { id: nextId("edge"), source: ipNode.id, target: asnNode.id, relation: "announced_by" },
-    { id: nextId("edge"), source: domainNode.id, target: registrarNode.id, relation: "registered_with" },
-    { id: nextId("edge"), source: domainNode.id, target: certNode.id, relation: "presents_cert" },
-    { id: nextId("edge"), source: domainNode.id, target: nameserverNode.id, relation: "delegated_to" },
+    { id: "edge_domain_resolves_ip", source: domainNode.id, target: ipNode.id, relation: "resolves_to" },
+    { id: "edge_ip_announced_asn", source: ipNode.id, target: asnNode.id, relation: "announced_by" },
+    { id: "edge_domain_registered_registrar", source: domainNode.id, target: registrarNode.id, relation: "registered_with" },
+    { id: "edge_domain_presents_cert", source: domainNode.id, target: certNode.id, relation: "presents_cert" },
+    { id: "edge_domain_delegated_nameserver", source: domainNode.id, target: nameserverNode.id, relation: "delegated_to" },
   ];
 
   if (profile.hasBrandLookalike || profile.usesFreeTld) {
@@ -466,13 +515,13 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
         severity: SignalSeverity.Suspicious,
       });
       edges.push({
-        id: nextId("edge"),
+        id: `edge_cert_shares_san_${i}`,
         source: certNode.id,
         target: siblingId,
         relation: "shares_san",
       });
       edges.push({
-        id: nextId("edge"),
+        id: `edge_domain_structurally_identical_${i}`,
         source: domainNode.id,
         target: siblingId,
         relation: "structurally_identical_to",

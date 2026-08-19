@@ -2,7 +2,14 @@
 
 import { cn } from "@/lib/utils";
 
-export const INVESTIGATION_TABS = ["overview", "findings", "infrastructure", "evidence", "report"] as const;
+export const INVESTIGATION_TABS = [
+  "overview",
+  "findings",
+  "infrastructure",
+  "evidence",
+  "assessment",
+  "report",
+] as const;
 export type InvestigationTab = (typeof INVESTIGATION_TABS)[number];
 
 const TAB_LABEL: Record<InvestigationTab, string> = {
@@ -10,6 +17,7 @@ const TAB_LABEL: Record<InvestigationTab, string> = {
   findings: "Findings",
   infrastructure: "Infrastructure",
   evidence: "Evidence",
+  assessment: "Assessment",
   report: "Report",
 };
 

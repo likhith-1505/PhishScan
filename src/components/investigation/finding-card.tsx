@@ -5,18 +5,21 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, ClipboardList, Lightbulb } from "lucide-react";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Divider } from "@/components/common/divider";
-import { EvidenceList } from "@/components/investigation/evidence-list";
+import { EvidenceList, EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { FINDING_SEVERITY_DISPLAY } from "@/lib/risk";
 import { cn } from "@/lib/utils";
-import { Finding } from "@/types/investigation";
+import { Finding, InfrastructureGraph } from "@/types/investigation";
 
 interface FindingCardProps {
   finding: Finding;
   defaultExpanded?: boolean;
+  /** Supplied when the caller wants each evidence item's "View on graph" action — see evidence-list.tsx. */
+  graph?: InfrastructureGraph;
+  onNavigateToEntity?: (target: EvidenceNavigationTarget) => void;
 }
 
 /** A single expandable finding: id, severity, summary, and — when expanded — rationale, recommendation, and evidence. */
-export function FindingCard({ finding, defaultExpanded = false }: FindingCardProps) {
+export function FindingCard({ finding, defaultExpanded = false, graph, onNavigateToEntity }: FindingCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
   const evidenceCount = finding.evidence.length;
@@ -79,8 +82,14 @@ export function FindingCard({ finding, defaultExpanded = false }: FindingCardPro
                 </div>
               </div>
               <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Evidence items</p>
-                <EvidenceList items={finding.evidence} variant="rows" className="mt-2" />
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Supporting evidence</p>
+                <EvidenceList
+                  items={finding.evidence}
+                  variant="rows"
+                  className="mt-2"
+                  graph={graph}
+                  onNavigateToEntity={onNavigateToEntity}
+                />
               </div>
             </div>
           </motion.div>

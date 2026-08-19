@@ -18,25 +18,16 @@ import {
 } from "@/components/investigation/infrastructure-graph";
 import { RELATION_LABEL } from "@/lib/graph-labels";
 import { formatDateTime } from "@/lib/format";
+import { sourceLabel } from "@/lib/evidence-source";
 import { cn } from "@/lib/utils";
 import { useCompareInvestigations, useInvestigation, useInvestigationsList } from "@/hooks/use-investigation";
 import { InvestigationServiceError } from "@/services/investigation-service";
 import {
-  EvidenceSource,
   InfrastructureEdge,
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNode,
   InvestigationComparison,
 } from "@/types/investigation";
-
-const EVIDENCE_SOURCE_LABEL: Record<EvidenceSource, string> = {
-  dns: "DNS",
-  rdap: "RDAP",
-  certificate_transparency: "Certificate transparency",
-  asn: "ASN",
-  target: "Investigation target",
-  "derived-from-observation": "Derived from observation",
-};
 
 /**
  * Merges the later investigation's graph with whatever the comparison
@@ -121,7 +112,7 @@ function NodeChangeList({ nodes, emptyLabel }: { nodes: InfrastructureNode[]; em
                 <Icon className="size-3" aria-hidden /> {NODE_TYPE_LABEL[node.type]}
               </dd>
               <dt className="text-muted-foreground">Source</dt>
-              <dd className="text-foreground">{node.evidenceSource ? EVIDENCE_SOURCE_LABEL[node.evidenceSource] : "Not available"}</dd>
+              <dd className="text-foreground">{node.evidenceSource ? sourceLabel(node.evidenceSource) : "Not available"}</dd>
               <dt className="text-muted-foreground">First seen</dt>
               <dd className="text-technical text-foreground">{node.firstSeen ? formatDateTime(node.firstSeen) : "Not available"}</dd>
             </dl>
@@ -144,7 +135,7 @@ function EdgeChangeList({ edges, emptyLabel }: { edges: InfrastructureEdge[]; em
             <dt className="text-muted-foreground">Type</dt>
             <dd className="text-technical text-foreground">{edge.relation}</dd>
             <dt className="text-muted-foreground">Source</dt>
-            <dd className="text-foreground">{edge.evidenceSource ? EVIDENCE_SOURCE_LABEL[edge.evidenceSource] : "Not available"}</dd>
+            <dd className="text-foreground">{edge.evidenceSource ? sourceLabel(edge.evidenceSource) : "Not available"}</dd>
             <dt className="text-muted-foreground">First observed</dt>
             <dd className="text-technical text-foreground">{edge.firstSeen ? formatDateTime(edge.firstSeen) : "Not available"}</dd>
           </dl>

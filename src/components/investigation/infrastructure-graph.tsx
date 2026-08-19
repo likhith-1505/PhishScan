@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -56,8 +56,8 @@ import {
   shortestObservedPath,
 } from "@/lib/graph-relationships";
 import { formatDateTime } from "@/lib/format";
+import { sourceLabel } from "@/lib/evidence-source";
 import {
-  EvidenceSource,
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
   RiskCategory,
@@ -71,15 +71,6 @@ export interface GraphComparisonMode {
   nodeStatus: Map<string, ChangeStatus>;
   edgeStatus: Map<string, ChangeStatus>;
 }
-
-const EVIDENCE_SOURCE_LABEL: Record<EvidenceSource, string> = {
-  dns: "DNS",
-  rdap: "RDAP",
-  certificate_transparency: "Certificate transparency",
-  asn: "ASN",
-  target: "Investigation target",
-  "derived-from-observation": "Derived from observation",
-};
 
 const CHANGE_STATUS_LABEL: Record<ChangeStatus, string> = {
   new: "New",
@@ -436,10 +427,7 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
 
       <dl className="divide-y divide-border px-3.5 text-sm">
         <InspectorRow label="Type" value={<span className="text-technical text-xs">{edge.relation}</span>} />
-        <InspectorRow
-          label="Source"
-          value={edge.evidenceSource ? EVIDENCE_SOURCE_LABEL[edge.evidenceSource] : undefined}
-        />
+        <InspectorRow label="Source" value={edge.evidenceSource ? sourceLabel(edge.evidenceSource) : undefined} />
         <InspectorRow
           label="First observed"
           value={edge.firstSeen ? <span className="text-technical text-xs">{formatDateTime(edge.firstSeen)}</span> : undefined}
@@ -621,9 +609,9 @@ function NodeDetailPanel({
           <dt className="text-[11px] text-muted-foreground uppercase">Sources</dt>
           <dd className="mt-0.5 text-xs text-foreground">
             {sources.length > 0
-              ? sources.map((s) => EVIDENCE_SOURCE_LABEL[s as EvidenceSource] ?? s).join(", ")
+              ? sources.map((s) => sourceLabel(s)).join(", ")
               : node.evidenceSource
-                ? EVIDENCE_SOURCE_LABEL[node.evidenceSource]
+                ? sourceLabel(node.evidenceSource)
                 : "Not available"}
           </dd>
         </div>
@@ -857,6 +845,22 @@ function ChangeStatusLegend() {
   );
 }
 
+/**
+ * An external request to select+focus a specific node/edge — how the
+ * Evidence & Assessment Center's "View on graph" actions drive the canvas
+ * from outside it (see investigate-workflow.tsx). `requestId` is a fresh
+ * value on every click, including re-clicking the same entity, so the
+ * effect that applies it always fires. A request for an id that doesn't
+ * exist in the current graph is silently ignored — never a crash, see
+ * `lib/evidence-view.ts`'s `resolveGraphReference` for the pre-flight check
+ * callers should already have made before offering the action at all.
+ */
+export interface GraphFocusRequest {
+  kind: "node" | "edge";
+  id: string;
+  requestId: number;
+}
+
 interface InfrastructureGraphCanvasProps {
   graph: InfrastructureGraphData;
   /** Show zoom/fit controls and enable the node detail panel. Off by default for compact/embedded placements. */
@@ -864,9 +868,20 @@ interface InfrastructureGraphCanvasProps {
   className?: string;
   /** Comparison mode: colors nodes/edges by observed change status instead of severity — see investigation-compare.tsx. */
   comparisonMode?: GraphComparisonMode;
+  /** An external "select and focus this entity" request — see `GraphFocusRequest`. */
+  focusRequest?: GraphFocusRequest | null;
+  /** Called once a `focusRequest` has been applied (or found not to exist), so the caller can clear it and never re-fire. */
+  onFocusRequestHandled?: () => void;
 }
 
-function GraphCanvasInner({ graph, showControls = false, className, comparisonMode }: InfrastructureGraphCanvasProps) {
+function GraphCanvasInner({
+  graph,
+  showControls = false,
+  className,
+  comparisonMode,
+  focusRequest,
+  onFocusRequestHandled,
+}: InfrastructureGraphCanvasProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [hiddenNodeTypes, setHiddenNodeTypes] = useState<Set<InfrastructureNodeType>>(() => new Set());
@@ -909,6 +924,43 @@ function GraphCanvasInner({ graph, showControls = false, className, comparisonMo
   );
   const pathNodeIds = useMemo(() => new Set(showPathToTarget ? (path?.nodeIds ?? []) : []), [showPathToTarget, path]);
   const pathEdgeIds = useMemo(() => new Set(showPathToTarget ? (path?.edgeIds ?? []) : []), [showPathToTarget, path]);
+
+  // Applying an external focus request crosses a component boundary (it
+  // must call the parent's `onFocusRequestHandled`), so — unlike the
+  // render-time "reset on selection change" pattern above, which only ever
+  // touches this component's own state — this has to be a real effect. It
+  // fires once per distinct `requestId`, selects the requested node/edge if
+  // (and only if) it actually exists in the current graph, and always
+  // clears itself via `onFocusRequestHandled` so a request never re-fires
+  // and a stale reference never silently hangs.
+  useEffect(() => {
+    if (!focusRequest) return;
+    /* eslint-disable react-hooks/set-state-in-effect --
+       Not a derived-state case the render-time pattern above could cover:
+       this also has to trigger `fitView`, an imperative call against React
+       Flow's own instance — genuinely synchronizing with an external
+       system, which is exactly what an effect is for. */
+    if (focusRequest.kind === "node") {
+      const exists = cleanGraph.nodes.some((n) => n.id === focusRequest.id);
+      if (exists) {
+        setSelectedNodeId(focusRequest.id);
+        setSelectedEdgeId(null);
+        void fitView({ nodes: [{ id: focusRequest.id }], padding: 0.5, duration: 300 });
+      }
+    } else {
+      const exists = cleanGraph.edges.some((e) => e.id === focusRequest.id);
+      if (exists) {
+        setSelectedEdgeId(focusRequest.id);
+        setSelectedNodeId(null);
+      }
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+    onFocusRequestHandled?.();
+    // Deliberately keyed on `requestId` alone (not the whole `focusRequest`
+    // object or `cleanGraph`) — a re-render that leaves the request
+    // unchanged must never re-apply it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.requestId]);
 
   // `basePositionedNodes` is the ONLY thing dagre ever computes positions
   // for, and it's memoized on the graph's structural signature alone — see
@@ -1129,6 +1181,9 @@ interface InfrastructureGraphProps {
   comparisonMode?: GraphComparisonMode;
   /** Overrides the default heading/hint — used by the comparison page so this doesn't read as a plain "Infrastructure graph". */
   heading?: string;
+  /** An external "select and focus this entity" request — see `GraphFocusRequest`. */
+  focusRequest?: GraphFocusRequest | null;
+  onFocusRequestHandled?: () => void;
 }
 
 /**
@@ -1145,6 +1200,8 @@ export function InfrastructureGraph({
   suspiciousNeighborsCount,
   comparisonMode,
   heading = "Infrastructure graph",
+  focusRequest,
+  onFocusRequestHandled,
 }: InfrastructureGraphProps) {
   const sourceCount = useMemo(() => graphSourceCount(graph), [graph]);
   const metrics = [
@@ -1164,7 +1221,14 @@ export function InfrastructureGraph({
         </div>
         <p className="max-w-xs text-right text-xs text-muted-foreground">Click a node or relationship for detail.</p>
       </div>
-      <InfrastructureGraphCanvas graph={graph} showControls className={cn(canvasHeightClassName)} comparisonMode={comparisonMode} />
+      <InfrastructureGraphCanvas
+        graph={graph}
+        showControls
+        className={cn(canvasHeightClassName)}
+        comparisonMode={comparisonMode}
+        focusRequest={focusRequest}
+        onFocusRequestHandled={onFocusRequestHandled}
+      />
     </Card>
   );
 }

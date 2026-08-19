@@ -23,10 +23,14 @@ class _CamelModel(BaseModel):
 
 
 class ReportEvidenceSchema(_CamelModel):
+    id: str | None = None
     type: str
     label: str
     value: str
     source: str | None = None
+    observed_at: datetime | None = None
+    entity_id: str | None = None
+    relationship_id: str | None = None
 
 
 class ReportFindingSchema(_CamelModel):
@@ -163,7 +167,16 @@ def to_api_report(report: SecurityReport) -> SecurityReportSchema:
                 title=finding.title,
                 description=finding.description,
                 evidence=[
-                    ReportEvidenceSchema(type=e.type, label=e.label, value=e.value, source=e.source)
+                    ReportEvidenceSchema(
+                        id=e.id,
+                        type=e.type,
+                        label=e.label,
+                        value=e.value,
+                        source=e.source,
+                        observed_at=e.observed_at,
+                        entity_id=e.entity_id,
+                        relationship_id=e.relationship_id,
+                    )
                     for e in finding.evidence
                 ],
                 evidence_count=finding.evidence_count,
@@ -187,7 +200,10 @@ def to_api_report(report: SecurityReport) -> SecurityReportSchema:
         technical_evidence=[
             TechnicalEvidenceSectionSchema(
                 heading=section.heading,
-                rows=[TechnicalEvidenceRowSchema(label=row.label, value=row.value) for row in section.rows],
+                rows=[
+                    TechnicalEvidenceRowSchema(label=row.label, value=row.value)
+                    for row in section.rows
+                ],
             )
             for section in report.technical_evidence
         ],

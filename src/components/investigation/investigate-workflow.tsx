@@ -10,8 +10,10 @@ import { InvestigationHeader } from "@/components/investigation/investigation-he
 import { InvestigationTabBar, InvestigationTab } from "@/components/investigation/investigation-tabs";
 import { OverviewTab } from "@/components/investigation/overview-tab";
 import { FindingList } from "@/components/investigation/finding-list";
-import { InfrastructureGraph } from "@/components/investigation/infrastructure-graph";
+import { InfrastructureGraph, GraphFocusRequest } from "@/components/investigation/infrastructure-graph";
+import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { EvidenceTab } from "@/components/investigation/evidence-tab";
+import { AssessmentTab } from "@/components/investigation/assessment-tab";
 import { ReportTab } from "@/components/investigation/report-tab";
 import { InvestigationLoading } from "@/components/investigation/investigation-loading";
 import { InvestigationError } from "@/components/investigation/investigation-error";
@@ -39,6 +41,8 @@ export function InvestigateWorkflow() {
   const { mutate, data: submittedResult, isPending, isError, error, reset } = useInvestigateUrl();
   const submittedUrl = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<InvestigationTab>("overview");
+  const [focusRequest, setFocusRequest] = useState<GraphFocusRequest | null>(null);
+  const focusRequestSequence = useRef(0);
 
   const urlParam = searchParams.get("url");
   const idParam = searchParams.get("id");
@@ -82,6 +86,17 @@ export function InvestigateWorkflow() {
   function handleReinvestigate() {
     if (!investigation) return;
     handleSubmit(investigation.url);
+  }
+
+  /**
+   * §7 of the Evidence & Assessment Center: an evidence row's "View on
+   * graph" action switches to Infrastructure and selects+focuses the
+   * referenced entity — see infrastructure-graph.tsx's `GraphFocusRequest`.
+   */
+  function handleNavigateToEntity(target: EvidenceNavigationTarget) {
+    focusRequestSequence.current += 1;
+    setFocusRequest({ kind: target.kind, id: target.id, requestId: focusRequestSequence.current });
+    setActiveTab("infrastructure");
   }
 
   if (idParam && isReopening) {
@@ -154,18 +169,29 @@ export function InvestigateWorkflow() {
                   investigation={investigation}
                   onViewInfrastructure={() => setActiveTab("infrastructure")}
                   onViewFindings={() => setActiveTab("findings")}
+                  onViewEvidence={() => setActiveTab("evidence")}
+                  onViewAssessment={() => setActiveTab("assessment")}
+                  onNavigateToEntity={handleNavigateToEntity}
                 />
               ) : activeTab === "findings" ? (
-                <FindingList findings={investigation.findings} />
+                <FindingList
+                  findings={investigation.findings}
+                  graph={investigation.infrastructureGraph}
+                  onNavigateToEntity={handleNavigateToEntity}
+                />
               ) : activeTab === "infrastructure" ? (
                 <InfrastructureGraph
                   graph={investigation.infrastructureGraph}
                   canvasHeightClassName="h-[46rem]"
                   relatedDomainsTotal={investigation.relatedDomainsTotal}
                   suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
+                  focusRequest={focusRequest}
+                  onFocusRequestHandled={() => setFocusRequest(null)}
                 />
               ) : activeTab === "evidence" ? (
-                <EvidenceTab investigation={investigation} />
+                <EvidenceTab investigation={investigation} onNavigateToEntity={handleNavigateToEntity} />
+              ) : activeTab === "assessment" ? (
+                <AssessmentTab investigation={investigation} />
               ) : (
                 <ReportTab investigationId={investigation.id} domain={investigation.domain} />
               )}

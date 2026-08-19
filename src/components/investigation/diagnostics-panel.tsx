@@ -6,14 +6,8 @@ import { ChevronsUpDown, Cpu } from "lucide-react";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
 import { cn } from "@/lib/utils";
+import { sourceLabel } from "@/lib/evidence-source";
 import { InvestigationDiagnostics } from "@/types/investigation";
-
-const PROVIDER_LABEL: Record<string, string> = {
-  dns: "DNS",
-  rdap: "RDAP",
-  certificate_transparency: "Certificate transparency",
-  asn: "ASN",
-};
 
 interface DiagnosticsPanelProps {
   diagnostics: InvestigationDiagnostics;
@@ -75,7 +69,7 @@ export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
                       aria-hidden
                       className={cn("size-1.5 rounded-full", provider.success ? "bg-emerald-500" : "bg-red-500")}
                     />
-                    {PROVIDER_LABEL[provider.provider] ?? provider.provider}
+                    {sourceLabel(provider.provider)}
                   </dt>
                   <dd className="text-technical text-sm text-foreground">{provider.durationMs.toFixed(1)} ms</dd>
                 </div>

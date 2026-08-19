@@ -125,14 +125,34 @@ export interface StructuredReason {
 
 /**
  * A single observed fact backing a finding (or the investigation as a
- * whole) — a fact, not a judgment. `source` names where it came from
- * (e.g. "DNS", "Certificate transparency") when that's meaningful to show.
+ * whole) — a fact, not a judgment. `source` names where it came from,
+ * normalized to the same vocabulary the infrastructure graph uses
+ * (`"dns"`, `"rdap"`, `"certificate_transparency"`, `"asn"`, `"target"`,
+ * `"derived-from-observation"`) plus two evidence-only sources that aren't
+ * provider calls at all: `"url_semantics"` and `"model"` — see
+ * `lib/evidence-source.ts` for the display mapping.
+ *
+ * `entityId`/`relationshipId` cross-reference this evidence to the exact
+ * `InfrastructureNode`/`InfrastructureEdge` id it's actually about, when —
+ * and only when — a real graph entity backs it. Both are `undefined` for
+ * evidence that isn't backed by a graph entity (a URL-semantics
+ * observation about the hostname string itself, for instance) — never a
+ * fabricated link. A consumer that looks one of these ids up against the
+ * current graph and finds nothing (a stale reference, or a graph from a
+ * different investigation) must degrade gracefully — see
+ * `lib/evidence-view.ts`'s `resolveGraphReference`.
  */
 export interface Evidence {
+  /** Deterministic — `"FS-001-EV-1"`, `"FS-001-EV-2"`, ... — stable across identical re-runs. */
+  id?: string;
   type: string;
   label: string;
   value: string;
   source?: string;
+  /** When this specific fact was observed, if a real provider timestamp backs it. */
+  observedAt?: string;
+  entityId?: string;
+  relationshipId?: string;
 }
 
 /**

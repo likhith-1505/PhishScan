@@ -42,10 +42,18 @@ class InvestigationRequest(_CamelModel):
 
 
 class EvidenceSchema(_CamelModel):
+    id: str | None = None
     type: str
     label: str
     value: str
+    # "dns" | "rdap" | "certificate_transparency" | "asn" | "target" |
+    # "derived-from-observation" | "url_semantics" | "model" | None.
     source: str | None = None
+    observed_at: datetime | None = None
+    # Cross-reference to the real InfrastructureNode/Edge id this evidence is
+    # actually about, when one exists — see domain/findings/models.py.
+    entity_id: str | None = None
+    relationship_id: str | None = None
 
 
 class FindingSchema(_CamelModel):
@@ -219,7 +227,14 @@ class InvestigationListItemSchema(_CamelModel):
 
 def _evidence(evidence: Evidence) -> EvidenceSchema:
     return EvidenceSchema(
-        type=evidence.type, label=evidence.label, value=evidence.value, source=evidence.source
+        id=evidence.id,
+        type=evidence.type,
+        label=evidence.label,
+        value=evidence.value,
+        source=evidence.source,
+        observed_at=evidence.observed_at,
+        entity_id=evidence.entity_id,
+        relationship_id=evidence.relationship_id,
     )
 
 

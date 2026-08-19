@@ -159,9 +159,14 @@ component state, never a refetch:
 
 - **Overview** — target/verdict/score (in the persistent header above the tabs), a partial-evidence
   notice if applicable, observed-evidence strip, the top 1–2 findings with a link to the full list,
-  a node/edge/related-domain count teaser linking to the full graph, "why it was flagged", and the
-  compact model-evidence metrics. Deliberately not a re-render of the other tabs.
-- **Findings** — the full ranked findings list.
+  a node/edge/related-domain count teaser linking to the full graph, an evidence-count-plus-provider-
+  availability teaser linking to Evidence, a model-status-plus-coverage teaser linking to Assessment,
+  "why it was flagged", and the compact model-evidence metrics. Deliberately not a re-render of the
+  other tabs.
+- **Findings** — the full ranked findings list. Each finding's **Supporting Evidence** section (see
+  the Evidence & Assessment Center below) shows every evidence item's real source, observed/derived
+  tag, and observation timestamp, plus a **View on graph** action wherever that evidence actually
+  corresponds to a graph node or relationship.
 - **Infrastructure** — the full interactive graph workspace (see the graph note below), including
   node click *and* edge click: selecting a node opens the **Node Inspector** (type/value,
   first/last observed, incoming/outgoing relationship counts kept separate — never a combined
@@ -181,13 +186,16 @@ component state, never a refetch:
   dedicated **target focus** control (distinct from the generic fit-view button) re-centers the
   camera on the target domain node specifically; **Reset view** restores every node/edge, the
   default camera, and default filters without ever re-running backend enrichment.
-- **Evidence** — technical evidence, semantic signals, an **evidence timeline** (chronological
-  infrastructure observations derived from fields the result already has — registration date,
-  certificate issuance, this investigation's own submit/complete time; an event is only ever shown
-  because a real timestamp backs it, never with a placeholder "unavailable" time), and a collapsible
-  **diagnostics** panel (real, measured per-provider latency, graph-construction time, total
-  investigation latency, and an honest "Not deployed" for model latency — see
-  `backend/README.md`).
+- **Evidence** — an **evidence explorer** (every evidence item across every finding, filterable by
+  source and searchable — see the Evidence & Assessment Center below) above the existing technical
+  evidence, semantic signals, an **evidence timeline** (chronological infrastructure observations
+  derived from fields the result already has — registration date, certificate issuance, this
+  investigation's own submit/complete time; an event is only ever shown because a real timestamp
+  backs it, never with a placeholder "unavailable" time, and links back to the graph entity it's
+  about where one exists), and a collapsible **diagnostics** panel (real, measured per-provider
+  latency, graph-construction time, total investigation latency, and an honest "Not deployed" for
+  model latency — see `backend/README.md`).
+- **Assessment** — the Evidence & Assessment Center's structured summary view; see below.
 - **Report** — shows an existing report's status if one was already generated for this
   investigation (via the real `/reports` list, filtered by investigation id), or the generation
   control if not. Report-building logic itself lives only in `ReportPanel`/`ReportBuilder` — never
@@ -243,6 +251,102 @@ UI-only for now. It also inherits the product's existing session-persistence lim
 repositories are in-memory and process-local, so a comparison is only ever possible between two
 investigations still held in the current backend process's memory (or, in mock mode, the current
 browser tab's client-side cache).
+
+## Evidence & Assessment Center
+
+Makes the evidence chain a finding actually rests on explicit and navigable:
+
+```
+FINDING → EVIDENCE → GRAPH ENTITY / RELATIONSHIP → SOURCE → TIMESTAMP
+```
+
+The analyst should never have to trust an unexplained number — every value on this path traces back
+to a real field somewhere in the investigation's own structured data. **The Evidence & Assessment
+Center does not independently infer maliciousness; it organizes and exposes structured investigation
+evidence.**
+
+**`Evidence` extension.** `types/investigation.ts`'s `Evidence` gained four optional fields mirroring
+the backend's (`backend/README.md`'s "Evidence & Assessment Center"): `id` (deterministic —
+`"FS-001-EV-1"`, stable across identical re-runs), `observedAt` (a point-in-time provider
+observation), `entityId`/`relationshipId` (cross-references to the exact `InfrastructureNode`/
+`InfrastructureEdge` id this evidence is actually about, when one exists). None of `first_seen`/
+`last_seen` are duplicated onto evidence itself — once `entityId`/`relationshipId` identifies the
+graph entity, that entity's own timestamps already carry the range.
+
+**Source display mapping.** `lib/evidence-source.ts`'s `sourceLabel`/`SOURCE_LABEL` is the single,
+canonical place an internal source id (`"dns"`, `"rdap"`, `"certificate_transparency"`, `"asn"`,
+`"target"`, `"derived-from-observation"`, plus the two evidence-only sources `"url_semantics"` and
+`"model"`) becomes a display label (`"DNS"`, `"RDAP"`, `"Certificate Transparency"`, ...). Shared by
+the infrastructure graph's Node/Relationship Inspector, investigation comparison, the Evidence
+Explorer, the finding support matrix, and the diagnostics panel's provider labels — the same source
+never reads differently in two places. `isDerivedSource` is the one function that answers "was this
+directly observed, or derived by comparing separately-observed facts" (§ Observed vs. derived below).
+
+**Finding → Evidence navigation.** Every finding's evidence (`components/investigation/evidence-list.tsx`)
+shows its real source (as a small "Observed" / "Derived" tag, never just a color), its observed
+timestamp when one exists, and — when `entityId`/`relationshipId` is set **and** the current
+investigation's graph actually contains that id — a **View on graph** action. `lib/evidence-view.ts`'s
+`resolveGraphReference` is the one place that lookup happens; if the id genuinely isn't present in
+the current graph, the row shows "Referenced entity not found in this graph" instead of a dead link
+— a controlled degrade, never a crash (this is a defensive check for a cross-graph reference, not a
+case that occurs for the graph a finding's own investigation actually produced).
+
+**Evidence → Graph navigation.** Clicking **View on graph** — from a finding's evidence, the Evidence
+Explorer, or the evidence timeline — calls a single handler in `investigate-workflow.tsx` that
+switches to the Infrastructure tab and passes the infrastructure graph a `GraphFocusRequest`
+(`components/investigation/infrastructure-graph.tsx`): a one-shot `{kind, id, requestId}` that a
+`useEffect` inside the graph canvas applies once — selecting the node/edge (if it still exists in the
+current graph) and calling React Flow's `fitView` on it — then reports back so the request never
+re-fires. This is the one place in the graph component that legitimately needs a real effect (it
+crosses the parent/child boundary and drives an imperative React Flow call); everywhere else in the
+graph, selection/focus/filter state is still derived without ever re-running dagre layout — see
+"Investigation workspace & history" above.
+
+**Evidence Explorer** (`components/investigation/evidence-explorer.tsx`, the Evidence tab). Every
+evidence item across every finding, flattened, grouped back under its finding, with a source filter
+(All/DNS/RDAP/Certificate Transparency/ASN/Target/Derived) and a small search box (matches domain,
+IP, ASN, certificate id, finding id, or source — all client-side, over data the investigation already
+returned; no search infrastructure).
+
+**Observed vs. derived.** Every evidence row and every graph relationship visually distinguishes an
+`"OBSERVED"` fact (reported directly by a provider) from a `"DERIVED"` one (computed by comparing
+separately-observed facts — currently only `structurally_identical_to`/its supporting `related_domain`
+evidence). The graph edge or evidence item is equally real either way; this only distinguishes *how*
+it was established, and is never conflated with severity — a distinct small tag, not a color repurposed
+from the severity palette.
+
+**Assessment Center** (`components/investigation/assessment-tab.tsx`, the Assessment tab) — a
+structured view over data the investigation already returned, **not a new ML risk engine**:
+- **Assessment state** — `"Experimental"` (today, always, since `isMock` is always `true`) with the
+  exact required copy: *"The current assessment models are under development and have not yet been
+  validated as the final hybrid detector."*
+- **Investigation summary** — real counts only: observed evidence, findings, infrastructure
+  (nodes/relationships), graph context (Limited/Medium/Dense, from the same `graphContextStrength`
+  the rest of the product already uses).
+- **Evidence coverage** — the real `evidenceCoverage` percentage, shown alongside real per-provider
+  Available/Unavailable states (`lib/evidence-view.ts`'s `providerAvailability`, straight from
+  `diagnostics.providers[].success`) and real per-provider timing — never reduced to a single
+  percentage with no way to see which source actually failed.
+- **Evidence counts** — total, and by source (`evidenceCounts`).
+- **Finding support matrix** — for each finding, the real evidence (type + source) that supports it
+  (`findingSupportMatrix`) — generated only from real finding/evidence relationships, never an
+  inferred one.
+
+No component on this tab computes a score, a confidence value, or a "relationship strength" — every
+number is either copied directly from the investigation result or a straightforward count/grouping
+over its own evidence list, computed once per investigation via `useMemo` (`lib/evidence-view.ts`)
+rather than re-walked on every render.
+
+**Report consistency.** The report reads the exact same `Evidence` objects (backend: `ReportBuilder`
+copies `finding.evidence` unchanged; mock: `lib/report-builder.ts` does the same) — there is no
+second evidence-generation path anywhere in the product. What's visible in Investigation, Assessment,
+and Report always traces back to the same domain objects.
+
+**Accessibility.** Evidence filter buttons and the search box are native `<button>`/`<input>`
+elements (keyboard-operable, no custom focus handling needed); the search input carries an explicit
+`aria-label`; every "View on graph" action is a real button, not a styled `<div>`; the
+observed/derived tag and provider-availability states always pair an icon/text label with color,
+never color alone.
 
 ## Report generation
 

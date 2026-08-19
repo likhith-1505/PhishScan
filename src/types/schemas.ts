@@ -25,10 +25,14 @@ import {
 const percent = z.number().min(0).max(100);
 
 const evidenceSchema = z.object({
+  id: z.string().optional(),
   type: z.string(),
   label: z.string(),
   value: z.string(),
   source: z.string().optional(),
+  observedAt: z.string().optional(),
+  entityId: z.string().optional(),
+  relationshipId: z.string().optional(),
 });
 
 const findingSchema = z.object({

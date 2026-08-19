@@ -492,6 +492,63 @@ timeline entirely client-side from `addedNodes` that carry a real `firstSeen` �
 duplicated here, and deliberately not extended to `removedNodes`, since there is no real "when did
 this disappear" timestamp to report for a removed entity.
 
+## Evidence & Assessment Center
+
+Makes the evidence chain a finding actually rests on — Finding → Evidence → graph entity/relationship
+→ source → timestamp — explicit and navigable, rather than something only implicit in the code. No
+new domain concept was introduced for this: `Evidence` (`domain/findings/models.py`) is the same
+type `FindingEngine` has always produced, extended with the smallest set of fields that make it
+traceable.
+
+**`Evidence` extension.** Four new optional fields:
+
+| Field | What it is |
+|---|---|
+| `id` | Deterministic — `"FS-001-EV-1"`, `"FS-001-EV-2"`, ... (`utils/ids.py`'s `evidence_id`) — stable across identical re-runs, never random. |
+| `source` | Normalized to the same vocabulary the infrastructure graph uses: `"dns"`, `"rdap"`, `"certificate_transparency"`, `"asn"`, `"target"`, `"derived-from-observation"`, plus two evidence-only sources that aren't provider calls at all — `"url_semantics"` (the URL-structure analyzer) and `"model"` (a statement about the system itself, e.g. the "no findings" summary). Previously `"crt_sh"`/`"graph"` — normalized as part of this milestone; see `TestEvidenceSourceNormalization` in `tests/test_evidence_traceability.py`. |
+| `entity_id` / `relationship_id` | Cross-references this evidence to the exact `InfrastructureNode`/`InfrastructureEdge` id it's actually about, when — and only when — a real graph entity backs it. Both stay `None` for evidence that isn't backed by a graph entity (a URL-semantics observation about the hostname string itself, for instance) — never a fabricated link. |
+| `observed_at` | The one additional timestamp evidence needs of its own — a point-in-time provider observation, not a range. Deliberately **not** duplicating `first_seen`/`last_seen`: once `entity_id`/`relationship_id` identifies the graph entity, that entity's own timestamps already carry the range: duplicating it on the evidence item too would let the two silently drift. |
+
+`FindingEngine` (`services/findings/engine.py`) is the only place `Evidence` is constructed, and only
+sets `entity_id`/`relationship_id`/`observed_at` where there's a genuine, already-existing graph
+node/edge to point at — e.g. a "Recently Registered Domain" finding's `domain_age` evidence points at
+the subject domain node with `observed_at` from RDAP's own `retrieved_at`; a "Structurally Similar
+Domain Cluster" finding's `related_domain` evidence points at the actual sibling node *and* the real
+`structurally_identical_to` edge between them, with `observed_at` from that edge's own `first_seen`.
+A "Brand Impersonation Pattern" finding's `lexical_match` evidence (a URL-semantics observation about
+a matched brand token, not a graph fact) leaves all three `None` — honestly, not as an oversight.
+
+**Report consistency.** `ReportBuilder.build()` still does `evidence=list(finding.evidence)` — the
+exact same `Evidence` objects, unchanged, just copied into a `ReportFinding`. There is no second
+evidence-generation path; `TestReportEvidenceConsistency` in `tests/test_evidence_traceability.py`
+asserts a completed investigation's findings and its generated report's findings carry byte-identical
+evidence.
+
+**Wire contract.** `EvidenceSchema` (`api/schemas/investigation.py`) and the report's
+`ReportEvidenceSchema` (`api/schemas/report.py`) both expose `id`/`observedAt`/`entityId`/
+`relationshipId` alongside the existing `type`/`label`/`value`/`source`, on every route that already
+carries `response_model_exclude_none=True` — a genuinely-absent field is omitted from the JSON
+entirely, never serialized as `null`. (An earlier bug in this same milestone's comparison endpoint —
+fixed before this one shipped — is the reason that discipline is called out explicitly here: see
+`api/routes/investigations.py`'s compare route, which was missing this exact flag.)
+
+**Missing-reference handling.** Nothing here validates `entity_id`/`relationship_id` against a graph
+at construction time — they're only ever set from a graph `FindingEngine` already has in hand, so
+they're correct by construction for the investigation that produced them. A frontend evidence row is
+still the one place that actually *looks the reference up* (against whichever graph happens to be
+displayed), and that lookup must degrade to "reference not found" rather than a broken link or a
+crash if it's ever pointed at a different graph — see `lib/evidence-view.ts`'s
+`resolveGraphReference` in the frontend repo, and `TestMissingGraphReference` here, which documents
+why `Evidence` itself places no such constraint.
+
+**Assessment Center is not a new model.** Every number the Assessment Center (see the frontend
+README) shows — evidence counts, provider availability, evidence coverage, the finding support
+matrix — is derived entirely from data this backend already returns (`findings`, `diagnostics`,
+`evidenceCoverage`, `infrastructureGraph`, `graphContextStrength`). No new endpoint was added for it,
+and none was needed: it's a frontend view-model over the existing `InvestigationResult` contract, not
+a service. The Evidence & Assessment Center does not independently infer maliciousness; it organizes
+and exposes structured investigation evidence.
+
 ## GraphSAGE
 
 `src/ml/graphsage/` turns one investigation's `InfrastructureGraph` into a fixed-size vector

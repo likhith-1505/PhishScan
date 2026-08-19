@@ -1,4 +1,5 @@
-import { ArrowRight, ShieldHalf } from "lucide-react";
+import { useMemo } from "react";
+import { ArrowRight, ClipboardList, ShieldHalf } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
@@ -7,6 +8,9 @@ import { EvidenceSection } from "@/components/investigation/evidence-section";
 import { FindingCard } from "@/components/investigation/finding-card";
 import { ReasonsList } from "@/components/investigation/reasons-list";
 import { ModelEvidence } from "@/components/investigation/signal-comparison";
+import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
+import { allEvidence, providerAvailability } from "@/lib/evidence-view";
+import { cn } from "@/lib/utils";
 import { SEVERITY_ORDER } from "@/types/investigation";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -14,6 +18,9 @@ interface OverviewTabProps {
   investigation: InvestigationResult;
   onViewInfrastructure: () => void;
   onViewFindings: () => void;
+  onViewEvidence: () => void;
+  onViewAssessment: () => void;
+  onNavigateToEntity?: (target: EvidenceNavigationTarget) => void;
 }
 
 /**
@@ -23,11 +30,20 @@ interface OverviewTabProps {
  * Infrastructure) — see the workspace brief's explicit "do not repeat the
  * entire graph and technical evidence here" note.
  */
-export function OverviewTab({ investigation, onViewInfrastructure, onViewFindings }: OverviewTabProps) {
+export function OverviewTab({
+  investigation,
+  onViewInfrastructure,
+  onViewFindings,
+  onViewEvidence,
+  onViewAssessment,
+  onNavigateToEntity,
+}: OverviewTabProps) {
   const topFindings = [...investigation.findings]
     .sort((a, b) => SEVERITY_ORDER.indexOf(b.severity) - SEVERITY_ORDER.indexOf(a.severity))
     .slice(0, 2);
   const graph = investigation.infrastructureGraph;
+  const evidenceCount = useMemo(() => allEvidence(investigation).length, [investigation]);
+  const providers = useMemo(() => providerAvailability(investigation.diagnostics), [investigation.diagnostics]);
 
   return (
     <div className="space-y-5">
@@ -62,7 +78,13 @@ export function OverviewTab({ investigation, onViewInfrastructure, onViewFinding
               />
             ) : (
               topFindings.map((finding, index) => (
-                <FindingCard key={finding.id} finding={finding} defaultExpanded={index === 0} />
+                <FindingCard
+                  key={finding.id}
+                  finding={finding}
+                  defaultExpanded={index === 0}
+                  graph={investigation.infrastructureGraph}
+                  onNavigateToEntity={onNavigateToEntity}
+                />
               ))
             )}
           </div>
@@ -90,6 +112,63 @@ export function OverviewTab({ investigation, onViewInfrastructure, onViewFinding
           </div>
           <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
             View full graph
+            <ArrowRight className="size-3 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        <button
+          type="button"
+          onClick={onViewEvidence}
+          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left transition-colors hover:border-foreground/25"
+        >
+          <SectionHeader title="Evidence" description="Every observation backing this investigation's findings." />
+          <div className="mt-5 flex items-center gap-6">
+            <div>
+              <p className="text-metadata">Evidence items</p>
+              <p className="text-technical mt-1 text-2xl">{evidenceCount}</p>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {providers.map((p) => (
+                <span key={p.provider} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <span
+                    aria-hidden
+                    className={cn("size-1.5 rounded-full", p.state === "available" ? "bg-emerald-500" : "bg-red-500")}
+                  />
+                  {p.label}
+                </span>
+              ))}
+            </div>
+          </div>
+          <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
+            View evidence
+            <ArrowRight className="size-3 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onViewAssessment}
+          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left transition-colors hover:border-foreground/25"
+        >
+          <SectionHeader
+            title="Assessment"
+            description="A structured view over this investigation's evidence — not a new risk score."
+            icon={<ClipboardList className="size-4" aria-hidden />}
+          />
+          <div className="mt-5 flex items-center gap-6">
+            <div>
+              <p className="text-metadata">Model status</p>
+              <p className="text-technical mt-1 text-2xl">{investigation.isMock ? "Experimental" : "Production"}</p>
+            </div>
+            <div>
+              <p className="text-metadata">Evidence coverage</p>
+              <p className="text-technical mt-1 text-2xl">{Math.round(investigation.evidenceCoverage)}%</p>
+            </div>
+          </div>
+          <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
+            View assessment
             <ArrowRight className="size-3 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
           </span>
         </button>

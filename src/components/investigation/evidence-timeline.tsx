@@ -1,6 +1,8 @@
-import { Clock } from "lucide-react";
+import { Clock, Waypoints } from "lucide-react";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
+import { sourceLabel } from "@/lib/evidence-source";
+import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { InvestigationResult } from "@/types/investigation";
 
 interface TimelineEvent {
@@ -8,6 +10,8 @@ interface TimelineEvent {
   eventType: string;
   description: string;
   source: string;
+  /** The graph entity this event is actually about, when one exists — drives the "View Evidence" action (§17). */
+  entityId?: string;
 }
 
 /**
@@ -21,22 +25,26 @@ interface TimelineEvent {
  */
 function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
   const events: TimelineEvent[] = [];
+  const subjectNode = investigation.infrastructureGraph.nodes.find((n) => n.isSubject);
 
   if (investigation.infrastructure.registeredOn) {
     events.push({
       timestamp: investigation.infrastructure.registeredOn,
       eventType: "Domain registered",
       description: `Registration observed for ${investigation.domain}${investigation.infrastructure.registrar ? ` via ${investigation.infrastructure.registrar}` : ""}.`,
-      source: "RDAP",
+      source: "rdap",
+      entityId: subjectNode?.id,
     });
   }
 
   if (investigation.certificate) {
+    const certNode = investigation.infrastructureGraph.nodes.find((n) => n.type === "tls_certificate");
     events.push({
       timestamp: investigation.certificate.validFrom,
       eventType: "Certificate issued",
       description: `TLS certificate issued by ${investigation.certificate.issuer}.`,
-      source: "crt.sh",
+      source: "certificate_transparency",
+      entityId: certNode?.id,
     });
   }
 
@@ -44,7 +52,7 @@ function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
     timestamp: investigation.submittedAt,
     eventType: "Investigation submitted",
     description: `Investigation started for ${investigation.domain}.`,
-    source: "PhishScan",
+    source: "target",
   });
 
   if (investigation.completedAt) {
@@ -53,7 +61,7 @@ function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
       timestamp: investigation.completedAt,
       eventType: "Infrastructure observed",
       description: `DNS, ASN, and registration data collected — ${g.nodes.length} node(s), ${g.edges.length} relationship(s).`,
-      source: "DNS / RDAP / ASN",
+      source: "dns",
     });
   }
 
@@ -77,11 +85,13 @@ function groupByDay(events: TimelineEvent[]): { day: string; events: TimelineEve
 
 interface EvidenceTimelineProps {
   investigation: InvestigationResult;
+  onNavigateToEntity?: (target: EvidenceNavigationTarget) => void;
 }
 
 /** A professional vertical technical timeline — see the spec's "not a social-media timeline" note. */
-export function EvidenceTimeline({ investigation }: EvidenceTimelineProps) {
+export function EvidenceTimeline({ investigation, onNavigateToEntity }: EvidenceTimelineProps) {
   const groups = groupByDay(buildTimeline(investigation));
+  const nodeIds = new Set(investigation.infrastructureGraph.nodes.map((n) => n.id));
 
   return (
     <div className="rounded-md border border-border bg-card p-6">
@@ -111,11 +121,21 @@ export function EvidenceTimeline({ investigation }: EvidenceTimelineProps) {
                         {new Date(event.timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
                       </p>
                       <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                        {event.source}
+                        {sourceLabel(event.source)}
                       </p>
                     </div>
                     <p className="mt-0.5 text-sm font-medium text-foreground">{event.eventType}</p>
                     <p className="mt-0.5 text-sm text-muted-foreground">{event.description}</p>
+                    {event.entityId && nodeIds.has(event.entityId) && onNavigateToEntity ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToEntity({ kind: "node", id: event.entityId as string })}
+                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                      >
+                        <Waypoints className="size-3 shrink-0" aria-hidden />
+                        View evidence
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>

@@ -26,3 +26,13 @@ def new_report_id(investigation_id: str) -> str:
 def finding_id(sequence: int) -> str:
     """`FS-001`, `FS-002`, ... — sequence is 1-based."""
     return f"FS-{sequence:03d}"
+
+
+def evidence_id(finding_id_value: str, sequence: int) -> str:
+    """`FS-001-EV-1`, `FS-001-EV-2`, ... — deterministic per finding, sequence is 1-based.
+
+    Not random: an evidence item's identity is entirely a function of which
+    finding it belongs to and its position within that finding's evidence
+    list, so the same investigation always produces the same evidence ids.
+    """
+    return f"{finding_id_value}-EV-{sequence}"

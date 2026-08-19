@@ -177,6 +177,31 @@ class TestCreateInvestigation:
             assert node.get("sanCount") is None
             assert node.get("certificateId") is None
 
+    def test_evidence_items_expose_the_traceability_chain_on_the_wire(self) -> None:
+        """Finding -> Evidence -> entity/relationship -> source -> timestamp,
+        all the way through the wire contract, not just the domain model."""
+        response = client.post(
+            "/api/v1/investigations", json={"url": "https://secure-paypal-verify-account.xyz/login"}
+        )
+        body = response.json()
+        node_ids = {n["id"] for n in body["infrastructureGraph"]["nodes"]}
+        edge_ids = {e["id"] for e in body["infrastructureGraph"]["edges"]}
+
+        all_evidence = [e for f in body["findings"] for e in f["evidence"]]
+        assert len(all_evidence) > 0
+        for evidence in all_evidence:
+            assert "id" in evidence and evidence["id"]
+            if evidence.get("entityId") is not None:
+                assert evidence["entityId"] in node_ids
+            if evidence.get("relationshipId") is not None:
+                assert evidence["relationshipId"] in edge_ids
+
+        related_domain_evidence = next(e for e in all_evidence if e["type"] == "related_domain")
+        assert related_domain_evidence["source"] == "derived-from-observation"
+        assert "entityId" in related_domain_evidence
+        assert "relationshipId" in related_domain_evidence
+        assert "observedAt" in related_domain_evidence
+
     def test_rejects_an_invalid_url_with_the_error_envelope(self) -> None:
         response = client.post("/api/v1/investigations", json={"url": "not a url"})
 
