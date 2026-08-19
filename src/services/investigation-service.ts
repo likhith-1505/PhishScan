@@ -1,4 +1,10 @@
-import { InvestigationListItem, InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import {
+  InvestigationComparison,
+  InvestigationListItem,
+  InvestigationResult,
+  ReportSummary,
+  SecurityReport,
+} from "@/types/investigation";
 
 /**
  * Abstraction boundary between UI code and however investigations are
@@ -17,6 +23,14 @@ export interface InvestigationService {
   getInvestigation(id: string): Promise<InvestigationResult | null>;
   /** Investigation history, most recent first — the compact list shape, never the full graph/findings payload. */
   listInvestigations(): Promise<InvestigationListItem[]>;
+  /**
+   * Deterministically diffs the infrastructure graphs of two completed
+   * investigations. Only valid for two investigations of the SAME target —
+   * rejects with an `InvestigationServiceError` carrying the exact message
+   * "Investigation comparison is only available for the same target."
+   * otherwise, matching the backend's `TARGET_MISMATCH` error verbatim.
+   */
+  compareInvestigations(investigationId: string, otherId: string): Promise<InvestigationComparison>;
   /** Generates and persists a security assessment report for a completed investigation. */
   generateReport(investigationId: string): Promise<SecurityReport>;
   /** Looks up a previously generated report by id — what the report preview page renders. */

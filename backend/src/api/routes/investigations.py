@@ -1,9 +1,11 @@
 """The investigation endpoints — the entire public surface of the investigation pipeline.
 
-Both routes are thin: parse input, call `InvestigationService`, serialize
-the result. No provider-specific or model-specific logic lives here, and
-none should ever be added here — see `services/investigation/orchestrator.py`
-for the pipeline itself.
+Every route here is thin: parse input, call `InvestigationService` (and,
+for comparison, the pure `compare_investigations` domain function),
+serialize the result. No provider-specific or model-specific logic lives
+here, and none should ever be added here — see
+`services/investigation/orchestrator.py` for the pipeline itself and
+`domain/investigation/comparison.py` for the comparison logic.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, status
 
+from api.schemas.comparison import InvestigationComparisonSchema, to_api_comparison
 from api.schemas.errors import ErrorResponse
 from api.schemas.investigation import (
     InvestigationListItemSchema,
@@ -21,6 +24,7 @@ from api.schemas.investigation import (
     to_api_result,
 )
 from app.dependencies import get_investigation_service
+from domain.investigation.comparison import compare_investigations
 from services.investigation.orchestrator import InvestigationService
 
 router = APIRouter(prefix="/investigations", tags=["investigations"])
@@ -89,3 +93,35 @@ async def get_investigation(
 ) -> InvestigationResultSchema:
     result = await investigation_service.get(investigation_id)
     return to_api_result(result)
+
+
+@router.get(
+    "/{investigation_id}/compare/{other_id}",
+    response_model=InvestigationComparisonSchema,
+    response_model_exclude_none=True,
+    summary="Compare two investigations of the same target",
+    description=(
+        "Deterministically diffs the infrastructure graphs of two completed investigations — "
+        "added/removed/unchanged nodes and edges, compared by canonical id, never by label. "
+        "Both investigations must be of the same target domain; comparing two different domains "
+        "is rejected, never silently performed. This reports observed infrastructure "
+        "differences only — it never characterizes a change as malicious."
+    ),
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "The two investigations are not of the same target domain.",
+        },
+        404: {"model": ErrorResponse, "description": "One or both investigations do not exist."},
+        200: {"description": "The investigation comparison."},
+    },
+)
+async def compare_investigation(
+    investigation_id: str,
+    other_id: str,
+    investigation_service: InvestigationService = Depends(get_investigation_service),
+) -> InvestigationComparisonSchema:
+    a = await investigation_service.get(investigation_id)
+    b = await investigation_service.get(other_id)
+    comparison = compare_investigations(a, b)
+    return to_api_comparison(comparison)

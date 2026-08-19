@@ -21,13 +21,16 @@ from domain.errors import (
     PhishScanError,
     ReportGenerationFailedError,
     ReportNotFoundError,
+    TargetMismatchError,
 )
 
 logger = logging.getLogger("phishscan.api")
 
 
 def _json_error(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status_code, content=ErrorResponse.of(code, message).model_dump())
+    return JSONResponse(
+        status_code=status_code, content=ErrorResponse.of(code, message).model_dump()
+    )
 
 
 def install_exception_handlers(app: FastAPI) -> None:
@@ -44,9 +47,15 @@ def install_exception_handlers(app: FastAPI) -> None:
         return _json_error(status.HTTP_404_NOT_FOUND, exc.code, exc.message)
 
     @app.exception_handler(ReportGenerationFailedError)
-    async def _report_generation_failed(_: Request, exc: ReportGenerationFailedError) -> JSONResponse:
+    async def _report_generation_failed(
+        _: Request, exc: ReportGenerationFailedError
+    ) -> JSONResponse:
         logger.error("report generation failure", exc_info=True)
         return _json_error(status.HTTP_500_INTERNAL_SERVER_ERROR, exc.code, exc.message)
+
+    @app.exception_handler(TargetMismatchError)
+    async def _target_mismatch(_: Request, exc: TargetMismatchError) -> JSONResponse:
+        return _json_error(status.HTTP_400_BAD_REQUEST, exc.code, exc.message)
 
     @app.exception_handler(InvestigationFailedError)
     async def _investigation_failed(_: Request, exc: InvestigationFailedError) -> JSONResponse:

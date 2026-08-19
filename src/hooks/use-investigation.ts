@@ -35,6 +35,19 @@ export function useInvestigationsList() {
   });
 }
 
+/**
+ * Deterministically diffs two completed investigations of the same target.
+ * `enabled` requires both ids so this never fires with a half-picked pair.
+ */
+export function useCompareInvestigations(investigationId: string | undefined, otherId: string | undefined) {
+  return useQuery({
+    queryKey: ["investigation-comparison", investigationId, otherId],
+    queryFn: () => investigationService.compareInvestigations(investigationId as string, otherId as string),
+    enabled: Boolean(investigationId) && Boolean(otherId),
+    retry: false,
+  });
+}
+
 /** Generates a security assessment report for a completed investigation. */
 export function useGenerateReport() {
   return useMutation({

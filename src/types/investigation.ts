@@ -160,6 +160,23 @@ export interface Finding {
  */
 export type InfrastructureNodeType = "domain" | "ip" | "asn" | "registrar" | "nameserver" | "tls_certificate";
 
+/**
+ * Where a node/edge's evidence actually came from — mirrors the backend's
+ * `evidence_source` verbatim (see `backend/src/domain/infrastructure/models.py`).
+ * `"target"` marks the subject domain itself (the analyst's own submitted
+ * URL, not evidence from a provider); `"derived-from-observation"` marks a
+ * relationship computed by comparing separately-observed facts rather than
+ * reported directly by any single provider. `undefined`/absent means the
+ * backend genuinely could not attribute a source — never a placeholder.
+ */
+export type EvidenceSource =
+  | "dns"
+  | "rdap"
+  | "certificate_transparency"
+  | "asn"
+  | "target"
+  | "derived-from-observation";
+
 export interface InfrastructureNode {
   id: string;
   type: InfrastructureNodeType;
@@ -169,6 +186,16 @@ export interface InfrastructureNode {
   /** Whether this node is the subject URL's own domain. */
   isSubject?: boolean;
   severity?: SignalSeverity;
+  /** When this entity was first observed. `undefined` when genuinely not available — never manufactured. */
+  firstSeen?: string;
+  /** When this entity was last (re-)observed. `undefined` when genuinely not available. */
+  lastSeen?: string;
+  /** Which provider category this node's evidence came from; see `EvidenceSource`. */
+  evidenceSource?: EvidenceSource;
+  /** `type === "tls_certificate"` only: the certificate's crt.sh identifier, when crt.sh returned one. */
+  certificateId?: string;
+  /** `type === "tls_certificate"` only: how many SAN entries the certificate actually carried. */
+  sanCount?: number;
 }
 
 /**
@@ -195,6 +222,12 @@ export interface InfrastructureEdge {
   target: string;
   relation: InfrastructureRelation;
   label?: string;
+  /** When this relationship was first observed. `undefined` when genuinely not available — never manufactured. */
+  firstSeen?: string;
+  /** When this relationship was last (re-)observed. `undefined` when genuinely not available. */
+  lastSeen?: string;
+  /** Which provider observed this relationship directly, or `"derived-from-observation"` if computed from separately-observed facts; see `EvidenceSource`. */
+  evidenceSource?: EvidenceSource;
 }
 
 export interface InfrastructureGraph {
@@ -335,6 +368,33 @@ export interface InvestigationListItem {
   riskScore?: number;
   findingCount: number;
   createdAt: string;
+}
+
+/**
+ * A deterministic diff of two completed investigations' infrastructure
+ * graphs of the SAME target — never a general multi-target analytics
+ * system. `earlier`/`later` are assigned by comparing submission time, not
+ * by which id the caller passed first. Nodes/edges are compared by their
+ * canonical id (never by label), mirroring the backend's
+ * `domain.investigation.comparison.compare_investigations` exactly — see
+ * that module's docstring.
+ *
+ * This describes WHAT infrastructure changed. It never characterizes a
+ * change as malicious — see `backend/README.md`'s "Investigation
+ * comparison" section.
+ */
+export interface InvestigationComparison {
+  targetDomain: string;
+  earlierInvestigationId: string;
+  earlierSubmittedAt: string;
+  laterInvestigationId: string;
+  laterSubmittedAt: string;
+  addedNodes: InfrastructureNode[];
+  removedNodes: InfrastructureNode[];
+  unchangedNodeCount: number;
+  addedEdges: InfrastructureEdge[];
+  removedEdges: InfrastructureEdge[];
+  unchangedEdgeCount: number;
 }
 
 /**

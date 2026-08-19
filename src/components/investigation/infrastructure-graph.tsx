@@ -18,6 +18,7 @@ import {
 import "reactflow/dist/style.css";
 import {
   X,
+  Crosshair,
   FileKey,
   Globe,
   Landmark,
@@ -26,6 +27,7 @@ import {
   Maximize,
   Minus,
   Plus,
+  Route,
   Router,
   Server,
   Waypoints,
@@ -46,13 +48,46 @@ import {
   sanitizeGraph,
 } from "@/lib/graph-layout";
 import {
+  EdgeDirection,
+  graphSourceCount,
+  nodeConnections,
+  oneHopNeighbourhood,
+  relationshipSources,
+  shortestObservedPath,
+} from "@/lib/graph-relationships";
+import { formatDateTime } from "@/lib/format";
+import {
+  EvidenceSource,
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
   RiskCategory,
   SignalSeverity,
 } from "@/types/investigation";
 
-const NODE_TYPE_ICON: Record<InfrastructureNodeType, typeof Globe> = {
+/** Comparison-mode change status for a node/edge — see investigation-compare.tsx. Purely "what changed", never a claim about maliciousness. */
+export type ChangeStatus = "new" | "removed" | "unchanged";
+
+export interface GraphComparisonMode {
+  nodeStatus: Map<string, ChangeStatus>;
+  edgeStatus: Map<string, ChangeStatus>;
+}
+
+const EVIDENCE_SOURCE_LABEL: Record<EvidenceSource, string> = {
+  dns: "DNS",
+  rdap: "RDAP",
+  certificate_transparency: "Certificate transparency",
+  asn: "ASN",
+  target: "Investigation target",
+  "derived-from-observation": "Derived from observation",
+};
+
+const CHANGE_STATUS_LABEL: Record<ChangeStatus, string> = {
+  new: "New",
+  removed: "Removed",
+  unchanged: "Unchanged",
+};
+
+export const NODE_TYPE_ICON: Record<InfrastructureNodeType, typeof Globe> = {
   domain: Globe,
   ip: Server,
   asn: Waypoints,
@@ -61,7 +96,7 @@ const NODE_TYPE_ICON: Record<InfrastructureNodeType, typeof Globe> = {
   nameserver: Router,
 };
 
-const NODE_TYPE_LABEL: Record<InfrastructureNodeType, string> = {
+export const NODE_TYPE_LABEL: Record<InfrastructureNodeType, string> = {
   domain: "Domain",
   ip: "IP address",
   asn: "ASN",
@@ -103,6 +138,12 @@ type GraphNodeData = {
   nodeType: InfrastructureNodeType;
   isSubject?: boolean;
   severity?: SignalSeverity | RiskCategory;
+  /** Comparison mode only — see `GraphComparisonMode`. */
+  changeStatus?: ChangeStatus;
+  /** Focus / one-hop mode: visually de-emphasized, never removed from the canvas. */
+  dimmed?: boolean;
+  /** On the shortest observed path currently highlighted toward the target. */
+  onHighlightedPath?: boolean;
 };
 
 function severityDisplayFor(severity: SignalSeverity | RiskCategory | undefined) {
@@ -111,6 +152,13 @@ function severityDisplayFor(severity: SignalSeverity | RiskCategory | undefined)
     ? RISK_CATEGORY_DISPLAY[severity as RiskCategory]
     : SIGNAL_SEVERITY_DISPLAY[severity as SignalSeverity];
 }
+
+/** Comparison mode's change-status accent — a distinct palette from the severity palette, deliberately: this is "what changed", never "how dangerous". */
+const CHANGE_STATUS_CLASS: Record<ChangeStatus, { border: string; text: string; dot: string }> = {
+  new: { border: "border-l-emerald-500", text: "text-emerald-600 dark:text-emerald-400", dot: "bg-emerald-500" },
+  removed: { border: "border-l-rose-500", text: "text-rose-600 dark:text-rose-400", dot: "bg-rose-500" },
+  unchanged: { border: "border-l-transparent", text: "text-muted-foreground", dot: "bg-muted-foreground" },
+};
 
 /**
  * The premium custom node card — never React Flow's default box. The
@@ -124,15 +172,20 @@ const InfraNode = memo(function InfraNode({ data, selected }: NodeProps<GraphNod
   const Icon = NODE_TYPE_ICON[data.nodeType];
   const severityDisplay = severityDisplayFor(data.severity);
   const isDomainFamily = data.nodeType === "domain";
+  const changeStatus = data.changeStatus && data.changeStatus !== "unchanged" ? data.changeStatus : undefined;
 
   return (
     <div
       className={cn(
-        "rounded-sm border bg-card px-2.5 py-2 transition-[border-color,box-shadow] duration-150",
+        "rounded-sm border bg-card px-2.5 py-2 transition-[opacity,border-color,box-shadow] duration-150",
         data.isSubject ? "w-52 border-brand/60 ring-2 ring-brand/20" : "w-44 border-border",
         !data.isSubject && isDomainFamily && "border-brand/25",
         selected && !data.isSubject && "border-brand ring-2 ring-brand/30",
         !selected && !data.isSubject && "hover:border-foreground/25",
+        changeStatus && `border-l-2 ${CHANGE_STATUS_CLASS[changeStatus].border}`,
+        changeStatus === "removed" && "border-dashed",
+        data.onHighlightedPath && "ring-2 ring-sky-400/70",
+        data.dimmed && "opacity-30",
       )}
     >
       <BareHandle type="target" position={TARGET_HANDLE_POSITION} />
@@ -140,6 +193,10 @@ const InfraNode = memo(function InfraNode({ data, selected }: NodeProps<GraphNod
 
       {data.isSubject ? (
         <p className="mb-1 text-[9.5px] font-semibold tracking-[0.16em] text-brand uppercase">Target</p>
+      ) : changeStatus ? (
+        <p className={cn("mb-1 text-[9.5px] font-semibold tracking-[0.16em] uppercase", CHANGE_STATUS_CLASS[changeStatus].text)}>
+          {CHANGE_STATUS_LABEL[changeStatus]}
+        </p>
       ) : null}
 
       <div className="flex items-center gap-2">
@@ -182,6 +239,12 @@ function BareHandle({ type, position }: { type: "source" | "target"; position: P
 
 const NODE_TYPES = { infraNode: InfraNode };
 
+/**
+ * Positions nodes via dagre — the one function in this file allowed to run
+ * layout. Memoized by callers on the graph's structural signature only, so
+ * selection/focus/comparison state can never trigger a re-layout; see
+ * `GraphCanvasInner`.
+ */
 function layoutNodes(graph: InfrastructureGraphData): Node<GraphNodeData>[] {
   const positions = computeDagreLayout(
     graph.nodes.map((n) => ({ id: n.id, hasSeverity: Boolean(n.severity) })),
@@ -203,20 +266,54 @@ function layoutNodes(graph: InfrastructureGraphData): Node<GraphNodeData>[] {
   }));
 }
 
+export type ViewMode = "all" | "focus" | "one-hop";
+
+interface EdgeVisualOptions {
+  selectedNodeId: string | null;
+  directionFilter: EdgeDirection;
+  viewMode: ViewMode;
+  oneHopEdgeIds: Set<string>;
+  pathEdgeIds: Set<string>;
+  changeStatus?: Map<string, ChangeStatus>;
+}
+
 /**
  * `selectedNodeId` highlights every edge touching that node (brand-colored,
  * thicker, raised above its siblings) and recedes everything else.
  * Relationship labels are subtle by default and only fully drawn when an
  * edge is connected to the current selection or the graph is small enough
  * that showing every label doesn't create clutter (see spec §7, §20).
+ *
+ * Never touches node/edge *position* — see `layoutNodes`'s doc comment for
+ * why re-layout must stay decoupled from all of this.
  */
-function buildEdges(graph: InfrastructureGraphData, selectedNodeId: string | null): Edge[] {
+function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions): Edge[] {
+  const { selectedNodeId, directionFilter, viewMode, oneHopEdgeIds, pathEdgeIds, changeStatus } = options;
   const showAllLabels = graph.edges.length <= 10;
 
   return graph.edges.map((edge) => {
-    const isConnected = selectedNodeId !== null && (edge.source === selectedNodeId || edge.target === selectedNodeId);
-    const isDimmed = selectedNodeId !== null && !isConnected;
-    const showLabel = isConnected || showAllLabels;
+    const touchesSelection = selectedNodeId !== null && (edge.source === selectedNodeId || edge.target === selectedNodeId);
+    const matchesDirection =
+      !touchesSelection ||
+      directionFilter === "both" ||
+      (directionFilter === "outgoing" && edge.source === selectedNodeId) ||
+      (directionFilter === "incoming" && edge.target === selectedNodeId);
+    const isConnected = touchesSelection && matchesDirection;
+    const onPath = pathEdgeIds.has(edge.id);
+
+    const status = changeStatus?.get(edge.id);
+    const statusColor = status === "new" ? "var(--color-emerald-500)" : status === "removed" ? "var(--color-rose-500)" : undefined;
+
+    let dimmed = selectedNodeId !== null && !isConnected;
+    if (!onPath) {
+      if (viewMode === "focus") dimmed = !isConnected;
+      else if (viewMode === "one-hop") dimmed = !oneHopEdgeIds.has(edge.id);
+    } else {
+      dimmed = false;
+    }
+
+    const showLabel = isConnected || onPath || showAllLabels;
+    const strokeColor = onPath ? "var(--color-sky-500)" : (statusColor ?? (isConnected ? "var(--brand)" : "var(--border)"));
 
     return {
       id: edge.id,
@@ -226,22 +323,23 @@ function buildEdges(graph: InfrastructureGraphData, selectedNodeId: string | nul
       // an edge — fall back to a formatted version of the relation type it
       // did return, never an invented relationship (see lib/graph-labels.ts).
       label: showLabel ? (edge.label ?? RELATION_LABEL[edge.relation]) : undefined,
-      labelStyle: { fontSize: 10, fill: isConnected ? "var(--brand)" : "var(--muted-foreground)" },
+      labelStyle: { fontSize: 10, fill: isConnected || onPath ? "var(--brand)" : "var(--muted-foreground)" },
       labelBgStyle: { fill: "var(--card)" },
       labelBgPadding: [4, 2] as [number, number],
       labelBgBorderRadius: 3,
       style: {
-        stroke: isConnected ? "var(--brand)" : "var(--border)",
-        strokeWidth: isConnected ? 2 : 1,
-        opacity: isDimmed ? 0.3 : 1,
+        stroke: strokeColor,
+        strokeWidth: isConnected || onPath ? 2 : 1,
+        strokeDasharray: status === "removed" ? "4 3" : undefined,
+        opacity: dimmed ? 0.3 : 1,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
         width: 14,
         height: 14,
-        color: isConnected ? "var(--brand)" : "var(--border)",
+        color: strokeColor,
       },
-      zIndex: isConnected ? 1 : 0,
+      zIndex: isConnected || onPath ? 1 : 0,
       type: "smoothstep",
       data: { category: EDGE_CATEGORY[edge.relation] },
     };
@@ -268,13 +366,25 @@ interface EdgeDetailPanelProps {
   onClose: () => void;
 }
 
+/** A single labeled row — "Not available" (never blank, never a fabricated placeholder) when the field is genuinely absent. */
+function InspectorRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="py-2.5">
+      <dt className="text-[11px] text-muted-foreground uppercase">{label}</dt>
+      <dd className={cn("mt-0.5 text-foreground", value === undefined && "text-muted-foreground italic")}>
+        {value ?? "Not available"}
+      </dd>
+    </div>
+  );
+}
+
 /**
- * "Why are these two things connected?" — source, relationship, and target,
- * built only from fields the edge actually carries. The wire contract has
- * no per-edge timestamp or source-provider field today (only nodes and the
- * investigation as a whole carry those) — rather than inventing one, this
- * says so plainly instead of rendering a permanent, unpopulatable
- * "Not available" row.
+ * The forensic evidence panel for a single relationship — "what exactly
+ * connects these two entities". A source → relation → target diagram up
+ * top, then Type/Source/First observed/Last observed straight from the
+ * edge's real fields, then certificate evidence when the relationship
+ * actually carries any. No AI-generated explanation text anywhere here —
+ * every value is either a real field or "Not available".
  */
 function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
   const edge = graph.edges.find((e) => e.id === edgeId);
@@ -283,12 +393,20 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
   const target = graph.nodes.find((n) => n.id === edge.target);
   if (!source || !target) return null;
 
+  // Evidence (§6): Certificate ID / Issuer / SAN count — only ever read
+  // from whichever endpoint actually is the certificate node, and only
+  // for relationship types where a certificate is genuinely involved.
+  const certificateNode = [source, target].find((n) => n.type === "tls_certificate");
+  const certificateRelation = edge.relation === "presents_cert" || edge.relation === "shares_san";
+
   return (
-    <div className="absolute top-3 right-3 bottom-3 w-64 overflow-hidden rounded-sm border border-border bg-popover shadow-lg">
+    <div className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg">
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Waypoints className="size-3.5 shrink-0 text-brand" aria-hidden />
-          <p className="truncate text-xs font-semibold tracking-wide text-foreground uppercase">Relationship</p>
+          <p className="truncate text-xs font-semibold tracking-wide text-foreground uppercase">
+            Relationship inspector
+          </p>
         </div>
         <button
           type="button"
@@ -299,27 +417,62 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
           <X className="size-3.5" aria-hidden />
         </button>
       </div>
+
+      {/* Source -> relation -> target diagram */}
+      <div className="border-b border-border bg-muted/20 px-3.5 py-3.5">
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1 rounded-sm border border-border bg-card px-2 py-1.5">
+            <p className="truncate font-mono text-[11px] font-medium text-foreground">{source.label}</p>
+            <p className="text-[10px] text-muted-foreground">{NODE_TYPE_LABEL[source.type]}</p>
+          </div>
+          <Route className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="min-w-0 flex-1 rounded-sm border border-border bg-card px-2 py-1.5">
+            <p className="truncate font-mono text-[11px] font-medium text-foreground">{target.label}</p>
+            <p className="text-[10px] text-muted-foreground">{NODE_TYPE_LABEL[target.type]}</p>
+          </div>
+        </div>
+        <p className="mt-2 text-center text-xs font-medium text-brand">{edge.label ?? RELATION_LABEL[edge.relation]}</p>
+      </div>
+
       <dl className="divide-y divide-border px-3.5 text-sm">
-        <div className="py-2.5 first:pt-3">
-          <dt className="text-[11px] text-muted-foreground uppercase">Source</dt>
-          <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{source.label}</dd>
-          <dd className="text-[11px] text-muted-foreground">{NODE_TYPE_LABEL[source.type]}</dd>
-        </div>
-        <div className="py-2.5">
-          <dt className="text-[11px] text-muted-foreground uppercase">Relationship</dt>
-          <dd className="mt-0.5 font-medium text-brand">{edge.label ?? RELATION_LABEL[edge.relation]}</dd>
-          <dd className="text-technical text-[11px] text-muted-foreground">{edge.relation}</dd>
-        </div>
-        <div className="py-2.5">
-          <dt className="text-[11px] text-muted-foreground uppercase">Target</dt>
-          <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{target.label}</dd>
-          <dd className="text-[11px] text-muted-foreground">{NODE_TYPE_LABEL[target.type]}</dd>
-        </div>
+        <InspectorRow label="Type" value={<span className="text-technical text-xs">{edge.relation}</span>} />
+        <InspectorRow
+          label="Source"
+          value={edge.evidenceSource ? EVIDENCE_SOURCE_LABEL[edge.evidenceSource] : undefined}
+        />
+        <InspectorRow
+          label="First observed"
+          value={edge.firstSeen ? <span className="text-technical text-xs">{formatDateTime(edge.firstSeen)}</span> : undefined}
+        />
+        <InspectorRow
+          label="Last observed"
+          value={edge.lastSeen ? <span className="text-technical text-xs">{formatDateTime(edge.lastSeen)}</span> : undefined}
+        />
       </dl>
-      <p className="border-t border-border px-3.5 py-3 text-[11px] leading-relaxed text-muted-foreground">
-        Per-relationship evidence source and observation timestamp aren&rsquo;t available at the relationship level —
-        see the connected nodes&rsquo; own detail panels for what backs them.
-      </p>
+
+      {certificateNode && certificateRelation ? (
+        <div className="border-t border-border px-3.5 py-3">
+          <p className="text-metadata">Evidence</p>
+          <dl className="mt-1.5 space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-[11px] text-muted-foreground">Issuer</dt>
+              <dd className="text-technical truncate text-xs text-foreground">{certificateNode.label}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-[11px] text-muted-foreground">Certificate ID</dt>
+              <dd className={cn("text-technical truncate text-xs", certificateNode.certificateId ? "text-foreground" : "text-muted-foreground italic")}>
+                {certificateNode.certificateId ?? "Not available"}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-[11px] text-muted-foreground">SAN count</dt>
+              <dd className={cn("text-technical text-xs", certificateNode.sanCount !== undefined ? "text-foreground" : "text-muted-foreground italic")}>
+                {certificateNode.sanCount ?? "Not available"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -330,10 +483,52 @@ interface NodeDetailPanelProps {
   onClose: () => void;
 }
 
-/** A compact analyst-style detail panel for the currently selected graph node. */
-function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
+interface NodeDetailPanelExtraProps {
+  hasTarget: boolean;
+  viewMode: ViewMode;
+  onSetViewMode: (mode: ViewMode) => void;
+  directionFilter: EdgeDirection;
+  onSetDirectionFilter: (direction: EdgeDirection) => void;
+  showPathToTarget: boolean;
+  onTogglePathToTarget: () => void;
+  pathExists: boolean;
+}
+
+const VIEW_MODE_OPTIONS: { value: ViewMode; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "focus", label: "Focus" },
+  { value: "one-hop", label: "1-hop" },
+];
+
+const DIRECTION_OPTIONS: { value: EdgeDirection; label: string }[] = [
+  { value: "both", label: "Both" },
+  { value: "incoming", label: "In" },
+  { value: "outgoing", label: "Out" },
+];
+
+/**
+ * The forensic detail panel for the currently selected graph node — value,
+ * first/last observed, incoming/outgoing relationships (never a combined
+ * count), real evidence sources, and the graph-interaction controls (focus,
+ * 1-hop, direction filter, path-to-target) that act on this node.
+ */
+function NodeDetailPanel({
+  graph,
+  nodeId,
+  onClose,
+  hasTarget,
+  viewMode,
+  onSetViewMode,
+  directionFilter,
+  onSetDirectionFilter,
+  showPathToTarget,
+  onTogglePathToTarget,
+  pathExists,
+}: NodeDetailPanelProps & NodeDetailPanelExtraProps) {
   const { fitView } = useReactFlow();
   const node = graph.nodes.find((n) => n.id === nodeId);
+  const { incoming, outgoing } = useMemo(() => nodeConnections(graph, nodeId), [graph, nodeId]);
+  const sources = useMemo(() => relationshipSources(graph, nodeId), [graph, nodeId]);
   const { neighborIds, total, suspicious } = useMemo(() => nodeRelationships(graph, nodeId), [graph, nodeId]);
   if (!node) return null;
   const Icon = NODE_TYPE_ICON[node.type];
@@ -345,7 +540,7 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
   }
 
   return (
-    <div className="absolute top-3 right-3 bottom-3 w-64 overflow-hidden rounded-sm border border-border bg-popover shadow-lg">
+    <div className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg">
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Icon className={cn("size-3.5 shrink-0", NODE_TYPE_ICON_CLASS[node.type])} aria-hidden />
@@ -364,6 +559,10 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
       </div>
       <dl className="divide-y divide-border px-3.5 text-sm">
         <div className="py-2.5 first:pt-3">
+          <dt className="text-[11px] text-muted-foreground uppercase">Node type</dt>
+          <dd className="mt-0.5 text-foreground">{NODE_TYPE_LABEL[node.type]}</dd>
+        </div>
+        <div className="py-2.5">
           <dt className="text-[11px] text-muted-foreground uppercase">{NODE_VALUE_LABEL[node.type]}</dt>
           <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{node.label}</dd>
         </div>
@@ -382,9 +581,35 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
             </dd>
           </div>
         ) : null}
+
+        <div className="py-2.5">
+          <dt className="text-[11px] text-muted-foreground uppercase">Observation</dt>
+          <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            <span className="text-muted-foreground">
+              First seen:{" "}
+              <span className={cn("text-technical", node.firstSeen ? "text-foreground" : "italic")}>
+                {node.firstSeen ? formatDateTime(node.firstSeen) : "Not available"}
+              </span>
+            </span>
+            <span className="text-muted-foreground">
+              Last seen:{" "}
+              <span className={cn("text-technical", node.lastSeen ? "text-foreground" : "italic")}>
+                {node.lastSeen ? formatDateTime(node.lastSeen) : "Not available"}
+              </span>
+            </span>
+          </dd>
+        </div>
+
         <div className="py-2.5">
           <dt className="text-[11px] text-muted-foreground uppercase">Relationships</dt>
-          <dd className="mt-0.5 font-mono text-foreground">{total}</dd>
+          <dd className="mt-0.5 flex items-center gap-3 text-xs">
+            <span className="text-foreground">
+              Incoming <span className="text-technical font-medium">{incoming.length}</span>
+            </span>
+            <span className="text-foreground">
+              Outgoing <span className="text-technical font-medium">{outgoing.length}</span>
+            </span>
+          </dd>
         </div>
         <div className="py-2.5">
           <dt className="text-[11px] text-muted-foreground uppercase">Suspicious relationships</dt>
@@ -392,9 +617,20 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
             {suspicious}
           </dd>
         </div>
+        <div className="py-2.5">
+          <dt className="text-[11px] text-muted-foreground uppercase">Sources</dt>
+          <dd className="mt-0.5 text-xs text-foreground">
+            {sources.length > 0
+              ? sources.map((s) => EVIDENCE_SOURCE_LABEL[s as EvidenceSource] ?? s).join(", ")
+              : node.evidenceSource
+                ? EVIDENCE_SOURCE_LABEL[node.evidenceSource]
+                : "Not available"}
+          </dd>
+        </div>
       </dl>
-      {total > 0 ? (
-        <div className="border-t border-border px-3.5 py-3">
+
+      <div className="space-y-2.5 border-t border-border px-3.5 py-3">
+        {total > 0 ? (
           <button
             type="button"
             onClick={showConnectedNodes}
@@ -403,8 +639,65 @@ function NodeDetailPanel({ graph, nodeId, onClose }: NodeDetailPanelProps) {
             <Locate className="size-3.5" aria-hidden />
             Show connected nodes
           </button>
+        ) : null}
+
+        <div>
+          <p className="text-metadata mb-1">View</p>
+          <div className="inline-flex overflow-hidden rounded-sm border border-border">
+            {VIEW_MODE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => onSetViewMode(option.value)}
+                className={cn(
+                  "px-2 py-1 text-[11px] font-medium transition-colors",
+                  viewMode === option.value ? "bg-brand/15 text-brand" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
-      ) : null}
+
+        <div>
+          <p className="text-metadata mb-1">Direction</p>
+          <div className="inline-flex overflow-hidden rounded-sm border border-border">
+            {DIRECTION_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => onSetDirectionFilter(option.value)}
+                className={cn(
+                  "px-2 py-1 text-[11px] font-medium transition-colors",
+                  directionFilter === option.value ? "bg-brand/15 text-brand" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {hasTarget && !node.isSubject ? (
+          <button
+            type="button"
+            onClick={onTogglePathToTarget}
+            disabled={!pathExists}
+            className={cn(
+              "inline-flex items-center gap-1.5 text-xs font-medium transition-colors",
+              !pathExists
+                ? "cursor-not-allowed text-muted-foreground/50"
+                : showPathToTarget
+                  ? "text-sky-600 dark:text-sky-400"
+                  : "text-brand hover:underline",
+            )}
+          >
+            <Route className="size-3.5" aria-hidden />
+            {pathExists ? (showPathToTarget ? "Hide path to target" : "Show path to target") : "No observed path to target"}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -478,8 +771,15 @@ function GraphFilters({ hiddenNodeTypes, hiddenEdgeCategories, onToggleNodeType,
   );
 }
 
-/** Minimal zoom/fit/reset control cluster — replaces React Flow's default Controls with something that matches the app's own button language. */
-function GraphControls({ onReset }: { onReset: () => void }) {
+/**
+ * Minimal zoom/fit/reset control cluster — replaces React Flow's default
+ * Controls with something that matches the app's own button language.
+ * "Target focus" is deliberately distinct from "Fit graph to view": fit
+ * view frames whatever is currently visible, while target focus always
+ * re-centers on the subject domain node specifically — the useful one after
+ * drilling into a certificate/IP/ASN node several hops away.
+ */
+function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetNodeId?: string }) {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const buttonClass =
     "flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
@@ -499,6 +799,17 @@ function GraphControls({ onReset }: { onReset: () => void }) {
       >
         <Maximize className="size-3.5" aria-hidden />
       </button>
+      {targetNodeId ? (
+        <button
+          type="button"
+          aria-label="Focus target domain"
+          title="Focus target domain"
+          className={buttonClass}
+          onClick={() => void fitView({ nodes: [{ id: targetNodeId }], padding: 0.6, duration: 300, maxZoom: 1.1 })}
+        >
+          <Crosshair className="size-3.5" aria-hidden />
+        </button>
+      ) : null}
       <button type="button" aria-label="Reset graph view" className={buttonClass} onClick={onReset}>
         <Locate className="size-3.5" aria-hidden />
       </button>
@@ -531,28 +842,105 @@ function GraphLegend({ presentTypes }: { presentTypes: Set<InfrastructureNodeTyp
   );
 }
 
+/** Comparison mode's legend — explicitly labeled CHANGE STATUS so the color coding never reads as a threat/severity signal. */
+function ChangeStatusLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Change status</span>
+      {(["new", "removed", "unchanged"] as const).map((status) => (
+        <span key={status} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+          <span className={cn("size-1.5 rounded-full", CHANGE_STATUS_CLASS[status].dot)} />
+          {CHANGE_STATUS_LABEL[status]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 interface InfrastructureGraphCanvasProps {
   graph: InfrastructureGraphData;
   /** Show zoom/fit controls and enable the node detail panel. Off by default for compact/embedded placements. */
   showControls?: boolean;
   className?: string;
+  /** Comparison mode: colors nodes/edges by observed change status instead of severity — see investigation-compare.tsx. */
+  comparisonMode?: GraphComparisonMode;
 }
 
-function GraphCanvasInner({ graph, showControls = false, className }: InfrastructureGraphCanvasProps) {
+function GraphCanvasInner({ graph, showControls = false, className, comparisonMode }: InfrastructureGraphCanvasProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [hiddenNodeTypes, setHiddenNodeTypes] = useState<Set<InfrastructureNodeType>>(() => new Set());
   const [hiddenEdgeCategories, setHiddenEdgeCategories] = useState<Set<EdgeCategory>>(() => new Set());
+  const [viewMode, setViewMode] = useState<ViewMode>("all");
+  const [directionFilter, setDirectionFilter] = useState<EdgeDirection>("both");
+  const [showPathToTarget, setShowPathToTarget] = useState(false);
   const { fitView } = useReactFlow();
 
   // Defends against malformed backend data (dangling edges, duplicate ids)
   // reaching dagre/React Flow — see lib/graph-layout.ts's sanitizeGraph doc.
   // Re-runs only when the graph's own identity changes.
-  const cleanGraph = useMemo(() => sanitizeGraph(graph), [graph]);
+  const { graph: cleanGraph, droppedNodeCount, droppedEdgeCount } = useMemo(() => sanitizeGraph(graph), [graph]);
+  const hasInvalidData = droppedNodeCount > 0 || droppedEdgeCount > 0;
   const signature = useMemo(() => graphSignature(cleanGraph), [cleanGraph]);
 
-  const allNodes = useMemo(() => layoutNodes(cleanGraph), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allEdges = useMemo(() => buildEdges(cleanGraph, selectedNodeId), [cleanGraph, selectedNodeId]);
+  const targetNode = useMemo(() => cleanGraph.nodes.find((n) => n.isSubject), [cleanGraph]);
+
+  // Selecting a new node should never carry over a stale view mode / path
+  // toggle from whatever was previously selected. Reset *during render* by
+  // comparing against the previous selection — the same pattern
+  // investigate-workflow.tsx uses for its active-tab reset — rather than a
+  // `useEffect`, which would cause an extra render and trip the
+  // set-state-in-effect lint rule.
+  const [lastSelectedNodeId, setLastSelectedNodeId] = useState(selectedNodeId);
+  if (selectedNodeId !== lastSelectedNodeId) {
+    setLastSelectedNodeId(selectedNodeId);
+    setViewMode("all");
+    setDirectionFilter("both");
+    setShowPathToTarget(false);
+  }
+
+  const oneHop = useMemo(
+    () => (selectedNodeId ? oneHopNeighbourhood(cleanGraph, selectedNodeId, directionFilter) : null),
+    [cleanGraph, selectedNodeId, directionFilter],
+  );
+  const path = useMemo(
+    () => (selectedNodeId && targetNode ? shortestObservedPath(cleanGraph, targetNode.id, selectedNodeId) : null),
+    [cleanGraph, selectedNodeId, targetNode],
+  );
+  const pathNodeIds = useMemo(() => new Set(showPathToTarget ? (path?.nodeIds ?? []) : []), [showPathToTarget, path]);
+  const pathEdgeIds = useMemo(() => new Set(showPathToTarget ? (path?.edgeIds ?? []) : []), [showPathToTarget, path]);
+
+  // `basePositionedNodes` is the ONLY thing dagre ever computes positions
+  // for, and it's memoized on the graph's structural signature alone — see
+  // `layoutNodes`'s doc comment. Everything selection/focus/comparison-
+  // dependent below only ever overlays `data`, never repositions a node.
+  const basePositionedNodes = useMemo(() => layoutNodes(cleanGraph), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allNodes = useMemo(
+    () =>
+      basePositionedNodes.map((n) => {
+        const status = comparisonMode?.nodeStatus.get(n.id);
+        const onPath = pathNodeIds.has(n.id);
+        let dimmed = false;
+        if (!onPath && n.id !== targetNode?.id) {
+          if (viewMode === "focus") dimmed = n.id !== selectedNodeId;
+          else if (viewMode === "one-hop") dimmed = !(oneHop?.nodeIds.has(n.id) ?? true);
+        }
+        return { ...n, data: { ...n.data, changeStatus: status, dimmed, onHighlightedPath: onPath } };
+      }),
+    [basePositionedNodes, comparisonMode, viewMode, selectedNodeId, oneHop, pathNodeIds, targetNode],
+  );
+  const allEdges = useMemo(
+    () =>
+      buildEdges(cleanGraph, {
+        selectedNodeId,
+        directionFilter,
+        viewMode,
+        oneHopEdgeIds: oneHop?.edgeIds ?? new Set(),
+        pathEdgeIds,
+        changeStatus: comparisonMode?.edgeStatus,
+      }),
+    [cleanGraph, selectedNodeId, directionFilter, viewMode, oneHop, pathEdgeIds, comparisonMode],
+  );
 
   const nodes = useMemo(
     () => allNodes.filter((n) => !hiddenNodeTypes.has(n.data.nodeType)),
@@ -611,11 +999,17 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
   }, []);
+  // "Reset view": restores every node/edge, the default layout (already
+  // untouched — see above), default camera, and default filters. Never
+  // re-runs backend enrichment; purely local visualization state.
   const handleReset = useCallback(() => {
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setHiddenNodeTypes(new Set());
     setHiddenEdgeCategories(new Set());
+    setViewMode("all");
+    setDirectionFilter("both");
+    setShowPathToTarget(false);
     void fitView({ padding: isSparse ? 0.6 : 0.25, duration: 200 });
   }, [fitView, isSparse]);
 
@@ -640,7 +1034,7 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
         maxZoom={1.5}
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1} className="opacity-60" />
-        {showControls ? <GraphControls onReset={handleReset} /> : null}
+        {showControls ? <GraphControls onReset={handleReset} targetNodeId={targetNode?.id} /> : null}
         {showControls ? (
           <Panel position="top-left" className="!m-3">
             <GraphFilters
@@ -652,6 +1046,18 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
           </Panel>
         ) : null}
       </ReactFlow>
+
+      {hasInvalidData ? (
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2">
+          <div className="rounded-sm border border-amber-500/40 bg-popover px-3 py-1.5 text-center shadow-sm">
+            <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">Invalid relationship data</p>
+            <p className="text-[10px] text-muted-foreground">
+              {droppedNodeCount + droppedEdgeCount} malformed entr{droppedNodeCount + droppedEdgeCount === 1 ? "y" : "ies"}{" "}
+              were excluded from this view.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {showControls && isSparse ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
@@ -669,7 +1075,19 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
       ) : null}
 
       {showControls && selectedNodeId && visibleNodeIds.has(selectedNodeId) ? (
-        <NodeDetailPanel graph={cleanGraph} nodeId={selectedNodeId} onClose={() => setSelectedNodeId(null)} />
+        <NodeDetailPanel
+          graph={cleanGraph}
+          nodeId={selectedNodeId}
+          onClose={() => setSelectedNodeId(null)}
+          hasTarget={Boolean(targetNode)}
+          viewMode={viewMode}
+          onSetViewMode={setViewMode}
+          directionFilter={directionFilter}
+          onSetDirectionFilter={setDirectionFilter}
+          showPathToTarget={showPathToTarget}
+          onTogglePathToTarget={() => setShowPathToTarget((prev) => !prev)}
+          pathExists={Boolean(path)}
+        />
       ) : showControls && selectedEdgeId ? (
         <EdgeDetailPanel graph={cleanGraph} edgeId={selectedEdgeId} onClose={() => setSelectedEdgeId(null)} />
       ) : null}
@@ -677,7 +1095,7 @@ function GraphCanvasInner({ graph, showControls = false, className }: Infrastruc
       {showControls ? (
         <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2">
           <div className="pointer-events-auto rounded-sm border border-border bg-card/90 px-2.5 py-1 backdrop-blur-sm">
-            <GraphLegend presentTypes={presentTypes} />
+            {comparisonMode ? <ChangeStatusLegend /> : <GraphLegend presentTypes={presentTypes} />}
           </div>
         </div>
       ) : null}
@@ -707,6 +1125,10 @@ interface InfrastructureGraphProps {
   className?: string;
   relatedDomainsTotal?: number;
   suspiciousNeighborsCount?: number;
+  /** Comparison mode: colors nodes/edges by observed change status — see investigation-compare.tsx. */
+  comparisonMode?: GraphComparisonMode;
+  /** Overrides the default heading/hint — used by the comparison page so this doesn't read as a plain "Infrastructure graph". */
+  heading?: string;
 }
 
 /**
@@ -721,10 +1143,14 @@ export function InfrastructureGraph({
   className,
   relatedDomainsTotal,
   suspiciousNeighborsCount,
+  comparisonMode,
+  heading = "Infrastructure graph",
 }: InfrastructureGraphProps) {
+  const sourceCount = useMemo(() => graphSourceCount(graph), [graph]);
   const metrics = [
     `${graph.nodes.length} node${graph.nodes.length === 1 ? "" : "s"}`,
     `${graph.edges.length} relationship${graph.edges.length === 1 ? "" : "s"}`,
+    `${sourceCount} source${sourceCount === 1 ? "" : "s"}`,
   ];
   if (typeof relatedDomainsTotal === "number") metrics.push(`${relatedDomainsTotal} related domains`);
   if (typeof suspiciousNeighborsCount === "number") metrics.push(`${suspiciousNeighborsCount} suspicious neighbours`);
@@ -733,12 +1159,12 @@ export function InfrastructureGraph({
     <Card size="sm" className={cn("gap-0 p-0", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b border-border px-5 py-3.5">
         <div>
-          <h2 className="text-section-title text-foreground">Infrastructure graph</h2>
+          <h2 className="text-section-title text-foreground">{heading}</h2>
           <p className="text-technical mt-1 text-xs text-muted-foreground">{metrics.join(" · ")}</p>
         </div>
-        <p className="max-w-xs text-right text-xs text-muted-foreground">Click a node for detail.</p>
+        <p className="max-w-xs text-right text-xs text-muted-foreground">Click a node or relationship for detail.</p>
       </div>
-      <InfrastructureGraphCanvas graph={graph} showControls className={cn(canvasHeightClassName)} />
+      <InfrastructureGraphCanvas graph={graph} showControls className={cn(canvasHeightClassName)} comparisonMode={comparisonMode} />
     </Card>
   );
 }

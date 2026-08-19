@@ -65,6 +65,18 @@ class InfrastructureNodeSchema(_CamelModel):
     meta: str | None = None
     is_subject: bool | None = None
     severity: str | None = None
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
+    # "dns" | "rdap" | "certificate_transparency" | "asn" | "target" (the
+    # subject domain itself) | None (genuinely not attributable).
+    evidence_source: str | None = None
+    # Certificate-specific evidence, populated only for `type == "tls_certificate"`
+    # nodes, straight from the real crt.sh-derived metadata `graph/builder.py`
+    # already attaches — never fabricated for a node that doesn't carry it.
+    # `label` is already the certificate's issuer for these nodes, so it's
+    # not repeated here.
+    certificate_id: str | None = None
+    san_count: int | None = None
 
 
 class InfrastructureEdgeSchema(_CamelModel):
@@ -73,6 +85,12 @@ class InfrastructureEdgeSchema(_CamelModel):
     target: str
     relation: str
     label: str | None = None
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
+    # "dns" | "rdap" | "certificate_transparency" | "asn" |
+    # "derived-from-observation" (computed by comparing separately-observed
+    # facts, not reported by a single provider) | None.
+    evidence_source: str | None = None
 
 
 class InfrastructureGraphSchema(_CamelModel):
@@ -200,7 +218,9 @@ class InvestigationListItemSchema(_CamelModel):
 
 
 def _evidence(evidence: Evidence) -> EvidenceSchema:
-    return EvidenceSchema(type=evidence.type, label=evidence.label, value=evidence.value, source=evidence.source)
+    return EvidenceSchema(
+        type=evidence.type, label=evidence.label, value=evidence.value, source=evidence.source
+    )
 
 
 def _finding(finding: Finding) -> FindingSchema:
@@ -215,7 +235,8 @@ def _finding(finding: Finding) -> FindingSchema:
     )
 
 
-def _node(node: InfrastructureNode) -> InfrastructureNodeSchema:
+def node_to_schema(node: InfrastructureNode) -> InfrastructureNodeSchema:
+    san_names = node.metadata.get("san_names")
     return InfrastructureNodeSchema(
         id=node.id,
         type=node.type.value,
@@ -223,21 +244,32 @@ def _node(node: InfrastructureNode) -> InfrastructureNodeSchema:
         meta=node.metadata.get("description"),
         is_subject=node.is_subject or None,
         severity=node.severity.value if node.severity else None,
+        first_seen=node.first_seen,
+        last_seen=node.last_seen,
+        evidence_source=node.evidence_source,
+        certificate_id=node.metadata.get("certificate_id"),
+        san_count=len(san_names) if isinstance(san_names, list) else None,
     )
 
 
-def _edge(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
+def edge_to_schema(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
     return InfrastructureEdgeSchema(
         id=edge.id,
         source=edge.source,
         target=edge.target,
         relation=edge.type.value,
         label=edge.metadata.get("label"),
+        first_seen=edge.first_seen,
+        last_seen=edge.last_seen,
+        evidence_source=edge.evidence_source,
     )
 
 
 def graph_to_schema(graph: InfrastructureGraph) -> InfrastructureGraphSchema:
-    return InfrastructureGraphSchema(nodes=[_node(n) for n in graph.nodes], edges=[_edge(e) for e in graph.edges])
+    return InfrastructureGraphSchema(
+        nodes=[node_to_schema(n) for n in graph.nodes],
+        edges=[edge_to_schema(e) for e in graph.edges],
+    )
 
 
 def _certificate(certificate: CertificateInfo) -> CertificateInfoSchema:

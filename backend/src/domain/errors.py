@@ -38,3 +38,7 @@ class ReportNotFoundError(PhishScanError):
 
 class ReportGenerationFailedError(PhishScanError):
     code = "REPORT_GENERATION_FAILED"
+
+
+class TargetMismatchError(PhishScanError):
+    code = "TARGET_MISMATCH"

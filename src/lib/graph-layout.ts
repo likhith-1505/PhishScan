@@ -104,13 +104,21 @@ export const EDGE_CATEGORY_LABEL: Record<EdgeCategory, string> = {
 /**
  * Removes structurally invalid entries defensively before they ever reach
  * React Flow / dagre — a dangling edge (referencing a node id not present in
- * `nodes`) or a duplicate id could otherwise cause dagre to throw or React
- * to warn about duplicate keys. The backend's Zod-validated contract
- * shouldn't produce these, but this is cheap insurance against a future
- * schema drift crashing the whole investigation page instead of degrading
- * gracefully.
+ * `nodes`), a duplicate node id, or a duplicate edge id could otherwise
+ * cause dagre to throw or React to warn about duplicate keys. The backend's
+ * Zod-validated contract shouldn't produce these, but this is cheap
+ * insurance against a future schema drift crashing the whole investigation
+ * page instead of degrading gracefully. Also reports what it dropped (never
+ * silently) so the graph panel can show "Invalid relationship data" rather
+ * than pretending nothing was wrong.
  */
-export function sanitizeGraph(graph: InfrastructureGraph): InfrastructureGraph {
+export interface SanitizedGraph {
+  graph: InfrastructureGraph;
+  droppedNodeCount: number;
+  droppedEdgeCount: number;
+}
+
+export function sanitizeGraph(graph: InfrastructureGraph): SanitizedGraph {
   const seenNodeIds = new Set<string>();
   const nodes = graph.nodes.filter((node) => {
     if (seenNodeIds.has(node.id)) return false;
@@ -126,7 +134,11 @@ export function sanitizeGraph(graph: InfrastructureGraph): InfrastructureGraph {
     return true;
   });
 
-  return { nodes, edges };
+  return {
+    graph: { nodes, edges },
+    droppedNodeCount: graph.nodes.length - nodes.length,
+    droppedEdgeCount: graph.edges.length - edges.length,
+  };
 }
 
 export type { Node, Edge };

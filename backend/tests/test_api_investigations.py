@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from fastapi.testclient import TestClient
 
+from app.dependencies import get_investigation_service
 from app.main import app
 from domain.infrastructure.enums import EdgeType, NodeType
+from domain.infrastructure.models import InfrastructureGraph, InfrastructureNode
+from domain.investigation.diagnostics import InvestigationDiagnostics
+from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
+from domain.investigation.models import InvestigationResult
 
 client = TestClient(app)
 
@@ -99,6 +106,77 @@ class TestCreateInvestigation:
         for edge in body["infrastructureGraph"]["edges"]:
             assert edge["relation"] in valid_edge_values
 
+    def test_graph_nodes_and_edges_expose_real_provenance(self) -> None:
+        """§3/§4/§5 of the relationship-provenance milestone: every node/edge
+        the API emits must carry its real evidence_source and first_seen —
+        never fabricated, never silently dropped from the wire."""
+        response = client.post(
+            "/api/v1/investigations", json={"url": "https://secure-paypal-verify-account.xyz/login"}
+        )
+        body = response.json()
+        graph = body["infrastructureGraph"]
+
+        assert len(graph["nodes"]) > 0
+        assert len(graph["edges"]) > 0
+
+        valid_sources = {
+            "dns",
+            "rdap",
+            "certificate_transparency",
+            "asn",
+            "target",
+            "derived-from-observation",
+        }
+        for node in graph["nodes"]:
+            assert "firstSeen" in node
+            assert "evidenceSource" in node
+            if node["evidenceSource"] is not None:
+                assert node["evidenceSource"] in valid_sources
+        for edge in graph["edges"]:
+            assert "firstSeen" in edge
+            assert "evidenceSource" in edge
+            if edge["evidenceSource"] is not None:
+                assert edge["evidenceSource"] in valid_sources
+
+        subject = next(n for n in graph["nodes"] if n.get("isSubject"))
+        assert subject["evidenceSource"] == "target"
+
+        structurally_identical_edges = [
+            e for e in graph["edges"] if e["relation"] == "structurally_identical_to"
+        ]
+        for edge in structurally_identical_edges:
+            # The one concrete OBSERVED-vs-DERIVED distinction in the wire
+            # contract: this relationship is never reported by a single
+            # provider directly.
+            assert edge["evidenceSource"] == "derived-from-observation"
+
+    def test_certificate_nodes_expose_real_certificate_evidence(self) -> None:
+        """The Relationship Inspector's Evidence section (Certificate ID /
+        Issuer / SAN count) reads these fields directly — never fabricated,
+        never present on a node type that doesn't carry real certificate
+        evidence."""
+        response = client.post(
+            "/api/v1/investigations", json={"url": "https://secure-paypal-verify-account.xyz/login"}
+        )
+        graph = response.json()["infrastructureGraph"]
+
+        certificate_nodes = [n for n in graph["nodes"] if n["type"] == "tls_certificate"]
+        assert len(certificate_nodes) > 0
+        for node in certificate_nodes:
+            # `label` is already the certificate's issuer for this node type.
+            assert node["label"]
+            san_count = node.get("sanCount")
+            if san_count is not None:
+                assert san_count >= 0
+
+        # `response_model_exclude_none=True` drops absent fields entirely
+        # rather than serializing `null`, so a non-certificate node simply
+        # never carries these keys.
+        non_certificate_nodes = [n for n in graph["nodes"] if n["type"] != "tls_certificate"]
+        for node in non_certificate_nodes:
+            assert node.get("sanCount") is None
+            assert node.get("certificateId") is None
+
     def test_rejects_an_invalid_url_with_the_error_envelope(self) -> None:
         response = client.post("/api/v1/investigations", json={"url": "not a url"})
 
@@ -117,7 +195,9 @@ class TestCreateInvestigation:
         phishing = client.post(
             "/api/v1/investigations", json={"url": "https://secure-paypal-verify-account.xyz/login"}
         ).json()
-        legitimate = client.post("/api/v1/investigations", json={"url": "https://wikipedia.org"}).json()
+        legitimate = client.post(
+            "/api/v1/investigations", json={"url": "https://wikipedia.org"}
+        ).json()
 
         assert phishing["riskScore"] > legitimate["riskScore"]
         assert phishing["classification"] == "phishing"
@@ -126,7 +206,9 @@ class TestCreateInvestigation:
 
 class TestGetInvestigation:
     def test_returns_a_previously_created_investigation(self) -> None:
-        created = client.post("/api/v1/investigations", json={"url": "https://example.com/login"}).json()
+        created = client.post(
+            "/api/v1/investigations", json={"url": "https://example.com/login"}
+        ).json()
 
         response = client.get(f"/api/v1/investigations/{created['id']}")
 
@@ -140,6 +222,152 @@ class TestGetInvestigation:
         assert response.json()["error"]["code"] == "INVESTIGATION_NOT_FOUND"
 
 
+class TestCompareInvestigations:
+    def test_same_domain_investigations_compare_with_the_documented_wire_shape(self) -> None:
+        a = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+        b = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+
+        response = client.get(f"/api/v1/investigations/{a['id']}/compare/{b['id']}")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert {
+            "targetDomain",
+            "earlierInvestigationId",
+            "earlierSubmittedAt",
+            "laterInvestigationId",
+            "laterSubmittedAt",
+            "addedNodes",
+            "removedNodes",
+            "unchangedNodeCount",
+            "addedEdges",
+            "removedEdges",
+            "unchangedEdgeCount",
+        }.issubset(body.keys())
+        assert body["targetDomain"] == "example.com"
+        assert {body["earlierInvestigationId"], body["laterInvestigationId"]} == {a["id"], b["id"]}
+
+    def test_identical_infrastructure_shows_no_observed_changes(self) -> None:
+        a = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+        b = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+
+        response = client.get(f"/api/v1/investigations/{a['id']}/compare/{b['id']}")
+
+        body = response.json()
+        # The mock providers are deterministic per hostname, so two
+        # investigations of the same domain observe identical infrastructure.
+        assert body["addedNodes"] == []
+        assert body["removedNodes"] == []
+        assert body["addedEdges"] == []
+        assert body["removedEdges"] == []
+        assert body["unchangedNodeCount"] > 0
+        assert body["unchangedEdgeCount"] > 0
+
+    def test_different_domains_return_400_with_the_exact_message(self) -> None:
+        a = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+        b = client.post("/api/v1/investigations", json={"url": "https://example.org"}).json()
+
+        response = client.get(f"/api/v1/investigations/{a['id']}/compare/{b['id']}")
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "TARGET_MISMATCH"
+        assert error["message"] == "Investigation comparison is only available for the same target."
+
+    def test_unknown_investigation_id_returns_404(self) -> None:
+        a = client.post("/api/v1/investigations", json={"url": "https://example.com"}).json()
+
+        response = client.get(f"/api/v1/investigations/{a['id']}/compare/inv_does_not_exist")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "INVESTIGATION_NOT_FOUND"
+
+    def test_both_investigation_ids_unknown_returns_404(self) -> None:
+        response = client.get("/api/v1/investigations/inv_nope_a/compare/inv_nope_b")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "INVESTIGATION_NOT_FOUND"
+
+    def test_a_genuinely_absent_timestamp_is_omitted_not_serialized_as_null(self) -> None:
+        """Regression test: a node/edge with a `None` field (e.g. `last_seen`
+        not available) inside `addedNodes`/`addedEdges` must be OMITTED from
+        the JSON body — matching every other route's
+        `response_model_exclude_none=True` convention — not serialized as an
+        explicit `null`. A real end-to-end run against real infrastructure
+        caught this: the frontend's Zod schema declares these fields
+        `.optional()` (absent-or-string), not `.nullable()`, so a literal
+        `null` fails contract validation and the whole comparison page falls
+        back to an error state."""
+
+        class _FakeInvestigationService:
+            async def get(self, investigation_id: str) -> object:
+                earlier_nodes = [
+                    InfrastructureNode(
+                        id="domain:example.com", type=NodeType.DOMAIN, label="example.com"
+                    ),
+                    InfrastructureNode(
+                        id="ip:1.1.1.1", type=NodeType.IP, label="1.1.1.1", evidence_source="dns"
+                    ),
+                ]
+                later_nodes = [
+                    InfrastructureNode(
+                        id="domain:example.com", type=NodeType.DOMAIN, label="example.com"
+                    ),
+                    # `last_seen` genuinely absent — the exact shape that triggered the bug.
+                    InfrastructureNode(
+                        id="ip:2.2.2.2", type=NodeType.IP, label="2.2.2.2", evidence_source="dns"
+                    ),
+                ]
+                graph = InfrastructureGraph(
+                    nodes=earlier_nodes if investigation_id == "inv_earlier" else later_nodes,
+                    edges=[],
+                )
+                submitted_at = (
+                    datetime(2026, 1, 1, tzinfo=UTC)
+                    if investigation_id == "inv_earlier"
+                    else datetime(2026, 2, 1, tzinfo=UTC)
+                )
+                return InvestigationResult(
+                    id=investigation_id,
+                    url="https://example.com",
+                    domain="example.com",
+                    status="completed",
+                    classification=Classification.LEGITIMATE,
+                    risk_category=RiskCategory.LOW,
+                    risk_score=5,
+                    model_confidence=80,
+                    evidence_coverage=100,
+                    semantic_score=0,
+                    graph_signal=10,
+                    graph_context_strength=GraphContextStrength.MODERATE,
+                    submitted_at=submitted_at,
+                    completed_at=submitted_at,
+                    summary="test",
+                    infrastructure={},
+                    infrastructure_graph=graph,
+                    related_domains_total=0,
+                    suspicious_neighbors_count=0,
+                    diagnostics=InvestigationDiagnostics(
+                        graph_construction_duration_ms=1.0,
+                        total_duration_ms=10.0,
+                        graph_node_count=len(graph.nodes),
+                        graph_edge_count=len(graph.edges),
+                    ),
+                )
+
+        app.dependency_overrides[get_investigation_service] = lambda: _FakeInvestigationService()
+        try:
+            response = client.get("/api/v1/investigations/inv_earlier/compare/inv_later")
+        finally:
+            app.dependency_overrides.pop(get_investigation_service, None)
+
+        assert response.status_code == 200
+        added_node = response.json()["addedNodes"][0]
+        assert added_node["id"] == "ip:2.2.2.2"
+        assert "lastSeen" not in added_node
+        assert "firstSeen" not in added_node
+
+
 class TestOpenApiSchema:
     def test_openapi_schema_is_served_and_documents_both_routes(self) -> None:
         response = client.get("/openapi.json")
@@ -148,4 +376,5 @@ class TestOpenApiSchema:
         paths = response.json()["paths"]
         assert "/api/v1/investigations" in paths
         assert "/api/v1/investigations/{investigation_id}" in paths
+        assert "/api/v1/investigations/{investigation_id}/compare/{other_id}" in paths
         assert "/api/v1/health" in paths

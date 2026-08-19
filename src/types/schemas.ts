@@ -58,6 +58,15 @@ const structuredReasonSchema = z.object({
   weight: z.number().min(0).max(1),
 });
 
+const evidenceSourceSchema = z.enum([
+  "dns",
+  "rdap",
+  "certificate_transparency",
+  "asn",
+  "target",
+  "derived-from-observation",
+]);
+
 const infrastructureNodeSchema = z.object({
   id: z.string(),
   type: z.enum(["domain", "ip", "asn", "registrar", "nameserver", "tls_certificate"]),
@@ -65,6 +74,11 @@ const infrastructureNodeSchema = z.object({
   meta: z.string().optional(),
   isSubject: z.boolean().optional(),
   severity: z.enum(SignalSeverity).optional(),
+  firstSeen: z.string().optional(),
+  lastSeen: z.string().optional(),
+  evidenceSource: evidenceSourceSchema.optional(),
+  certificateId: z.string().optional(),
+  sanCount: z.number().nonnegative().optional(),
 });
 
 const infrastructureEdgeSchema = z.object({
@@ -81,6 +95,9 @@ const infrastructureEdgeSchema = z.object({
     "structurally_identical_to",
   ]),
   label: z.string().optional(),
+  firstSeen: z.string().optional(),
+  lastSeen: z.string().optional(),
+  evidenceSource: evidenceSourceSchema.optional(),
 });
 
 const certificateInfoSchema = z.object({
@@ -177,6 +194,27 @@ export const investigationListItemSchema = z.object({
   riskScore: percent.optional(),
   findingCount: z.number().nonnegative(),
   createdAt: z.string(),
+});
+
+// -- InvestigationComparison ---------------------------------------------
+//
+// Mirrors `backend/src/api/schemas/comparison.py`'s wire contract
+// field-for-field. See `types/investigation.ts`'s `InvestigationComparison`
+// doc comment for what this represents and what it deliberately does not
+// claim.
+
+export const investigationComparisonSchema = z.object({
+  targetDomain: z.string(),
+  earlierInvestigationId: z.string(),
+  earlierSubmittedAt: z.string(),
+  laterInvestigationId: z.string(),
+  laterSubmittedAt: z.string(),
+  addedNodes: z.array(infrastructureNodeSchema),
+  removedNodes: z.array(infrastructureNodeSchema),
+  unchangedNodeCount: z.number().nonnegative(),
+  addedEdges: z.array(infrastructureEdgeSchema),
+  removedEdges: z.array(infrastructureEdgeSchema),
+  unchangedEdgeCount: z.number().nonnegative(),
 });
 
 // -- SecurityReport ------------------------------------------------------

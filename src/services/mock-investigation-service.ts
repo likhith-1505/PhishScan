@@ -1,6 +1,7 @@
 import { generateAndValidateMockInvestigation } from "@/mocks/investigations";
 import { buildReportText, buildSecurityReport } from "@/lib/report-builder";
 import {
+  InvestigationComparison,
   InvestigationListItem,
   InvestigationResult,
   InvestigationTrackingStatus,
@@ -9,6 +10,7 @@ import {
 } from "@/types/investigation";
 import { securityReportSchema } from "@/types/schemas";
 import { MOCK_INVESTIGATION_DURATION_MS } from "@/lib/investigation-progress";
+import { ComparisonTargetMismatchError, compareInvestigationResults } from "@/lib/investigation-comparison";
 import { InvestigationService, InvestigationServiceError } from "./investigation-service";
 
 /**
@@ -64,6 +66,22 @@ export class MockInvestigationService implements InvestigationService {
         findingCount: result.findings.length,
         createdAt: result.submittedAt,
       }));
+  }
+
+  async compareInvestigations(investigationId: string, otherId: string): Promise<InvestigationComparison> {
+    await this.delay(150);
+    const a = this.cache.get(investigationId);
+    const b = this.cache.get(otherId);
+    if (!a) throw new InvestigationServiceError(`No cached investigation found for id "${investigationId}"`);
+    if (!b) throw new InvestigationServiceError(`No cached investigation found for id "${otherId}"`);
+    try {
+      return compareInvestigationResults(a, b);
+    } catch (error) {
+      if (error instanceof ComparisonTargetMismatchError) {
+        throw new InvestigationServiceError(error.message);
+      }
+      throw error;
+    }
   }
 
   async generateReport(investigationId: string): Promise<SecurityReport> {

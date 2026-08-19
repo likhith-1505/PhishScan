@@ -28,9 +28,23 @@ class InfrastructureNode(BaseModel):
     last_seen: datetime | None = None
     is_subject: bool = False
     severity: SignalSeverity | None = None
+    # Which provider category this node's evidence came from — "dns",
+    # "rdap", "certificate_transparency", "asn", or "target" for the
+    # subject domain itself (it's the analyst's own submitted URL, not
+    # evidence *from* a provider). Named `evidence_source`, not `source`,
+    # specifically to avoid colliding with `InfrastructureEdge.source`
+    # (a node id) below — see that class's docstring.
+    evidence_source: str | None = None
 
 
 class InfrastructureEdge(BaseModel):
+    """`source`/`target` are node ids (this edge's topological endpoints) —
+    unrelated to `evidence_source` below, which is *where the evidence for
+    this relationship came from*. Two different concepts that would collide
+    under the single name "source"; kept explicitly distinct rather than
+    overloading one field.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -40,6 +54,13 @@ class InfrastructureEdge(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     first_seen: datetime | None = None
     last_seen: datetime | None = None
+    # "dns", "rdap", "certificate_transparency", "asn" for a relationship
+    # observed directly from that provider; "derived-from-observation" for
+    # a relationship computed by comparing separately-observed evidence
+    # (STRUCTURALLY_IDENTICAL_TO — see graph/builder.py) rather than
+    # reported by any single provider. Never fabricated: `None` when a
+    # relationship genuinely has no attributable source.
+    evidence_source: str | None = None
 
 
 class InfrastructureGraph(BaseModel):

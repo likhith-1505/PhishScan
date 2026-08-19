@@ -58,6 +58,7 @@ All under `/api/v1`:
 | POST   | `/investigations`                          | Run the full pipeline against a URL, synchronously   |
 | GET    | `/investigations`                          | Investigation history, most recent first — compact, never the full graph/findings payload |
 | GET    | `/investigations/{id}`                     | Look up a previously completed investigation (the full result — reopening a history item uses this, never a re-run) |
+| GET    | `/investigations/{id}/compare/{other_id}`  | Deterministically diff two completed investigations' infrastructure graphs — same target only; see "Investigation comparison" below |
 | POST   | `/investigations/{id}/reports`             | Build and persist a security report for a completed investigation |
 | GET    | `/reports`                                 | List generated reports, most recent first             |
 | GET    | `/reports/{report_id}`                     | Get a previously generated report (full structured content) |
@@ -400,6 +401,21 @@ inventing a `last_seen` equal to `first_seen` would imply a repeat observation t
 certificate's own `issued_at`/`expires_at` (its validity window) are kept as separate metadata,
 distinct from when this system happened to observe it.
 
+**Evidence source.** Every node and edge carries `evidence_source` — which provider category the
+evidence actually came from: `"dns"`, `"rdap"`, `"certificate_transparency"`, `"asn"`, `"target"`
+(the subject domain itself — the analyst's own submitted URL, not evidence *from* a provider), or
+`"derived-from-observation"` (the one case where a relationship is computed by comparing
+separately-observed facts rather than reported by a single provider: `structurally_identical_to`,
+built by comparing two domains' independently-observed certificate SAN evidence — see the graph
+diagram above). It's `null` only when a relationship genuinely has no attributable source; never
+fabricated to fill the field. Named `evidence_source`, not `source`, specifically because
+`InfrastructureEdge.source` already means "this edge's topological source node id" — the two are
+unrelated concepts that would collide under one name (see `domain/infrastructure/models.py`).
+Certificate nodes additionally carry `certificate_id` and `san_count` (a real count of the
+certificate's actual SAN entries) when crt.sh provided them — the wire fields the frontend's
+Relationship Inspector reads for its "Evidence" section; both are `null`, never a placeholder value,
+when genuinely unavailable.
+
 **Deduplication.** Nodes are keyed by their deterministic ID: building the graph never produces two
 nodes for what canonicalizes to the same entity (two SAN entries that differ only in case, an IPv6
 address observed in shorthand and full form, ...) — a second observation of the same entity merges
@@ -431,6 +447,50 @@ investigation's graph as a single immutable, serializable object — `investigat
 and the `GraphContext` — the shape a future GraphSAGE training/inference step will actually consume.
 No graph database is introduced for this; an in-memory domain object, built fresh per investigation,
 is deliberately all this milestone adds.
+
+## Investigation comparison
+
+`GET /investigations/{id}/compare/{other_id}` (`domain/investigation/comparison.py`,
+`compare_investigations`) deterministically diffs two completed investigations' infrastructure
+graphs — added/removed/unchanged nodes and edges, compared by canonical node/edge **id**, never by
+presentation label, and never fuzzy-matched. It's a pure function over two already-fetched
+`InvestigationResult`s (no repository access, no network calls of its own): both investigations are
+looked up through the same `InvestigationService.get()` the existing `GET /investigations/{id}`
+route uses, so a missing id raises the same `INVESTIGATION_NOT_FOUND` 404 either route would.
+
+**Same target only.** If the two investigations' domains differ, the endpoint returns 400 with the
+exact message `"Investigation comparison is only available for the same target."`
+(`TARGET_MISMATCH`) — this is not a general multi-target analytics endpoint, and two unrelated
+domains are never silently diffed against each other.
+
+**Ordering.** The caller's `{id}`/`{other_id}` order doesn't determine which is "earlier" —
+`compare_investigations` always compares `submitted_at` and reports the chronologically earlier
+investigation as `earlier` and the other as `later`, so `GET /a/compare/b` and `GET /b/compare/a`
+return the same comparison.
+
+**What "added"/"removed" means.** A node or edge counts as added if its deterministic id appears in
+the later investigation's graph but not the earlier one's; removed is the reverse; everything else
+is unchanged (counted, not listed — `unchangedNodeCount`/`unchangedEdgeCount`). Because node/edge
+identity is the same deterministic scheme "Infrastructure graph" above describes, this comparison is
+meaningful across two independent investigations, not just within one — two investigations of the
+same domain that observed identical infrastructure produce an empty diff (`addedNodes`,
+`removedNodes`, `addedEdges`, `removedEdges` all `[]`), which the frontend renders as "No observed
+infrastructure changes", never a fabricated difference.
+
+**What this does not claim.** The comparison describes WHAT infrastructure changed between two
+observations. It does not, and never will, characterize a change as malicious, does not compute a
+"relationship confidence" or risk delta, and does not attempt campaign attribution — see "What this
+build deliberately does not do" below. The frontend's comparison graph colors new/removed/unchanged
+entities for legibility, explicitly labeled "CHANGE STATUS", not risk.
+
+**No comparison-specific storage.** This reuses the existing in-memory investigation repository —
+there is no separate comparison database or cache; every comparison is recomputed on request from
+the two investigations' already-stored results.
+
+**Timeline.** There's no server-side comparison-timeline endpoint. The frontend derives its evidence
+timeline entirely client-side from `addedNodes` that carry a real `firstSeen` — deliberately not
+duplicated here, and deliberately not extended to `removedNodes`, since there is no real "when did
+this disappear" timestamp to report for a removed entity.
 
 ## GraphSAGE
 
@@ -1410,6 +1470,12 @@ services together.
 
 ## What this build deliberately does not do
 
+- No campaign classification, no threat attribution, no relationship-confidence scoring, and no
+  AI-generated graph or comparison analysis. The relationship provenance and investigation-comparison
+  work (see "Infrastructure graph" and "Investigation comparison" above) shows WHAT is connected and
+  WHAT changed between two observations — real fields, real diffs, real timestamps — never WHY an
+  infrastructure network might be malicious. That claim waits until the research model has actually
+  been validated, not before.
 - No trained-and-deployed model of any kind. Inductive GraphSAGE (`src/ml/graphsage/`) with a
   graph-only training/evaluation pipeline (`src/ml/dataset/`) **and** an independent URL-semantic
   Transformer with its own training/evaluation pipeline (`src/ml/semantic/`, see "Semantic

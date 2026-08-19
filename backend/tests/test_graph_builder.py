@@ -30,7 +30,9 @@ def _source(provider: str, retrieved_at: datetime = _NOW) -> EnrichmentSource:
 
 
 def _empty_enrichment(hostname: str) -> EnrichmentResult:
-    return EnrichmentResult(hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn=None)
+    return EnrichmentResult(
+        hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn=None
+    )
 
 
 class TestGraphBuilder:
@@ -105,7 +107,8 @@ class TestGraphBuilder:
         assert ip_nodes[0].first_seen == _NOW
         assert ip_nodes[0].last_seen is None
         assert any(
-            e.type == EdgeType.RESOLVES_TO and e.source == subject_node_id("example.com") for e in graph.edges
+            e.type == EdgeType.RESOLVES_TO and e.source == subject_node_id("example.com")
+            for e in graph.edges
         )
 
     def test_multiple_a_records_produce_multiple_ip_nodes(self) -> None:
@@ -136,7 +139,9 @@ class TestGraphBuilder:
                 "dns": DnsLookupResult(
                     hostname="example.com",
                     records=[
-                        DnsRecord(type="AAAA", value="2606:4700:0010:0000:0000:0000:6814:179a", ttl=300),
+                        DnsRecord(
+                            type="AAAA", value="2606:4700:0010:0000:0000:0000:6814:179a", ttl=300
+                        ),
                         DnsRecord(type="AAAA", value="2606:4700:10::6814:179a", ttl=300),
                     ],
                     source=_source("dns_resolver"),
@@ -162,7 +167,10 @@ class TestGraphBuilder:
                     source=_source("dns_resolver"),
                 ),
                 "asn": AsnResult(
-                    ip_address="5.6.7.8", asn="AS123", organization="Example Org", source=_source("team_cymru")
+                    ip_address="5.6.7.8",
+                    asn="AS123",
+                    organization="Example Org",
+                    source=_source("team_cymru"),
                 ),
             }
         )
@@ -178,7 +186,10 @@ class TestGraphBuilder:
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
                 "asn": AsnResult(
-                    ip_address="1.2.3.4", asn="AS123", organization="Example Org", source=_source("team_cymru")
+                    ip_address="1.2.3.4",
+                    asn="AS123",
+                    organization="Example Org",
+                    source=_source("team_cymru"),
                 )
             }
         )
@@ -191,7 +202,9 @@ class TestGraphBuilder:
     def test_asn_node_id_is_canonical_regardless_of_input_formatting(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))
         enrichment = _empty_enrichment("example.com").model_copy(
-            update={"asn": AsnResult(ip_address="1.2.3.4", asn="as 0123", organization="Example Org")}
+            update={
+                "asn": AsnResult(ip_address="1.2.3.4", asn="as 0123", organization="Example Org")
+            }
         )
 
         graph = builder.build("example.com", enrichment)
@@ -217,7 +230,9 @@ class TestGraphBuilder:
         graph = builder.build("example.com", enrichment)
 
         registrar_node = next(n for n in graph.nodes if n.type == NodeType.REGISTRAR)
-        assert registrar_node.id == registrar_node_id(name="Example Registrar, LLC", registrar_id="376")
+        assert registrar_node.id == registrar_node_id(
+            name="Example Registrar, LLC", registrar_id="376"
+        )
         assert registrar_node.id == "registrar:iana-376"
 
     def test_nameserver_hostnames_are_canonicalized_and_deduplicated(self) -> None:
@@ -239,7 +254,10 @@ class TestGraphBuilder:
         graph = builder.build("example.com", enrichment)
 
         ns_nodes = [n for n in graph.nodes if n.type == NodeType.NAMESERVER]
-        assert {n.id for n in ns_nodes} == {nameserver_node_id("ns1.example.com"), nameserver_node_id("ns2.example.com")}
+        assert {n.id for n in ns_nodes} == {
+            nameserver_node_id("ns1.example.com"),
+            nameserver_node_id("ns2.example.com"),
+        }
 
     def test_nameservers_fall_back_to_rdap_when_dns_has_none(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))
@@ -275,7 +293,10 @@ class TestGraphBuilder:
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
                 "certificate_transparency": CertificateTransparencyResult(
-                    hostname="example.com", certificate=certificate, related_domains=[], source=_source("crt_sh")
+                    hostname="example.com",
+                    certificate=certificate,
+                    related_domains=[],
+                    source=_source("crt_sh"),
                 )
             }
         )
@@ -312,7 +333,9 @@ class TestGraphBuilder:
         graph = builder.build("example.com", enrichment)
 
         cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
-        assert cert_node.id == certificate_node_id(certificate_id="99887766", issuer="Let's Encrypt", serial_number="ABC123")
+        assert cert_node.id == certificate_node_id(
+            certificate_id="99887766", issuer="Let's Encrypt", serial_number="ABC123"
+        )
         assert cert_node.id == "certificate:ctid-99887766"
 
     def test_certificate_timestamps_distinguish_observed_from_retrieved(self) -> None:
@@ -379,7 +402,11 @@ class TestGraphBuilder:
                     hostname="evil-example.xyz",
                     certificate=certificate,
                     related_domains=["evil-example-secure.xyz", "evil-example-verify.xyz"],
-                    san_names=["evil-example.xyz", "evil-example-secure.xyz", "evil-example-verify.xyz"],
+                    san_names=[
+                        "evil-example.xyz",
+                        "evil-example-secure.xyz",
+                        "evil-example-verify.xyz",
+                    ],
                     source=_source("crt_sh"),
                 )
             }
@@ -395,7 +422,10 @@ class TestGraphBuilder:
         sibling_edges = [e for e in graph.edges if e.type == EdgeType.STRUCTURALLY_IDENTICAL_TO]
         assert len(sibling_edges) == 2
         sibling_nodes = [n for n in graph.nodes if not n.is_subject and n.type == NodeType.DOMAIN]
-        assert {n.label for n in sibling_nodes} == {"evil-example-secure.xyz", "evil-example-verify.xyz"}
+        assert {n.label for n in sibling_nodes} == {
+            "evil-example-secure.xyz",
+            "evil-example-verify.xyz",
+        }
         assert all(n.severity == SignalSeverity.SUSPICIOUS for n in sibling_nodes)
 
     def test_wildcard_sans_do_not_become_literal_domain_nodes(self) -> None:
@@ -429,7 +459,10 @@ class TestGraphBuilder:
         assert not any(e.type == EdgeType.SHARES_SAN for e in graph.edges)
 
         cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
-        assert set(cert_node.metadata.get("wildcard_sans", [])) == {"*.example.com", "*.staging.example.com"}
+        assert set(cert_node.metadata.get("wildcard_sans", [])) == {
+            "*.example.com",
+            "*.staging.example.com",
+        }
 
     def test_san_matching_the_target_domain_itself_is_not_a_sibling(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))
@@ -476,7 +509,12 @@ class TestGraphBuilder:
                     hostname="example.com",
                     certificate=certificate,
                     related_domains=[],
-                    san_names=["example.com", "sibling.example.com", "SIBLING.EXAMPLE.COM", "sibling.example.com."],
+                    san_names=[
+                        "example.com",
+                        "sibling.example.com",
+                        "SIBLING.EXAMPLE.COM",
+                        "sibling.example.com.",
+                    ],
                     source=_source("crt_sh"),
                 )
             }
@@ -488,7 +526,9 @@ class TestGraphBuilder:
         assert len(sibling_nodes) == 1
         assert sum(1 for e in graph.edges if e.type == EdgeType.SHARES_SAN) == 1
 
-    def test_san_relationships_do_not_create_a_direct_domain_edge_type_not_in_the_model(self) -> None:
+    def test_san_relationships_do_not_create_a_direct_domain_edge_type_not_in_the_model(
+        self,
+    ) -> None:
         """The graph never invents an edge type — sibling relationships only
         ever use SHARES_SAN (raw evidence) and STRUCTURALLY_IDENTICAL_TO
         (the derived inference already part of the committed graph model)."""
@@ -516,7 +556,11 @@ class TestGraphBuilder:
 
         graph = builder.build("a.example", enrichment)
 
-        assert {e.type for e in graph.edges} <= {EdgeType.PRESENTS_CERT, EdgeType.SHARES_SAN, EdgeType.STRUCTURALLY_IDENTICAL_TO}
+        assert {e.type for e in graph.edges} <= {
+            EdgeType.PRESENTS_CERT,
+            EdgeType.SHARES_SAN,
+            EdgeType.STRUCTURALLY_IDENTICAL_TO,
+        }
 
     def test_no_certificate_node_means_no_shares_san_edges_even_with_san_data(self) -> None:
         """crt.sh can return log entries with SAN data but no parseable
@@ -600,7 +644,12 @@ class TestPartialEnrichment:
                     domain_age_days=100,
                     source=_source("rdap"),
                 ),
-                "asn": AsnResult(ip_address="1.2.3.4", asn="AS123", organization="Example Org", source=_source("team_cymru")),
+                "asn": AsnResult(
+                    ip_address="1.2.3.4",
+                    asn="AS123",
+                    organization="Example Org",
+                    source=_source("team_cymru"),
+                ),
                 # certificate_transparency intentionally left None — CT unavailable
             }
         )
@@ -678,4 +727,193 @@ class TestPartialEnrichment:
 
         assert len(graph.nodes) == 1
         assert graph.nodes[0].is_subject is True
+        assert graph.edges == []
+
+
+class TestEvidenceProvenance:
+    """§3/§4 of the relationship-provenance milestone: every node/edge that
+    can be attributed to a provider must expose it, and OBSERVED relationships
+    must be distinguishable from DERIVED ones."""
+
+    def test_subject_node_is_attributed_to_target_not_a_provider(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        graph = builder.build("example.com", _empty_enrichment("example.com"))
+
+        subject = next(n for n in graph.nodes if n.is_subject)
+        assert subject.evidence_source == "target"
+
+    def test_ip_node_and_resolves_to_edge_are_attributed_to_dns(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        enrichment = _empty_enrichment("example.com").model_copy(
+            update={
+                "dns": DnsLookupResult(
+                    hostname="example.com",
+                    records=[DnsRecord(type="A", value="1.2.3.4", ttl=300)],
+                    source=_source("dns_resolver"),
+                )
+            }
+        )
+
+        graph = builder.build("example.com", enrichment)
+
+        ip_node = next(n for n in graph.nodes if n.type == NodeType.IP)
+        resolves_edge = next(e for e in graph.edges if e.type == EdgeType.RESOLVES_TO)
+        assert ip_node.evidence_source == "dns"
+        assert resolves_edge.evidence_source == "dns"
+
+    def test_asn_node_and_announced_by_edge_are_attributed_to_asn(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        enrichment = _empty_enrichment("example.com").model_copy(
+            update={
+                "dns": DnsLookupResult(
+                    hostname="example.com",
+                    records=[DnsRecord(type="A", value="1.2.3.4", ttl=300)],
+                    source=_source("dns_resolver"),
+                ),
+                "asn": AsnResult(
+                    ip_address="1.2.3.4",
+                    asn="AS123",
+                    organization="Example Org",
+                    source=_source("team_cymru"),
+                ),
+            }
+        )
+
+        graph = builder.build("example.com", enrichment)
+
+        asn_node = next(n for n in graph.nodes if n.type == NodeType.ASN)
+        announced_edge = next(e for e in graph.edges if e.type == EdgeType.ANNOUNCED_BY)
+        assert asn_node.evidence_source == "asn"
+        assert announced_edge.evidence_source == "asn"
+
+    def test_registrar_node_and_registered_with_edge_are_attributed_to_rdap(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        enrichment = _empty_enrichment("example.com").model_copy(
+            update={
+                "rdap": RdapResult(
+                    hostname="example.com",
+                    registrar="Example Registrar",
+                    registered_on=None,
+                    domain_age_days=None,
+                    source=_source("rdap"),
+                )
+            }
+        )
+
+        graph = builder.build("example.com", enrichment)
+
+        registrar_node = next(n for n in graph.nodes if n.type == NodeType.REGISTRAR)
+        registered_edge = next(e for e in graph.edges if e.type == EdgeType.REGISTERED_WITH)
+        assert registrar_node.evidence_source == "rdap"
+        assert registered_edge.evidence_source == "rdap"
+
+    def test_nameserver_source_reflects_which_provider_actually_supplied_it(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+
+        from_dns = _empty_enrichment("example.com").model_copy(
+            update={
+                "dns": DnsLookupResult(
+                    hostname="example.com",
+                    records=[DnsRecord(type="NS", value="ns1.example.com", ttl=300)],
+                    source=_source("dns_resolver"),
+                )
+            }
+        )
+        from_rdap = _empty_enrichment("example.com").model_copy(
+            update={
+                "rdap": RdapResult(
+                    hostname="example.com",
+                    registrar=None,
+                    registered_on=None,
+                    domain_age_days=None,
+                    nameservers=["ns1.example.com"],
+                    source=_source("rdap"),
+                )
+            }
+        )
+
+        dns_graph = builder.build("example.com", from_dns)
+        rdap_graph = builder.build("example.com", from_rdap)
+
+        assert (
+            next(n for n in dns_graph.nodes if n.type == NodeType.NAMESERVER).evidence_source
+            == "dns"
+        )
+        assert (
+            next(n for n in rdap_graph.nodes if n.type == NodeType.NAMESERVER).evidence_source
+            == "rdap"
+        )
+
+    def test_certificate_and_shares_san_are_attributed_to_certificate_transparency(self) -> None:
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        certificate = CertificateInfo(
+            issuer="CA",
+            subject="evil-example.xyz",
+            valid_from=_NOW,
+            valid_to=_NOW,
+            serial_number="ABC123",
+            is_self_signed=False,
+            days_until_expiry=74,
+        )
+        enrichment = _empty_enrichment("evil-example.xyz").model_copy(
+            update={
+                "certificate_transparency": CertificateTransparencyResult(
+                    hostname="evil-example.xyz",
+                    certificate=certificate,
+                    related_domains=["evil-example-secure.xyz"],
+                    san_names=["evil-example.xyz", "evil-example-secure.xyz"],
+                    source=_source("crt_sh"),
+                )
+            }
+        )
+
+        graph = builder.build("evil-example.xyz", enrichment)
+
+        cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
+        presents_edge = next(e for e in graph.edges if e.type == EdgeType.PRESENTS_CERT)
+        shares_san_edge = next(e for e in graph.edges if e.type == EdgeType.SHARES_SAN)
+        assert cert_node.evidence_source == "certificate_transparency"
+        assert presents_edge.evidence_source == "certificate_transparency"
+        assert shares_san_edge.evidence_source == "certificate_transparency"
+
+    def test_structurally_identical_to_is_derived_not_observed(self) -> None:
+        """The one place OBSERVED vs DERIVED is most concrete: no provider
+        reports "these two domains are the same operator" directly — it's
+        computed by comparing two separately-observed SHARES_SAN facts."""
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        certificate = CertificateInfo(
+            issuer="CA",
+            subject="evil-example.xyz",
+            valid_from=_NOW,
+            valid_to=_NOW,
+            serial_number="ABC123",
+            is_self_signed=False,
+            days_until_expiry=74,
+        )
+        enrichment = _empty_enrichment("evil-example.xyz").model_copy(
+            update={
+                "certificate_transparency": CertificateTransparencyResult(
+                    hostname="evil-example.xyz",
+                    certificate=certificate,
+                    related_domains=["evil-example-secure.xyz"],
+                    san_names=["evil-example.xyz", "evil-example-secure.xyz"],
+                    source=_source("crt_sh"),
+                )
+            }
+        )
+
+        graph = builder.build("evil-example.xyz", enrichment)
+
+        sibling_edge = next(e for e in graph.edges if e.type == EdgeType.STRUCTURALLY_IDENTICAL_TO)
+        assert sibling_edge.evidence_source == "derived-from-observation"
+        assert sibling_edge.evidence_source != "certificate_transparency"
+
+    def test_absent_evidence_never_fabricates_a_source(self) -> None:
+        """A node/edge this builder never constructs simply doesn't exist —
+        there is no path where evidence_source is invented for a relationship
+        with no backing provider."""
+        builder = GraphBuilder(clock=FixedClock(_NOW))
+        graph = builder.build("example.com", _empty_enrichment("example.com"))
+
+        assert len(graph.nodes) == 1
         assert graph.edges == []

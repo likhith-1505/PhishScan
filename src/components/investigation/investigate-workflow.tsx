@@ -138,6 +138,7 @@ export function InvestigateWorkflow() {
             investigation={investigation}
             onGenerateReport={() => setActiveTab("report")}
             onReinvestigate={handleReinvestigate}
+            onCompare={() => router.push(`/investigate/compare?a=${encodeURIComponent(investigation.id)}`)}
           />
 
           <div className="mt-5">

@@ -163,10 +163,24 @@ component state, never a refetch:
   compact model-evidence metrics. Deliberately not a re-render of the other tabs.
 - **Findings** — the full ranked findings list.
 - **Infrastructure** — the full interactive graph workspace (see the graph note below), including
-  node click *and* edge click: selecting a relationship opens a compact "why are these connected"
-  panel (source → relationship → target) built only from fields the edge actually carries — there is
-  no per-relationship timestamp or source-provider field in the wire contract today, so the panel
-  says that plainly instead of inventing one.
+  node click *and* edge click: selecting a node opens the **Node Inspector** (type/value,
+  first/last observed, incoming/outgoing relationship counts kept separate — never a combined
+  count — suspicious-relationship count, and the real evidence sources backing its relationships);
+  selecting a relationship opens the **Relationship Inspector**, a forensic evidence panel with a
+  source → relation → target diagram, Type/Source/First observed/Last observed straight from the
+  edge's real fields, and certificate evidence (issuer/certificate id/SAN count) when the
+  relationship actually involves one. Both panels show "Not available" for a genuinely absent field
+  rather than inventing one. From the Node Inspector: **Focus** de-emphasizes everything except the
+  target and the selected node while keeping their connecting edges visible; **1-hop** shows only
+  the selected node's direct neighbourhood; **Show path to target** highlights the shortest
+  *observed* path (a single breadth-first search over real edges — nothing more elaborate) from the
+  target to the selected node; a **direction filter** (Both/In/Out) scopes which of the node's own
+  relationships count for these views. None of this ever recomputes the graph's dagre layout —
+  selecting, focusing, or filtering only changes what's drawn, never where anything sits (see
+  `lib/graph-relationships.ts` and `layoutNodes`'s doc comment in `infrastructure-graph.tsx`). A
+  dedicated **target focus** control (distinct from the generic fit-view button) re-centers the
+  camera on the target domain node specifically; **Reset view** restores every node/edge, the
+  default camera, and default filters without ever re-running backend enrichment.
 - **Evidence** — technical evidence, semantic signals, an **evidence timeline** (chronological
   infrastructure observations derived from fields the result already has — registration date,
   certificate issuance, this investigation's own submit/complete time; an event is only ever shown
@@ -178,6 +192,57 @@ component state, never a refetch:
   investigation (via the real `/reports` list, filtered by investigation id), or the generation
   control if not. Report-building logic itself lives only in `ReportPanel`/`ReportBuilder` — never
   duplicated here.
+
+**Graph data integrity.** `lib/graph-layout.ts`'s `sanitizeGraph` filters out duplicate node/edge
+ids and dangling edges (an edge referencing a node id not present in `nodes`) before anything
+reaches dagre/React Flow, and reports what it dropped. When it drops anything, the graph panel
+shows a small "Invalid relationship data" notice instead of crashing the investigation page —
+malformed backend data degrades a single panel, never the whole workspace.
+
+## Investigation comparison
+
+`/investigate/compare` (`InvestigationCompareWorkflow`, `src/components/investigation/investigation-compare.tsx`)
+is a basic two-investigation comparison for the **same target only** — not a general multi-target
+analytics screen. The entry point is the **Compare** button in an opened investigation's header,
+which routes to `/investigate/compare?a=<id>`; with only `a` set, the page is a picker listing other
+investigations of the same target domain from history (`useInvestigationsList`, filtered
+client-side by `targetDomain`); picking one routes to `?a=<id>&b=<id>` and renders the comparison.
+
+The comparison itself is fetched from the real backend endpoint,
+`GET /investigations/{id}/compare/{other_id}` (`useCompareInvestigations`,
+`HttpInvestigationService.compareInvestigations`) — the diff is computed once, server-side, by
+canonical node/edge id, never recomputed or reinterpreted on the frontend. If the two investigations
+are of different domains, the backend rejects with `TARGET_MISMATCH` and the exact message
+"Investigation comparison is only available for the same target." — surfaced verbatim, never
+swallowed or rephrased. **In mock mode** (no backend configured), `MockInvestigationService` computes
+the same diff client-side via `lib/investigation-comparison.ts`'s `compareInvestigationResults` — a
+line-for-line mirror of the backend's `compare_investigations` algorithm, kept only because there is
+no mock comparison endpoint to call, not as a second source of truth for the algorithm itself.
+
+The comparison screen shows the target, earlier/later investigation date-times, a summary line (e.g.
+"+ 2 nodes / + 3 relationships / - 1 relationship", or "No observed infrastructure changes" when the
+diff is empty), four sections — New/Removed Infrastructure, New/Removed Relationships — each item an
+expandable disclosure revealing the real underlying node/edge fields (type, evidence source,
+first-observed timestamp), and a **comparison graph** that reuses the exact same
+`InfrastructureGraph`/`InfrastructureGraphCanvas` components the investigation workspace uses, in a
+new `comparisonMode` that colors nodes/edges by `CHANGE STATUS` — new (emerald), removed (rose,
+dashed), unchanged (neutral) — explicitly labeled as change status, never as a threat/severity
+signal; the comparison graph is the union of the *later* investigation's full graph with whatever
+the diff reports as `removed` (the later graph already contains every `new`/`unchanged` entity, so no
+third graph fetch is needed). An **evidence timeline** below it is derived entirely client-side from
+`addedNodes` that carry a real `firstSeen` — never a fabricated "removed at" event, since no real
+removal timestamp exists to report.
+
+**This shows observed infrastructure differences only. It does not determine whether a change is
+malicious.** That sentence appears verbatim on the comparison screen itself.
+
+**Limitations.** There is no dedicated "export comparison" report — the existing report engine
+builds a report from a single `InvestigationResult`, and extending it to a two-investigation diff
+would mean a second report engine, which this milestone deliberately does not build. Comparison is
+UI-only for now. It also inherits the product's existing session-persistence limitation: both
+repositories are in-memory and process-local, so a comparison is only ever possible between two
+investigations still held in the current backend process's memory (or, in mock mode, the current
+browser tab's client-side cache).
 
 ## Report generation
 
@@ -204,7 +269,9 @@ mode, the frontend itself) — never fabricated report history.
 
 ## A couple of things worth knowing
 
-- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node and a detail panel opens with its relationships, sourced directly from backend metadata; click an edge instead and a relationship-explanation panel opens (source → relationship → target); either selection highlights connected edges and dims everything else. The same canvas powers the homepage preview (mock demonstration data), the example-investigation section, and the full investigate page — just with different sizing and controls enabled.
+- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node for the Node Inspector, click an edge for the Relationship Inspector — see "Investigation workspace & history" above for what each shows. The same canvas (and, in `comparisonMode`, the same components again) powers the homepage preview (mock demonstration data), the example-investigation section, the full investigate page, and the comparison page — just with different sizing, controls, and coloring enabled.
+- **Timestamp semantics — never mixed.** `createdAt` (investigation tracking record) is when the *job* was created; `submittedAt`/`completedAt` (on the result) are when analysis started/finished; a node/edge's `firstSeen`/`lastSeen` are when *that entity's evidence* was actually observed (see `backend/README.md`'s "Infrastructure graph" → "Timestamps"); a certificate's `issuedAt`/`expiresAt` (in its metadata) are the certificate's own validity window, unrelated to when this system observed it. The **graph** (Node/Relationship Inspector) reads `firstSeen`/`lastSeen`. The **evidence timeline** (Evidence tab) reads whichever real timestamps a completed result actually has. The **comparison timeline** reads only `addedNodes[].firstSeen` — never a fabricated "removed at" time, since no real one exists. `retrievedAt`-style provider-call timing is never presented as a creation or registration date anywhere in the UI.
+- **Session-lived persistence.** Both the investigation and report repositories are in-memory and process-local on the backend (and, in mock mode, held only in the current browser tab) — restarting the backend, or reloading the mock service's tab, loses all history, reports, and therefore anything a comparison could reference. There is still no database in this build.
 - **Backend/frontend contract:** `src/types/investigation.ts`'s `InfrastructureNodeType`/`InfrastructureRelation` and the backend's `domain.infrastructure.enums.NodeType`/`EdgeType` are the same vocabulary by construction, not just by convention — a prior lossy translation layer (`NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE`) used to relabel real directed relationships (e.g. an IP's `ANNOUNCED_BY` an ASN) as same-type sibling relationships (`"shares_asn"`) on the wire, which didn't describe what actually happened. It's been removed; the API now serializes `node.type.value`/`edge.type.value` directly, and `backend/tests/test_api_investigations.py` asserts every emitted node/edge type is literally a member of the domain enum, so the two sides can't drift again silently.
 - **Model status:** the current GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" if the result is mock-derived (`isMock: true`) — which is every result today, even when the backend is doing real DNS/RDAP/certificate-transparency/ASN lookups underneath. Infrastructure evidence and the graph it produces can be real independent of that flag.
 - **Dev-mode quirk:** under `next dev` (Turbopack), hard-loading `/investigate?url=...` directly — as opposed to typing a URL and clicking Investigate — can occasionally get stuck on the loading state. It's isolated to that one navigation path in Turbopack's dev server; the normal in-app flow and `next build && next start` are both unaffected. Worth re-checking against newer Next.js releases.

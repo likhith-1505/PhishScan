@@ -77,7 +77,9 @@ class _GraphAccumulator:
         first_seen = _earliest(existing.first_seen, node.first_seen)
         last_seen = _latest(existing.last_seen, node.last_seen)
         if first_seen != existing.first_seen or last_seen != existing.last_seen:
-            existing = existing.model_copy(update={"first_seen": first_seen, "last_seen": last_seen})
+            existing = existing.model_copy(
+                update={"first_seen": first_seen, "last_seen": last_seen}
+            )
             self.nodes[node.id] = existing
         return existing
 
@@ -90,6 +92,7 @@ class _GraphAccumulator:
         *,
         first_seen: datetime | None,
         last_seen: datetime | None = None,
+        evidence_source: str | None = None,
     ) -> None:
         eid = edge_id(source, edge_type, target)
         if eid in self.edges:
@@ -102,6 +105,7 @@ class _GraphAccumulator:
             metadata={"label": label},
             first_seen=first_seen,
             last_seen=last_seen,
+            evidence_source=evidence_source,
         )
 
     def graph(self) -> InfrastructureGraph:
@@ -136,7 +140,6 @@ class GraphBuilder:
         subject_metadata: dict[str, object] = {
             "description": "Domain",
             "canonical_domain": canonical_domain(hostname),
-            "source": "target",
         }
         rdap = enrichment.rdap
         if rdap and rdap.registered_on:
@@ -159,6 +162,7 @@ class GraphBuilder:
                 is_subject=True,
                 first_seen=now,
                 last_seen=None,
+                evidence_source="target",
             )
         )
 
@@ -187,7 +191,9 @@ class GraphBuilder:
             try:
                 address = canonical_ip(raw_address)
             except ValueError:
-                logger.warning("skipping malformed IP literal from DNS", extra={"value": raw_address})
+                logger.warning(
+                    "skipping malformed IP literal from DNS", extra={"value": raw_address}
+                )
                 continue
             if address in ip_nodes_by_address:
                 continue
@@ -198,17 +204,32 @@ class GraphBuilder:
                     id=node_id,
                     type=NodeType.IP,
                     label=address,
-                    metadata={"description": "Hosting IP", "address": address, "version": f"IPv{6 if ':' in address else 4}"},
+                    metadata={
+                        "description": "Hosting IP",
+                        "address": address,
+                        "version": f"IPv{6 if ':' in address else 4}",
+                    },
                     first_seen=observed_at,
                     last_seen=None,
+                    evidence_source="dns",
                 )
             )
-            acc.add_edge(subject_id, node_id, EdgeType.RESOLVES_TO, "resolves to", first_seen=observed_at)
+            acc.add_edge(
+                subject_id,
+                node_id,
+                EdgeType.RESOLVES_TO,
+                "resolves to",
+                first_seen=observed_at,
+                evidence_source="dns",
+            )
 
         return ip_nodes_by_address
 
     def _add_asn_node(
-        self, acc: _GraphAccumulator, ip_nodes_by_address: dict[str, str], enrichment: EnrichmentResult
+        self,
+        acc: _GraphAccumulator,
+        ip_nodes_by_address: dict[str, str],
+        enrichment: EnrichmentResult,
     ) -> None:
         asn = enrichment.asn
         if not asn:
@@ -233,6 +254,7 @@ class GraphBuilder:
                 },
                 first_seen=observed_at,
                 last_seen=None,
+                evidence_source="asn",
             )
         )
 
@@ -244,9 +266,18 @@ class GraphBuilder:
             source_ip = None
         ip_node_id_for_asn = ip_nodes_by_address.get(source_ip) if source_ip else None
         if ip_node_id_for_asn:
-            acc.add_edge(ip_node_id_for_asn, node_id, EdgeType.ANNOUNCED_BY, "announced by", first_seen=observed_at)
+            acc.add_edge(
+                ip_node_id_for_asn,
+                node_id,
+                EdgeType.ANNOUNCED_BY,
+                "announced by",
+                first_seen=observed_at,
+                evidence_source="asn",
+            )
 
-    def _add_registrar_node(self, acc: _GraphAccumulator, subject_id: str, enrichment: EnrichmentResult) -> None:
+    def _add_registrar_node(
+        self, acc: _GraphAccumulator, subject_id: str, enrichment: EnrichmentResult
+    ) -> None:
         rdap = enrichment.rdap
         if not rdap or not rdap.registrar:
             return
@@ -263,20 +294,32 @@ class GraphBuilder:
                 },
                 first_seen=observed_at,
                 last_seen=None,
+                evidence_source="rdap",
             )
         )
-        acc.add_edge(subject_id, node_id, EdgeType.REGISTERED_WITH, "registered with", first_seen=observed_at)
+        acc.add_edge(
+            subject_id,
+            node_id,
+            EdgeType.REGISTERED_WITH,
+            "registered with",
+            first_seen=observed_at,
+            evidence_source="rdap",
+        )
 
-    def _add_nameserver_nodes(self, acc: _GraphAccumulator, subject_id: str, enrichment: EnrichmentResult) -> None:
+    def _add_nameserver_nodes(
+        self, acc: _GraphAccumulator, subject_id: str, enrichment: EnrichmentResult
+    ) -> None:
         dns = enrichment.dns
         rdap = enrichment.rdap
 
         if dns and dns.nameservers:
             hostnames = dns.nameservers
             observed_at = dns.source.retrieved_at if dns.source else None
+            evidence_source = "dns"
         elif rdap and rdap.nameservers:
             hostnames = rdap.nameservers
             observed_at = rdap.source.retrieved_at if rdap.source else None
+            evidence_source = "rdap"
         else:
             return
 
@@ -295,9 +338,17 @@ class GraphBuilder:
                     metadata={"description": "Nameserver"},
                     first_seen=observed_at,
                     last_seen=None,
+                    evidence_source=evidence_source,
                 )
             )
-            acc.add_edge(subject_id, node_id, EdgeType.DELEGATED_TO, "delegated to", first_seen=observed_at)
+            acc.add_edge(
+                subject_id,
+                node_id,
+                EdgeType.DELEGATED_TO,
+                "delegated to",
+                first_seen=observed_at,
+                evidence_source=evidence_source,
+            )
 
     def _add_certificate_and_san_nodes(
         self, acc: _GraphAccumulator, subject_id: str, hostname: str, enrichment: EnrichmentResult
@@ -313,7 +364,9 @@ class GraphBuilder:
         if ct.certificate:
             cert = ct.certificate
             cert_id = certificate_node_id(
-                certificate_id=ct.certificate_id, issuer=cert.issuer, serial_number=cert.serial_number
+                certificate_id=ct.certificate_id,
+                issuer=cert.issuer,
+                serial_number=cert.serial_number,
             )
             retrieved_at = ct.source.retrieved_at if ct.source else None
             if ct.observed_at is not None:
@@ -344,12 +397,22 @@ class GraphBuilder:
                         **({"certificate_id": ct.certificate_id} if ct.certificate_id else {}),
                         **({"wildcard_sans": wildcard_sans} if wildcard_sans else {}),
                     },
-                    severity=SignalSeverity.HIGH_RISK if cert.is_self_signed else SignalSeverity.INFO,
+                    severity=SignalSeverity.HIGH_RISK
+                    if cert.is_self_signed
+                    else SignalSeverity.INFO,
                     first_seen=cert_first_seen,
                     last_seen=cert_last_seen,
+                    evidence_source="certificate_transparency",
                 )
             )
-            acc.add_edge(subject_id, cert_id, EdgeType.PRESENTS_CERT, "presents cert", first_seen=cert_first_seen)
+            acc.add_edge(
+                subject_id,
+                cert_id,
+                EdgeType.PRESENTS_CERT,
+                "presents cert",
+                first_seen=cert_first_seen,
+                evidence_source="certificate_transparency",
+            )
 
         if cert_id is None:
             # No certificate node to be the source of a SHARES_SAN edge —
@@ -379,24 +442,47 @@ class GraphBuilder:
                     id=sibling_id,
                     type=NodeType.DOMAIN,
                     label=name,
-                    metadata={"description": "Related domain (shares TLS certificate SAN)", "canonical_domain": name},
+                    metadata={
+                        "description": "Related domain (shares TLS certificate SAN)",
+                        "canonical_domain": name,
+                    },
                     severity=SignalSeverity.SUSPICIOUS,
                     first_seen=cert_first_seen,
                     last_seen=None,
+                    evidence_source="certificate_transparency",
                 )
             )
-            acc.add_edge(cert_id, sibling_id, EdgeType.SHARES_SAN, "shares SAN", first_seen=cert_first_seen)
+            acc.add_edge(
+                cert_id,
+                sibling_id,
+                EdgeType.SHARES_SAN,
+                "shares SAN",
+                first_seen=cert_first_seen,
+                evidence_source="certificate_transparency",
+            )
             # A derived, higher-level edge kept alongside the raw SHARES_SAN
             # evidence above: FindingEngine and the orchestrator's related-
             # domains panel key off STRUCTURALLY_IDENTICAL_TO specifically
             # (see services/findings/engine.py), so this isn't optional —
             # it's how "two domains present the same certificate" already
             # surfaces as a finding and in the API's relatedDomains field.
+            # Its evidence_source is "derived-from-observation", not
+            # "certificate_transparency": no single provider reports this
+            # relationship directly — it's computed by comparing two
+            # separately-observed SHARES_SAN facts (see the milestone's
+            # OBSERVED-vs-DERIVED product principle).
             acc.add_edge(
-                subject_id, sibling_id, EdgeType.STRUCTURALLY_IDENTICAL_TO, "structurally identical to", first_seen=cert_first_seen
+                subject_id,
+                sibling_id,
+                EdgeType.STRUCTURALLY_IDENTICAL_TO,
+                "structurally identical to",
+                first_seen=cert_first_seen,
+                evidence_source="derived-from-observation",
             )
 
-    def apply_subject_severity(self, graph: InfrastructureGraph, severity: SignalSeverity) -> InfrastructureGraph:
+    def apply_subject_severity(
+        self, graph: InfrastructureGraph, severity: SignalSeverity
+    ) -> InfrastructureGraph:
         """Return a copy of `graph` with the subject domain node's severity set.
 
         Split out from `build()` because the subject node's severity reflects
@@ -404,6 +490,7 @@ class GraphBuilder:
         runs — everything else in the graph is knowable from enrichment alone.
         """
         updated_nodes = [
-            node.model_copy(update={"severity": severity}) if node.is_subject else node for node in graph.nodes
+            node.model_copy(update={"severity": severity}) if node.is_subject else node
+            for node in graph.nodes
         ]
         return graph.model_copy(update={"nodes": updated_nodes})

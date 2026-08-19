@@ -1,5 +1,17 @@
-import { investigationListItemSchema, investigationResultSchema, reportSummarySchema, securityReportSchema } from "@/types/schemas";
-import { InvestigationListItem, InvestigationResult, ReportSummary, SecurityReport } from "@/types/investigation";
+import {
+  investigationComparisonSchema,
+  investigationListItemSchema,
+  investigationResultSchema,
+  reportSummarySchema,
+  securityReportSchema,
+} from "@/types/schemas";
+import {
+  InvestigationComparison,
+  InvestigationListItem,
+  InvestigationResult,
+  ReportSummary,
+  SecurityReport,
+} from "@/types/investigation";
 import { InvestigationService, InvestigationServiceError } from "./investigation-service";
 
 interface ApiErrorBody {
@@ -42,6 +54,13 @@ export class HttpInvestigationService implements InvestigationService {
   async listInvestigations(): Promise<InvestigationListItem[]> {
     const response = await this.request(`${this.baseUrl}/api/v1/investigations`);
     return this.parseJson(response, investigationListItemSchema.array(), "investigation history");
+  }
+
+  async compareInvestigations(investigationId: string, otherId: string): Promise<InvestigationComparison> {
+    const response = await this.request(
+      `${this.baseUrl}/api/v1/investigations/${encodeURIComponent(investigationId)}/compare/${encodeURIComponent(otherId)}`,
+    );
+    return this.parseJson(response, investigationComparisonSchema, "investigation comparison");
   }
 
   async generateReport(investigationId: string): Promise<SecurityReport> {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronLeft, FileText, RotateCcw, SearchCheck } from "lucide-react";
+import { ChevronLeft, FileText, GitCompareArrows, RotateCcw, SearchCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
@@ -15,6 +15,8 @@ interface InvestigationHeaderProps {
   onGenerateReport?: () => void;
   /** Starts a brand-new investigation against the same target URL — a new id, never overwrites this one. */
   onReinvestigate?: () => void;
+  /** Opens the comparison workflow for this investigation — see investigation-compare.tsx. */
+  onCompare?: () => void;
 }
 
 const STATUS_LABEL: Record<InvestigationStatus, string> = {
@@ -32,7 +34,7 @@ const STATUS_LABEL: Record<InvestigationStatus, string> = {
  * Target URL / investigation ID / timestamp / status on the left, the
  * risk-score anchor on the right — asymmetric on purpose.
  */
-export function InvestigationHeader({ investigation, onGenerateReport, onReinvestigate }: InvestigationHeaderProps) {
+export function InvestigationHeader({ investigation, onGenerateReport, onReinvestigate, onCompare }: InvestigationHeaderProps) {
   return (
     <div className="border-b border-border pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -55,6 +57,12 @@ export function InvestigationHeader({ investigation, onGenerateReport, onReinves
             <Button variant="outline" size="sm" onClick={onReinvestigate} className="gap-1.5">
               <RotateCcw className="size-3.5" aria-hidden />
               Re-investigate
+            </Button>
+          ) : null}
+          {onCompare ? (
+            <Button variant="outline" size="sm" onClick={onCompare} className="gap-1.5">
+              <GitCompareArrows className="size-3.5" aria-hidden />
+              Compare
             </Button>
           ) : null}
           {onGenerateReport ? (
