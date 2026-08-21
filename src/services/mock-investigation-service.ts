@@ -32,10 +32,7 @@ export class MockInvestigationService implements InvestigationService {
   }
 
   async investigate(url: string): Promise<InvestigationResult> {
-    // Simulate realistic backend analysis latency. Kept in sync with the
-    // `InvestigationLoading` progress checklist via a shared constant so the
-    // UI never claims a stage finished before this "backend" actually got
-    // there — see lib/investigation-progress.ts.
+    // Simulate realistic backend analysis latency — see lib/investigation-progress.ts.
     await this.delay(MOCK_INVESTIGATION_DURATION_MS);
     const result = generateAndValidateMockInvestigation(url);
     this.cache.set(result.id, result);

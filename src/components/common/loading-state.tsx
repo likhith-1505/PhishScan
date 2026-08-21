@@ -13,7 +13,7 @@ export function LoadingState({ label = "Loading…", description, className }: L
     <div
       role="status"
       aria-live="polite"
-      className={cn("flex flex-col items-center gap-3 rounded-lg border border-border px-6 py-12 text-center", className)}
+      className={cn("flex flex-col items-center gap-3 rounded-md border border-border px-6 py-12 text-center", className)}
     >
       <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden />
       <div className="space-y-1">

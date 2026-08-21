@@ -23,10 +23,13 @@ in reach.
   re-investigating actually work. Model-derived values (risk score, confidence, signal strengths)
   are explicitly labeled "Model assessment · Experimental" wherever they appear — infrastructure
   evidence itself is not.
-- **`/reports`** — a real reports library backed by the backend's report repository: search/filter/
-  sort chrome plus a live list of previously generated reports (target, verdict, findings, generated
-  date), or an honest "No reports yet" state if none exist. Session-lived — see "Report generation"
-  below.
+- **`/reports`** — a real reports library backed by the backend's report repository: real,
+  client-side search (domain/URL/report id), verdict filter, and sort (newest/oldest/highest risk/
+  most findings) — the same discipline `InvestigationWorkspace`'s history table already follows —
+  over a live list of previously generated reports (target, verdict, findings, generated date), or
+  an honest "No reports yet" state if none exist, or "Reports unavailable" if the list itself
+  couldn't be loaded (never silently shown as "no reports" instead). Session-lived — see "Report
+  generation" below.
 - **`/reports/[reportId]`** — a report's preview page: the same structured `SecurityReport` the PDF
   is built from (executive summary, ranked findings, infrastructure graph, technical evidence,
   evidence sources, graph context, recommendation, disclaimers), with a "Download PDF" action.
@@ -379,3 +382,4 @@ mode, the frontend itself) — never fabricated report history.
 - **Backend/frontend contract:** `src/types/investigation.ts`'s `InfrastructureNodeType`/`InfrastructureRelation` and the backend's `domain.infrastructure.enums.NodeType`/`EdgeType` are the same vocabulary by construction, not just by convention — a prior lossy translation layer (`NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE`) used to relabel real directed relationships (e.g. an IP's `ANNOUNCED_BY` an ASN) as same-type sibling relationships (`"shares_asn"`) on the wire, which didn't describe what actually happened. It's been removed; the API now serializes `node.type.value`/`edge.type.value` directly, and `backend/tests/test_api_investigations.py` asserts every emitted node/edge type is literally a member of the domain enum, so the two sides can't drift again silently.
 - **Model status:** the current GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" if the result is mock-derived (`isMock: true`) — which is every result today, even when the backend is doing real DNS/RDAP/certificate-transparency/ASN lookups underneath. Infrastructure evidence and the graph it produces can be real independent of that flag.
 - **Dev-mode quirk:** under `next dev` (Turbopack), hard-loading `/investigate?url=...` directly — as opposed to typing a URL and clicking Investigate — can occasionally get stuck on the loading state. It's isolated to that one navigation path in Turbopack's dev server; the normal in-app flow and `next build && next start` are both unaffected. Worth re-checking against newer Next.js releases.
+- **Honest in-progress state.** `InvestigationLoading` (the "Investigating…" card shown while a submission is in flight) no longer paces a fabricated "Resolving infrastructure / Analyzing certificates / ..." checklist against a fixed timer. That pacing was only ever honest for `MockInvestigationService`'s own known, fixed delay — the component has no way to know whether mock or the real backend is running, and a real backend's DNS/RDAP/CT/ASN calls each take a genuinely unpredictable amount of time (seconds, sometimes — CT lookups in particular). It now shows a neutral "Investigating {target}" state with a real elapsed-seconds counter — the one thing that state can say honestly.

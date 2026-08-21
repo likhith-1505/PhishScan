@@ -1,14 +1,60 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { FileText, Search, SlidersHorizontal, ArrowDownUp, Eye, Download } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FileText, Search, Eye, Download } from "lucide-react";
 import { EmptyState } from "@/components/common/empty-state";
+import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { InlineSpinner } from "@/components/common/loading-state";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
+import { ReportSummary, RiskCategory } from "@/types/investigation";
+
+type RiskFilter = "all" | RiskCategory;
+const RISK_FILTERS: { value: RiskFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: RiskCategory.Critical, label: "Critical" },
+  { value: RiskCategory.HighRisk, label: "High" },
+  { value: RiskCategory.Suspicious, label: "Suspicious" },
+  { value: RiskCategory.Low, label: "Low" },
+];
+
+type SortOrder = "newest" | "oldest" | "risk" | "findings";
+const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "risk", label: "Highest risk" },
+  { value: "findings", label: "Most findings" },
+];
+
+function matchesQuery(item: ReportSummary, query: string): boolean {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return (
+    item.domain.toLowerCase().includes(q) ||
+    item.targetUrl.toLowerCase().includes(q) ||
+    item.reportId.toLowerCase().includes(q)
+  );
+}
+
+function sortItems(items: ReportSummary[], order: SortOrder): ReportSummary[] {
+  const sorted = [...items];
+  switch (order) {
+    case "oldest":
+      return sorted.sort((a, b) => new Date(a.generatedAt).getTime() - new Date(b.generatedAt).getTime());
+    case "risk":
+      // A report without a risk score sorts to the bottom rather than being
+      // dropped — never invent a score to compare with.
+      return sorted.sort((a, b) => (b.riskScore ?? -1) - (a.riskScore ?? -1));
+    case "findings":
+      return sorted.sort((a, b) => b.findingsCount - a.findingsCount);
+    case "newest":
+    default:
+      return sorted.sort((a, b) => new Date(b.generatedAt).getTime() - new Date(a.generatedAt).getTime());
+  }
+}
 
 /**
  * The Reports library's data-bearing half — split out from `page.tsx` (a
@@ -17,10 +63,27 @@ import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
  * in-memory `ReportRepository` (or the mock service's own in-memory store)
  * — reports are session-lived, not permanently persisted; see
  * `backend/README.md`.
+ *
+ * Search/filter/sort are real, client-side operations over the already-
+ * fetched report list — the same discipline `InvestigationWorkspace`'s
+ * history table already follows. A previous version of this component
+ * rendered these as permanently-disabled stub inputs; a control that's
+ * shown but can never do anything is worse than no control, so this
+ * either works for real or doesn't exist.
  */
 export function ReportsLibrary() {
-  const { data: reports, isPending } = useReportsList();
+  const { data: reports, isPending, isError } = useReportsList();
   const { mutate: download, isPending: isDownloading, variables: downloadingId } = useDownloadReport();
+  const [query, setQuery] = useState("");
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+
+  const filtered = useMemo(() => {
+    const items = reports ?? [];
+    const byQuery = items.filter((item) => matchesQuery(item, query));
+    const byRisk = riskFilter === "all" ? byQuery : byQuery.filter((item) => item.verdict === riskFilter);
+    return sortItems(byRisk, sortOrder);
+  }, [reports, query, riskFilter, sortOrder]);
 
   return (
     <>
@@ -29,19 +92,36 @@ export function ReportsLibrary() {
           <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
           <input
             type="text"
-            disabled
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder="Search reports by domain or ID"
-            className="h-9 w-full rounded-sm border border-border bg-muted/30 pr-3 pl-8 text-sm text-muted-foreground placeholder:text-muted-foreground/70 disabled:cursor-not-allowed"
+            className="h-9 w-full rounded-sm border border-border bg-card pr-3 pl-8 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
           />
         </div>
-        <Button variant="outline" size="sm" disabled className="gap-1.5 text-muted-foreground">
-          <SlidersHorizontal className="size-3.5" aria-hidden />
-          Filter
-        </Button>
-        <Button variant="outline" size="sm" disabled className="gap-1.5 text-muted-foreground">
-          <ArrowDownUp className="size-3.5" aria-hidden />
-          Sort
-        </Button>
+        <select
+          value={riskFilter}
+          onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
+          className="h-9 rounded-sm border border-border bg-card px-2.5 text-sm text-foreground"
+          aria-label="Filter by verdict"
+        >
+          {RISK_FILTERS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+          className="h-9 rounded-sm border border-border bg-card px-2.5 text-sm text-foreground"
+          aria-label="Sort reports"
+        >
+          {SORT_OPTIONS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="mt-4 overflow-hidden rounded-md border border-border">
@@ -57,18 +137,29 @@ export function ReportsLibrary() {
           <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
             <InlineSpinner /> Loading reports…
           </div>
-        ) : !reports || reports.length === 0 ? (
+        ) : isError ? (
+          <div className="px-4 py-6">
+            <ErrorState
+              title="Reports unavailable"
+              description="The reports list couldn't be loaded. Please try again."
+            />
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="px-4 py-6">
             <EmptyState
               variant="inline"
               icon={<FileText className="size-4" aria-hidden />}
-              title="No reports yet"
-              description="Reports are generated from a completed investigation. Run one, then generate a report from its results page."
+              title={reports && reports.length > 0 ? "No matching reports" : "No reports yet"}
+              description={
+                reports && reports.length > 0
+                  ? "Try a different search term or filter."
+                  : "Reports are generated from a completed investigation. Run one, then generate a report from its results page."
+              }
             />
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {reports.map((report) => {
+            {filtered.map((report) => {
               const risk = RISK_CATEGORY_DISPLAY[report.verdict];
               return (
                 <div

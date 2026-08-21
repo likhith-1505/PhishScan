@@ -2,12 +2,13 @@
 
 import { use } from "react";
 import Link from "next/link";
-import { ChevronLeft, Download, FileText, ShieldHalf } from "lucide-react";
+import { ChevronLeft, Download, ShieldHalf } from "lucide-react";
 import { Container } from "@/components/layout/container";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
+import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
@@ -47,12 +48,11 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
   if (isError || !report) {
     return (
       <Container className="py-10">
-        <EmptyState
-          icon={<FileText className="size-4" aria-hidden />}
+        <ErrorState
           title="Report not found"
           description="This report doesn't exist, or is no longer available."
           action={
-            <Button asChild size="sm">
+            <Button asChild variant="outline" size="sm">
               <Link href="/reports">Back to reports</Link>
             </Button>
           }

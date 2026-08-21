@@ -18,10 +18,10 @@ interface ReportPanelProps {
  * Lets the user generate a security assessment report for a completed
  * investigation. Generation is a single, synchronous request — there is no
  * real per-stage backend progress to report, so the pending state is a
- * plain activity indicator rather than a fabricated checklist (contrast
- * with `InvestigationLoading`, whose stages are paced against a real,
- * known mock-service delay). On success, the user lands on the report's
- * own preview page at `/reports/[reportId]`.
+ * plain activity indicator rather than a fabricated checklist. Same
+ * discipline `InvestigationLoading` follows for the investigation itself.
+ * On success, the user lands on the report's own preview page at
+ * `/reports/[reportId]`.
  */
 export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
   const router = useRouter();
