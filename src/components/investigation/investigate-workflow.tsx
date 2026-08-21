@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Container } from "@/components/layout/container";
@@ -18,7 +18,10 @@ import { ReportTab } from "@/components/investigation/report-tab";
 import { InvestigationLoading } from "@/components/investigation/investigation-loading";
 import { InvestigationError } from "@/components/investigation/investigation-error";
 import { LoadingState } from "@/components/common/loading-state";
+import { ConfirmDialog, useConfirmDialog } from "@/components/common/confirm-dialog";
 import { useInvestigateUrl, useInvestigation } from "@/hooks/use-investigation";
+import { usePreferences } from "@/hooks/use-preferences";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 import { extractHostnameGuess } from "@/lib/url";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -46,14 +49,16 @@ function isInvestigationTab(value: string | null): value is InvestigationTab {
 export function InvestigateWorkflow() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { preferences } = usePreferences();
   const { mutate, data: submittedResult, isPending, isError, error, reset } = useInvestigateUrl();
   const submittedUrl = useRef<string | null>(null);
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTabState] = useState<InvestigationTab>(() =>
-    isInvestigationTab(tabParam) ? tabParam : "overview",
+    isInvestigationTab(tabParam) ? tabParam : preferences.investigation.postInvestigationTab,
   );
   const [focusRequest, setFocusRequest] = useState<GraphFocusRequest | null>(null);
   const focusRequestSequence = useRef(0);
+  const reinvestigateDialog = useConfirmDialog();
 
   const urlParam = searchParams.get("url");
   const idParam = searchParams.get("id");
@@ -81,7 +86,7 @@ export function InvestigateWorkflow() {
   const [lastKey, setLastKey] = useState(investigationKey);
   if (investigationKey !== lastKey) {
     setLastKey(investigationKey);
-    setActiveTabState("overview");
+    setActiveTabState(preferences.investigation.postInvestigationTab);
   }
 
   const { data: reopenedResult, isPending: isReopening } = useInvestigation(idParam ?? undefined);
@@ -127,8 +132,47 @@ export function InvestigateWorkflow() {
 
   function handleReinvestigate() {
     if (!investigation) return;
+    if (preferences.investigation.reinvestigationBehavior === "confirm") {
+      reinvestigateDialog.requestConfirm();
+      return;
+    }
     handleSubmit(investigation.url);
   }
+
+  // "Focus graph" and "Generate report" (Settings → General's keyboard
+  // shortcuts, and the command palette) are only ever available while an
+  // investigation is actually open — registering them here, gated on
+  // `investigation`, is what makes the `g`/`r` shortcuts silently do
+  // nothing everywhere else (see `global-shortcuts.tsx`) without a second,
+  // separate "is this route active" check. Both mirror exactly what the
+  // header's own buttons already do — switch tabs, never a hidden extra
+  // action — see `InvestigationHeader`'s `onGenerateReport`.
+  const workflowCommands = useMemo(
+    () =>
+      investigation
+        ? [
+            {
+              id: "focus-graph",
+              label: "Focus graph",
+              group: "Investigate",
+              shortcut: "G",
+              keywords: ["infrastructure", "graph"],
+              run: () => setActiveTab("infrastructure"),
+            },
+            {
+              id: "generate-report",
+              label: "Generate report",
+              group: "Investigate",
+              shortcut: "R",
+              keywords: ["report", "pdf"],
+              run: () => setActiveTab("report"),
+            },
+          ]
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [investigation],
+  );
+  useRegisterCommands("investigate-workflow", workflowCommands);
 
   /**
    * §7 of the Evidence & Assessment Center: an evidence row's "View on
@@ -193,7 +237,11 @@ export function InvestigateWorkflow() {
         >
           <InvestigationHeader
             investigation={investigation}
-            onGenerateReport={() => setActiveTab("report")}
+            // Hidden once the Report tab is already active — clicking it
+            // there would just re-select the tab you're already looking
+            // at. A genuine QOL fix found during this milestone's audit,
+            // not a new feature.
+            onGenerateReport={activeTab === "report" ? undefined : () => setActiveTab("report")}
             onReinvestigate={handleReinvestigate}
             onCompare={() => router.push(`/investigate/compare?a=${encodeURIComponent(investigation.id)}`)}
           />
@@ -240,6 +288,17 @@ export function InvestigateWorkflow() {
             </div>
           </div>
         </motion.div>
+      ) : null}
+
+      {investigation ? (
+        <ConfirmDialog
+          open={reinvestigateDialog.open}
+          onOpenChange={reinvestigateDialog.onOpenChange}
+          title="Re-investigate this target?"
+          description={`This starts a brand-new investigation of ${investigation.url} with a new investigation id. The current investigation is kept — it isn't overwritten or removed.`}
+          confirmLabel="Re-investigate"
+          onConfirm={() => handleSubmit(investigation.url)}
+        />
       ) : null}
     </Container>
   );

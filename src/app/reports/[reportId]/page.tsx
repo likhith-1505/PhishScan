@@ -10,6 +10,7 @@ import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
+import { CopyButton } from "@/components/common/copy-button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
@@ -86,9 +87,15 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
         <div className="space-y-3.5">
           <p className="text-eyebrow">Security Investigation Report</p>
           <div>
-            <p className="text-technical text-sm break-all sm:text-base">{report.metadata.domain}</p>
+            <p className="flex items-center gap-1.5 text-technical text-sm break-all sm:text-base">
+              {report.metadata.domain}
+              <CopyButton value={report.metadata.domain} label="domain" />
+            </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-technical text-xs text-muted-foreground">{report.metadata.reportId}</span>
+              <span className="flex items-center gap-1 text-technical text-xs text-muted-foreground">
+                {report.metadata.reportId}
+                <CopyButton value={report.metadata.reportId} label="report ID" />
+              </span>
               <span className="text-muted-foreground/40" aria-hidden>
                 ·
               </span>

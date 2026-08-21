@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Fingerprint, Network, Search, ShieldCheck, Waypoints } from "lucide-react";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
@@ -8,8 +8,10 @@ import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { InlineSpinner } from "@/components/common/loading-state";
+import { CopyButton } from "@/components/common/copy-button";
 import { useInvestigationsList } from "@/hooks/use-investigation";
 import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
+import { usePreferences } from "@/hooks/use-preferences";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -76,11 +78,26 @@ interface InvestigationWorkspaceProps {
  */
 export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWorkspaceProps) {
   const { data: investigations, isPending, isError } = useInvestigationsList();
+  const { preferences, updateGeneral } = usePreferences();
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+  const [sortOrder, setSortOrder] = useState<SortOrder>(preferences.investigation.historySort);
   const searchRef = useRef<HTMLInputElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
   useSlashToFocus(searchRef);
+
+  // Settings → General's "Default landing behavior": the page itself is
+  // unchanged (it always shows both the input and the history together —
+  // see the module doc comment), only whether it draws attention to the
+  // history section on load. Runs once per mount, not on every preference
+  // change, since re-scrolling out from under the user mid-session would
+  // be surprising.
+  useEffect(() => {
+    if (preferences.general.landingBehavior === "history") {
+      historyRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const filtered = useMemo(() => {
     const items = investigations ?? [];
@@ -99,7 +116,17 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
 
       <div className="mt-7 max-w-2xl">
         <p className="text-metadata">Target URL</p>
-        <UrlInputForm onSubmit={onSubmit} isLoading={isLoading} variant="compact" className="mt-2" />
+        <UrlInputForm
+          onSubmit={onSubmit}
+          isLoading={isLoading}
+          variant="compact"
+          className="mt-2"
+          autoFocus={preferences.general.autoFocusUrlInput}
+          defaultValue={preferences.general.rememberLastUrlInput ? preferences.general.lastUrlInput : ""}
+          onBlurValue={(value) => {
+            if (preferences.general.rememberLastUrlInput) updateGeneral({ lastUrlInput: value });
+          }}
+        />
       </div>
 
       <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-border bg-border sm:grid-cols-4">
@@ -111,7 +138,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
         ))}
       </div>
 
-      <div className="mt-10 border-t border-border pt-8">
+      <div id="history" ref={historyRef} className="mt-10 scroll-mt-20 border-t border-border pt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-metadata">Investigations</p>
           {investigations && investigations.length > 0 ? (
@@ -200,7 +227,10 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
                   >
                     <div className="min-w-0 sm:col-span-1">
                       <p className="text-technical truncate text-sm">{item.targetDomain}</p>
-                      <p className="text-technical text-xs text-muted-foreground">{item.id}</p>
+                      <p className="flex items-center gap-1 text-technical text-xs text-muted-foreground">
+                        {item.id}
+                        <CopyButton value={item.id} label="investigation ID" />
+                      </p>
                     </div>
                     {risk ? (
                       <StatusBadge display={risk} size="sm" />

@@ -6,6 +6,7 @@ import { ChevronsUpDown, Terminal } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
+import { CopyButton } from "@/components/common/copy-button";
 import { formatDate, NOT_AVAILABLE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { InvestigationResult } from "@/types/investigation";
@@ -18,6 +19,8 @@ interface TechnicalAnalysisProps {
 interface FieldRow {
   label: string;
   value: string | undefined;
+  /** Only set for a plain, single identifier — a composite/formatted string (e.g. "AS123 — Provider") isn't a meaningful single copy target. */
+  copyLabel?: string;
 }
 
 /** Collapsible, structured technical detail. Only ever shows fields that exist — never a fabricated value. */
@@ -29,8 +32,8 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
   const nameservers = dnsRecords.filter((r) => r.type === "NS").map((r) => r.value);
 
   const rows: FieldRow[] = [
-    { label: "Domain", value: investigation.domain },
-    { label: "IP address", value: infrastructure.ipAddress },
+    { label: "Domain", value: investigation.domain, copyLabel: "domain" },
+    { label: "IP address", value: infrastructure.ipAddress, copyLabel: "IP address" },
     { label: "ASN", value: infrastructure.asn && infrastructure.asnOrganization ? `${infrastructure.asn} — ${infrastructure.asnOrganization}` : infrastructure.asn },
     { label: "Registrar", value: infrastructure.registrar },
     { label: "Nameservers", value: nameservers.length > 0 ? nameservers.join(", ") : undefined },
@@ -91,11 +94,12 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
                   <dt className="text-sm text-muted-foreground">{row.label}</dt>
                   <dd
                     className={cn(
-                      "text-right font-mono text-sm",
+                      "flex items-center gap-1 text-right font-mono text-sm",
                       row.value ? "text-foreground" : "text-muted-foreground italic",
                     )}
                   >
                     {row.value ?? NOT_AVAILABLE}
+                    {row.value && row.copyLabel ? <CopyButton value={row.value} label={row.copyLabel} /> : null}
                   </dd>
                 </div>
               ))}

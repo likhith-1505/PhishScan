@@ -1,13 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText } from "lucide-react";
+import Link from "next/link";
+import { Eye, FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/common/section-header";
 import { InlineSpinner } from "@/components/common/loading-state";
 import { ErrorState } from "@/components/common/error-state";
 import { useGenerateReport } from "@/hooks/use-investigation";
+import { usePreferences } from "@/hooks/use-preferences";
+import { SecurityReport } from "@/types/investigation";
 
 interface ReportPanelProps {
   investigationId: string;
@@ -20,16 +24,29 @@ interface ReportPanelProps {
  * real per-stage backend progress to report, so the pending state is a
  * plain activity indicator rather than a fabricated checklist. Same
  * discipline `InvestigationLoading` follows for the investigation itself.
- * On success, the user lands on the report's own preview page at
- * `/reports/[reportId]`.
+ *
+ * What happens on success is Settings → Reports' "After generating a
+ * report" preference: either navigate straight to the report's own preview
+ * page at `/reports/[reportId]` (the long-standing default), or stay right
+ * here with a "View report" affordance — a real behavior difference, not a
+ * cosmetic one.
  */
 export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
   const router = useRouter();
+  const { preferences } = usePreferences();
   const { mutate, isPending, isError, error, reset } = useGenerateReport();
+  const [generated, setGenerated] = useState<SecurityReport | null>(null);
 
   function handleGenerate() {
+    setGenerated(null);
     mutate(investigationId, {
-      onSuccess: (report) => router.push(`/reports/${report.metadata.reportId}`),
+      onSuccess: (report) => {
+        if (preferences.reports.postGenerationBehavior === "stay") {
+          setGenerated(report);
+        } else {
+          router.push(`/reports/${report.metadata.reportId}`);
+        }
+      },
     });
   }
 
@@ -67,10 +84,20 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
                 <dd className="text-technical text-sm">{domain}</dd>
               </div>
             </dl>
-            <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5 sm:shrink-0">
-              {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
-              {isPending ? "Generating report…" : "Generate report"}
-            </Button>
+            <div className="flex items-center gap-2 sm:shrink-0">
+              {generated ? (
+                <Button asChild variant="outline" size="default" className="gap-1.5">
+                  <Link href={`/reports/${generated.metadata.reportId}`}>
+                    <Eye className="size-3.5" aria-hidden />
+                    View report
+                  </Link>
+                </Button>
+              ) : null}
+              <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5">
+                {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
+                {isPending ? "Generating report…" : generated ? "Regenerate report" : "Generate report"}
+              </Button>
+            </div>
           </div>
         )}
       </div>

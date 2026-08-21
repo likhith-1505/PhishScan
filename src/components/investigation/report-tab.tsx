@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { InlineSpinner } from "@/components/common/loading-state";
+import { CopyButton } from "@/components/common/copy-button";
 import { ReportPanel } from "@/components/investigation/report-panel";
 import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
 import { formatDateTime } from "@/lib/format";
@@ -65,7 +66,10 @@ export function ReportTab({ investigationId, domain }: ReportTabProps) {
         </div>
         <div className="col-span-2">
           <dt className="text-metadata">Report ID</dt>
-          <dd className="text-technical mt-1 truncate text-sm">{existing.reportId}</dd>
+          <dd className="flex items-center gap-1 text-technical mt-1 truncate text-sm">
+            {existing.reportId}
+            <CopyButton value={existing.reportId} label="report ID" />
+          </dd>
         </div>
       </dl>
       <div className="mt-5 flex flex-wrap gap-2">

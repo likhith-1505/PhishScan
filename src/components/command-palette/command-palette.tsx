@@ -1,0 +1,145 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { Command, useCommandRegistry } from "@/hooks/use-command-registry";
+
+function matches(command: Command, query: string): boolean {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  if (command.label.toLowerCase().includes(q)) return true;
+  if (command.group.toLowerCase().includes(q)) return true;
+  return command.keywords?.some((k) => k.toLowerCase().includes(q)) ?? false;
+}
+
+/**
+ * Cmd/Ctrl+K command palette. Reads its list from `useCommandRegistry` —
+ * the same registry the N/G/R shortcuts run commands through — so an
+ * action only ever appears here while it's genuinely executable right
+ * now; there is no separate, potentially-stale list of "things the
+ * palette can do". Hand-rolled rather than a component library: fuzzy
+ * substring filtering, arrow-key navigation, and Enter/Escape are the
+ * whole feature, and Radix's `Dialog` already provides the modal
+ * mechanics (focus trap, Escape-to-close, overlay click) for free.
+ */
+export function CommandPalette() {
+  const { commands } = useCommandRegistry();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const filtered = useMemo(() => commands.filter((c) => matches(c, query)), [commands, query]);
+
+  // Reset the highlighted row whenever the visible list changes (a new
+  // query, the palette re-opening) — during render, the same pattern
+  // `investigate-workflow.tsx` and `infrastructure-graph.tsx` already use
+  // for "reset derived state when an input changes", rather than an extra
+  // effect + render round-trip.
+  const [lastFilteredKey, setLastFilteredKey] = useState<string>("");
+  const filteredKey = `${open}:${query}:${filtered.length}`;
+  if (filteredKey !== lastFilteredKey) {
+    setLastFilteredKey(filteredKey);
+    setActiveIndex(0);
+  }
+
+  function runAndClose(command: Command) {
+    setOpen(false);
+    setQuery("");
+    command.run();
+  }
+
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.min(prev + 1, Math.max(filtered.length - 1, 0)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.max(prev - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const command = filtered[activeIndex];
+      if (command) runAndClose(command);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className="top-[18%] max-w-lg -translate-y-0 gap-0 p-0"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          inputRef.current?.focus();
+        }}
+        aria-label="Command palette"
+      >
+        <div className="flex items-center gap-2 border-b border-border px-3.5 py-2.5">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Type a command…"
+            aria-label="Search commands"
+            className="h-8 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+          />
+          <kbd className="text-technical shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            Esc
+          </kbd>
+        </div>
+
+        <div role="listbox" aria-label="Commands" className="max-h-80 overflow-y-auto p-1.5">
+          {filtered.length === 0 ? (
+            <p className="px-2.5 py-6 text-center text-sm text-muted-foreground">No matching commands.</p>
+          ) : (
+            filtered.map((command, index) => (
+              <button
+                key={command.id}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => runAndClose(command)}
+                className={cn(
+                  "flex w-full items-center justify-between gap-3 rounded-sm px-2.5 py-2 text-left text-sm transition-colors",
+                  index === activeIndex ? "bg-muted text-foreground" : "text-foreground",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{command.label}</span>
+                </span>
+                {command.shortcut ? (
+                  <kbd className="text-technical shrink-0 rounded-sm border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {command.shortcut}
+                  </kbd>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -2,6 +2,7 @@ import { Server } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { Badge } from "@/components/ui/badge";
+import { CopyButton } from "@/components/common/copy-button";
 import { DnsRecord } from "@/types/investigation";
 
 interface DnsPanelProps {
@@ -28,7 +29,12 @@ export function DnsPanel({ records }: DnsPanelProps) {
                 <td className="py-2.5 pr-4">
                   <Badge variant="outline" className="font-mono">{record.type}</Badge>
                 </td>
-                <td className="py-2.5 pr-4 font-mono text-foreground">{record.value}</td>
+                <td className="py-2.5 pr-4">
+                  <span className="inline-flex items-center gap-1 font-mono text-foreground">
+                    {record.value}
+                    <CopyButton value={record.value} label={`${record.type} record value`} />
+                  </span>
+                </td>
                 <td className="py-2.5 font-mono text-muted-foreground">{record.ttl}s</td>
               </tr>
             ))}

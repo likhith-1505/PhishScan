@@ -7,8 +7,10 @@ import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { InlineSpinner } from "@/components/common/loading-state";
+import { CopyButton } from "@/components/common/copy-button";
 import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
 import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
+import { usePreferences } from "@/hooks/use-preferences";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { ReportSummary, RiskCategory } from "@/types/investigation";
@@ -75,9 +77,10 @@ function sortItems(items: ReportSummary[], order: SortOrder): ReportSummary[] {
 export function ReportsLibrary() {
   const { data: reports, isPending, isError } = useReportsList();
   const { mutate: download, isPending: isDownloading, variables: downloadingId } = useDownloadReport();
+  const { preferences } = usePreferences();
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+  const [sortOrder, setSortOrder] = useState<SortOrder>(preferences.reports.librarySort);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashToFocus(searchRef);
 
@@ -173,7 +176,10 @@ export function ReportsLibrary() {
                 >
                   <div className="min-w-0 sm:col-span-1">
                     <p className="text-technical truncate text-sm">{report.domain}</p>
-                    <p className="text-technical text-xs text-muted-foreground">{report.reportId}</p>
+                    <p className="flex items-center gap-1 text-technical text-xs text-muted-foreground">
+                      {report.reportId}
+                      <CopyButton value={report.reportId} label="report ID" />
+                    </p>
                   </div>
                   <StatusBadge display={risk} size="sm" />
                   <span className="text-sm text-foreground">{report.findingsCount}</span>

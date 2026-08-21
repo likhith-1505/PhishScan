@@ -1,12 +1,13 @@
 "use client";
 
 import { ArrowRight, Search } from "lucide-react";
-import { FormEvent, useId, useState } from "react";
+import { FormEvent, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InlineSpinner } from "@/components/common/loading-state";
 import { parseInvestigationUrl } from "@/lib/validation";
 import { cn } from "@/lib/utils";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 
 interface UrlInputFormProps {
   onSubmit: (url: string) => void;
@@ -16,6 +17,10 @@ interface UrlInputFormProps {
   /** "dark" renders against a dark backdrop (e.g. the homepage hero) without relying on a global theme toggle. */
   tone?: "light" | "dark";
   className?: string;
+  /** Focuses the field as soon as it mounts — Settings → General's "Auto-focus the URL field". */
+  autoFocus?: boolean;
+  /** Called with the field's current value on blur — how Settings → General's "Remember last input" persists what was typed without writing on every keystroke. */
+  onBlurValue?: (value: string) => void;
 }
 
 /**
@@ -29,6 +34,8 @@ export function UrlInputForm({
   variant = "hero",
   tone = "light",
   className,
+  autoFocus = false,
+  onBlurValue,
 }: UrlInputFormProps) {
   const [value, setValue] = useState(defaultValue);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +44,25 @@ export function UrlInputForm({
   const errorId = useId();
   const dark = tone === "dark";
   const isHero = variant === "hero";
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Registered while this form is mounted — see the command palette's
+  // "Focus URL input" entry and the doc comment on `useRegisterCommands`.
+  // Only one `UrlInputForm` is ever mounted on `/investigate` at a time
+  // (the workspace's, or the post-submission compact one), so there's
+  // never a race over which instance the command should focus.
+  const commands = useMemo(
+    () => [
+      {
+        id: "focus-url-input",
+        label: "Focus URL input",
+        group: "Investigate",
+        run: () => inputRef.current?.focus(),
+      },
+    ],
+    [],
+  );
+  useRegisterCommands("url-input-form", commands);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,17 +109,22 @@ export function UrlInputForm({
           />
           <Input
             id={inputId}
+            ref={inputRef}
             type="text"
             inputMode="url"
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
+            autoFocus={autoFocus}
             placeholder="https://example.com/login"
             value={value}
             onChange={(event) => setValue(event.target.value)}
             onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false);
+              onBlurValue?.(value);
+            }}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
             className={cn(

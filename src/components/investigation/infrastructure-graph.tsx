@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -58,6 +58,8 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
 import { CopyButton } from "@/components/common/copy-button";
+import { usePreferences } from "@/hooks/use-preferences";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 import {
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
@@ -136,6 +138,8 @@ type GraphNodeData = {
   dimmed?: boolean;
   /** On the shortest observed path currently highlighted toward the target. */
   onHighlightedPath?: boolean;
+  /** Settings → Graph's "Show node labels" — defaults to `true`; see `GraphCanvasInner`. */
+  showLabel?: boolean;
 };
 
 function severityDisplayFor(severity: SignalSeverity | RiskCategory | undefined) {
@@ -202,9 +206,11 @@ const InfraNode = memo(function InfraNode({ data, selected }: NodeProps<GraphNod
           <Icon className="size-3.5" aria-hidden />
         </span>
         <div className="min-w-0">
-          <p className={cn("truncate font-mono text-foreground", data.isSubject ? "text-[13px] font-semibold" : "text-xs font-medium")}>
-            {data.label}
-          </p>
+          {data.showLabel === false ? null : (
+            <p className={cn("truncate font-mono text-foreground", data.isSubject ? "text-[13px] font-semibold" : "text-xs font-medium")}>
+              {data.label}
+            </p>
+          )}
           <p className="truncate text-[10.5px] text-muted-foreground">{data.meta ?? NODE_TYPE_LABEL[data.nodeType]}</p>
         </div>
       </div>
@@ -267,6 +273,8 @@ interface EdgeVisualOptions {
   oneHopEdgeIds: Set<string>;
   pathEdgeIds: Set<string>;
   changeStatus?: Map<string, ChangeStatus>;
+  /** Settings → Graph's "Show relationship provenance" — appends the edge's evidence source to its label, e.g. "Resolves to · DNS". Defaults to `true`. */
+  showProvenance?: boolean;
 }
 
 /**
@@ -280,7 +288,7 @@ interface EdgeVisualOptions {
  * why re-layout must stay decoupled from all of this.
  */
 function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions): Edge[] {
-  const { selectedNodeId, directionFilter, viewMode, oneHopEdgeIds, pathEdgeIds, changeStatus } = options;
+  const { selectedNodeId, directionFilter, viewMode, oneHopEdgeIds, pathEdgeIds, changeStatus, showProvenance = true } = options;
   const showAllLabels = graph.edges.length <= 10;
 
   return graph.edges.map((edge) => {
@@ -307,14 +315,17 @@ function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions):
     const showLabel = isConnected || onPath || showAllLabels;
     const strokeColor = onPath ? "var(--color-sky-500)" : (statusColor ?? (isConnected ? "var(--brand)" : "var(--border)"));
 
+    // The backend doesn't always attach an explicit human-readable label to
+    // an edge — fall back to a formatted version of the relation type it
+    // did return, never an invented relationship (see lib/graph-labels.ts).
+    const relationLabel = edge.label ?? RELATION_LABEL[edge.relation];
+    const provenanceSuffix = showProvenance && edge.evidenceSource ? ` · ${sourceLabel(edge.evidenceSource)}` : "";
+
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      // The backend doesn't always attach an explicit human-readable label to
-      // an edge — fall back to a formatted version of the relation type it
-      // did return, never an invented relationship (see lib/graph-labels.ts).
-      label: showLabel ? (edge.label ?? RELATION_LABEL[edge.relation]) : undefined,
+      label: showLabel ? `${relationLabel}${provenanceSuffix}` : undefined,
       labelStyle: { fontSize: 10, fill: isConnected || onPath ? "var(--brand)" : "var(--muted-foreground)" },
       labelBgStyle: { fill: "var(--card)" },
       labelBgPadding: [4, 2] as [number, number],
@@ -892,12 +903,19 @@ function GraphCanvasInner({
   focusRequest,
   onFocusRequestHandled,
 }: InfrastructureGraphCanvasProps) {
+  const { preferences } = usePreferences();
+  const graphPreferences = preferences.graph;
+  // A unique registry scope per mounted canvas instance — two graphs can be
+  // on screen at once (e.g. a future side-by-side comparison view), and a
+  // shared hardcoded scope id would let one instance's unmount silently
+  // delete another's still-live commands from the registry.
+  const commandScopeId = useId();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [hiddenNodeTypes, setHiddenNodeTypes] = useState<Set<InfrastructureNodeType>>(() => new Set());
   const [hiddenEdgeCategories, setHiddenEdgeCategories] = useState<Set<EdgeCategory>>(() => new Set());
-  const [viewMode, setViewMode] = useState<ViewMode>("all");
-  const [directionFilter, setDirectionFilter] = useState<EdgeDirection>("both");
+  const [viewMode, setViewMode] = useState<ViewMode>(graphPreferences.defaultView);
+  const [directionFilter, setDirectionFilter] = useState<EdgeDirection>(graphPreferences.defaultDirection);
   const [showPathToTarget, setShowPathToTarget] = useState(false);
   const { fitView } = useReactFlow();
 
@@ -919,8 +937,8 @@ function GraphCanvasInner({
   const [lastSelectedNodeId, setLastSelectedNodeId] = useState(selectedNodeId);
   if (selectedNodeId !== lastSelectedNodeId) {
     setLastSelectedNodeId(selectedNodeId);
-    setViewMode("all");
-    setDirectionFilter("both");
+    setViewMode(graphPreferences.defaultView);
+    setDirectionFilter(graphPreferences.defaultDirection);
     setShowPathToTarget(false);
   }
 
@@ -987,9 +1005,12 @@ function GraphCanvasInner({
           if (viewMode === "focus") dimmed = n.id !== selectedNodeId;
           else if (viewMode === "one-hop") dimmed = !(oneHop?.nodeIds.has(n.id) ?? true);
         }
-        return { ...n, data: { ...n.data, changeStatus: status, dimmed, onHighlightedPath: onPath } };
+        return {
+          ...n,
+          data: { ...n.data, changeStatus: status, dimmed, onHighlightedPath: onPath, showLabel: graphPreferences.showNodeLabels },
+        };
       }),
-    [basePositionedNodes, comparisonMode, viewMode, selectedNodeId, oneHop, pathNodeIds, targetNode],
+    [basePositionedNodes, comparisonMode, viewMode, selectedNodeId, oneHop, pathNodeIds, targetNode, graphPreferences.showNodeLabels],
   );
   const allEdges = useMemo(
     () =>
@@ -1000,8 +1021,9 @@ function GraphCanvasInner({
         oneHopEdgeIds: oneHop?.edgeIds ?? new Set(),
         pathEdgeIds,
         changeStatus: comparisonMode?.edgeStatus,
+        showProvenance: graphPreferences.showProvenance,
       }),
-    [cleanGraph, selectedNodeId, directionFilter, viewMode, oneHop, pathEdgeIds, comparisonMode],
+    [cleanGraph, selectedNodeId, directionFilter, viewMode, oneHop, pathEdgeIds, comparisonMode, graphPreferences.showProvenance],
   );
 
   const nodes = useMemo(
@@ -1085,11 +1107,44 @@ function GraphCanvasInner({
     setSelectedEdgeId(null);
     setHiddenNodeTypes(new Set());
     setHiddenEdgeCategories(new Set());
-    setViewMode("all");
-    setDirectionFilter("both");
+    setViewMode(graphPreferences.defaultView);
+    setDirectionFilter(graphPreferences.defaultDirection);
     setShowPathToTarget(false);
     void fitView({ padding: isSparse ? 0.6 : 0.25, duration: 200 });
-  }, [fitView, isSparse]);
+  }, [fitView, isSparse, graphPreferences.defaultView, graphPreferences.defaultDirection]);
+
+  // Command palette / shortcut entries owned by the interactive canvas
+  // itself (only ever registered for the real embed — `showControls` —
+  // never the compact previews on the homepage or Intelligence page, which
+  // don't expose a camera to control). "Focus graph" (switching to the
+  // Infrastructure tab in the first place) is registered by
+  // `investigate-workflow.tsx`, which is the only place that owns tabs.
+  const graphCanvasCommands = useMemo(
+    () =>
+      showControls
+        ? [
+            {
+              id: "fit-graph",
+              label: "Fit graph to view",
+              group: "Graph",
+              run: () => void fitView({ padding: isSparse ? 0.6 : 0.25, duration: 200 }),
+            },
+            ...(targetNode
+              ? [
+                  {
+                    id: "target-focus",
+                    label: "Focus target domain",
+                    group: "Graph",
+                    run: () => void fitView({ nodes: [{ id: targetNode.id }], padding: 0.6, duration: 300, maxZoom: 1.1 }),
+                  },
+                ]
+              : []),
+          ]
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [showControls, targetNode, isSparse],
+  );
+  useRegisterCommands(`graph-canvas:${commandScopeId}`, graphCanvasCommands);
 
   return (
     <div className={cn("relative h-96 w-full overflow-hidden bg-muted/25", className)}>
@@ -1097,7 +1152,11 @@ function GraphCanvasInner({
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
-        fitView
+        // Settings → Graph's "Auto-fit graph on open" only applies to the
+        // real interactive canvas — a compact, non-interactive preview
+        // (the homepage hero, etc.) has no other way to frame itself, so it
+        // always fits regardless of the preference.
+        fitView={showControls ? graphPreferences.autoFitOnOpen : true}
         fitViewOptions={{ padding: isSparse ? 0.6 : 0.25 }}
         proOptions={{ hideAttribution: true }}
         nodesConnectable={false}

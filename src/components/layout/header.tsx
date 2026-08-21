@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Settings } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -54,6 +54,11 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-1.5">
+          <Button asChild variant="ghost" size="icon-sm" aria-label="Settings">
+            <Link href="/settings" aria-current={pathname === "/settings" ? "page" : undefined}>
+              <Settings className="size-4" aria-hidden />
+            </Link>
+          </Button>
           <ThemeToggle />
           <Button asChild size="sm" className="gap-1">
             <Link href="/investigate">

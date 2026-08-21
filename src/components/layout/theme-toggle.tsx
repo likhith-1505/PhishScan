@@ -1,32 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-
-function subscribeNever() {
-  return () => {};
-}
-
-/**
- * True only once this component has actually hydrated on the client.
- * `next-themes` resolves the real theme from `localStorage`/system
- * preference before React hydrates, so the client's *first* render already
- * knows `resolvedTheme` — but the server-rendered HTML never can. Without
- * this gate, the two renders disagree (the button's label/icon) and React
- * logs a hydration mismatch. `useSyncExternalStore`'s `getServerSnapshot`
- * gives the server (and the client's first, pre-hydration pass) a fixed
- * `false`, then flips to `true` on the client's next paint — the
- * React-recommended way to do this without a `setState` inside `useEffect`.
- */
-function useMounted(): boolean {
-  return useSyncExternalStore(
-    subscribeNever,
-    () => true,
-    () => false,
-  );
-}
+import { useMounted } from "@/hooks/use-mounted";
 
 /**
  * Deliberate, not a naive color inversion: dark mode is the "premium

@@ -225,3 +225,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Density (Settings → General): a targeted override of `Card`'s own
+ * `--card-spacing` custom property (see card.tsx) — not a rewrite of the
+ * Tailwind spacing scale, and not an attempt to retrofit every hardcoded
+ * list-row padding across the app (that would need fragile `!important`
+ * overrides on utility classes never meant to be themed). Only Card-based
+ * surfaces tighten under "Compact"; this is a real, honest, narrower-than-
+ * global effect, not a fake whole-app density switch.
+ */
+[data-density="compact"] [data-slot="card"] {
+  --card-spacing: --spacing(4);
+}
+[data-density="compact"] [data-slot="card"][data-size="sm"] {
+  --card-spacing: --spacing(3);
+}
