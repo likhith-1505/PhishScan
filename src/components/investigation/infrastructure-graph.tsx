@@ -57,6 +57,7 @@ import {
 } from "@/lib/graph-relationships";
 import { formatDateTime } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
+import { CopyButton } from "@/components/common/copy-button";
 import {
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
@@ -403,7 +404,7 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
           type="button"
           onClick={onClose}
           aria-label="Close relationship detail"
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -448,8 +449,13 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
             </div>
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-[11px] text-muted-foreground">Certificate ID</dt>
-              <dd className={cn("text-technical truncate text-xs", certificateNode.certificateId ? "text-foreground" : "text-muted-foreground italic")}>
-                {certificateNode.certificateId ?? "Not available"}
+              <dd className="flex min-w-0 items-center gap-1">
+                <span className={cn("text-technical truncate text-xs", certificateNode.certificateId ? "text-foreground" : "text-muted-foreground italic")}>
+                  {certificateNode.certificateId ?? "Not available"}
+                </span>
+                {certificateNode.certificateId ? (
+                  <CopyButton value={certificateNode.certificateId} label="certificate ID" />
+                ) : null}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-2">
@@ -540,7 +546,7 @@ function NodeDetailPanel({
           type="button"
           onClick={onClose}
           aria-label="Close node detail"
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -552,7 +558,10 @@ function NodeDetailPanel({
         </div>
         <div className="py-2.5">
           <dt className="text-[11px] text-muted-foreground uppercase">{NODE_VALUE_LABEL[node.type]}</dt>
-          <dd className="mt-0.5 font-mono text-xs break-all text-foreground">{node.label}</dd>
+          <dd className="mt-0.5 flex items-start gap-1">
+            <span className="font-mono text-xs break-all text-foreground">{node.label}</span>
+            <CopyButton value={node.label} label={NODE_VALUE_LABEL[node.type].toLowerCase()} />
+          </dd>
         </div>
         {node.meta ? (
           <div className="py-2.5">
@@ -770,18 +779,19 @@ function GraphFilters({ hiddenNodeTypes, hiddenEdgeCategories, onToggleNodeType,
 function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetNodeId?: string }) {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const buttonClass =
-    "flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
+    "flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
   return (
     <Panel position="bottom-left" className="!m-3 flex gap-0.5 rounded-sm border border-border bg-card p-0.5 shadow-sm">
-      <button type="button" aria-label="Zoom in" className={buttonClass} onClick={() => void zoomIn({ duration: 150 })}>
+      <button type="button" aria-label="Zoom in" title="Zoom in" className={buttonClass} onClick={() => void zoomIn({ duration: 150 })}>
         <Plus className="size-3.5" aria-hidden />
       </button>
-      <button type="button" aria-label="Zoom out" className={buttonClass} onClick={() => void zoomOut({ duration: 150 })}>
+      <button type="button" aria-label="Zoom out" title="Zoom out" className={buttonClass} onClick={() => void zoomOut({ duration: 150 })}>
         <Minus className="size-3.5" aria-hidden />
       </button>
       <button
         type="button"
         aria-label="Fit graph to view"
+        title="Fit graph to view"
         className={buttonClass}
         onClick={() => void fitView({ padding: 0.25, duration: 200 })}
       >
@@ -798,7 +808,7 @@ function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetN
           <Crosshair className="size-3.5" aria-hidden />
         </button>
       ) : null}
-      <button type="button" aria-label="Reset graph view" className={buttonClass} onClick={onReset}>
+      <button type="button" aria-label="Reset graph view" title="Reset graph view" className={buttonClass} onClick={onReset}>
         <Locate className="size-3.5" aria-hidden />
       </button>
     </Panel>
@@ -1051,6 +1061,22 @@ function GraphCanvasInner({
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
   }, []);
+
+  // Escape closes whichever inspector panel is open — the same dismissal
+  // every panel/popover in the product already supports, just not
+  // previously wired up for the graph's own node/edge inspector (a plain
+  // positioned panel, not a Radix dialog, so it doesn't get this for free).
+  useEffect(() => {
+    if (!showControls || (!selectedNodeId && !selectedEdgeId)) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showControls, selectedNodeId, selectedEdgeId]);
   // "Reset view": restores every node/edge, the default layout (already
   // untouched — see above), default camera, and default filters. Never
   // re-runs backend enrichment; purely local visualization state.

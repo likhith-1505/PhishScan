@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
 import { sourceLabel, isDerivedSource } from "@/lib/evidence-source";
 import { resolveGraphReference } from "@/lib/evidence-view";
+import { CopyButton } from "@/components/common/copy-button";
 import { Evidence, InfrastructureGraph } from "@/types/investigation";
 
 export interface EvidenceNavigationTarget {
@@ -87,7 +88,10 @@ export function EvidenceList({ items, variant = "grid", className, graph, onNavi
           <div key={item.id ?? `${item.type}-${index}`} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
             <div className="flex items-center justify-between gap-4">
               <dt className="text-sm text-muted-foreground">{item.label}</dt>
-              <dd className="text-right font-mono text-sm text-foreground">{item.value}</dd>
+              <dd className="flex min-w-0 items-center gap-1 font-mono text-sm text-foreground">
+                <span className="truncate">{item.value}</span>
+                <CopyButton value={item.value} label={item.label.toLowerCase()} />
+              </dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -109,9 +113,12 @@ export function EvidenceList({ items, variant = "grid", className, graph, onNavi
       {items.map((item, index) => (
         <div key={item.id ?? `${item.type}-${index}`} className="rounded-md border border-border px-3 py-2.5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{item.label}</p>
-          <p className="mt-0.5 truncate text-sm font-medium text-foreground" title={item.value}>
-            {item.value}
-          </p>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1">
+            <p className="truncate text-sm font-medium text-foreground" title={item.value}>
+              {item.value}
+            </p>
+            <CopyButton value={item.value} label={item.label.toLowerCase()} />
+          </div>
           {item.source ? <p className="mt-0.5 text-[11px] text-muted-foreground">{sourceLabel(item.source)}</p> : null}
         </div>
       ))}

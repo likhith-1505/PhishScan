@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Fingerprint, Network, Search, ShieldCheck, Waypoints } from "lucide-react";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
 import { EmptyState } from "@/components/common/empty-state";
+import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { InlineSpinner } from "@/components/common/loading-state";
 import { useInvestigationsList } from "@/hooks/use-investigation";
+import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -73,10 +75,12 @@ interface InvestigationWorkspaceProps {
  * `GET /api/v1/investigations`).
  */
 export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWorkspaceProps) {
-  const { data: investigations, isPending } = useInvestigationsList();
+  const { data: investigations, isPending, isError } = useInvestigationsList();
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashToFocus(searchRef);
 
   const filtered = useMemo(() => {
     const items = investigations ?? [];
@@ -115,10 +119,12 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
                 <input
+                  ref={searchRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search investigations"
+                  aria-label="Search investigations by domain, URL, or investigation ID"
                   className="h-8 w-48 rounded-sm border border-border bg-card pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
                 />
               </div>
@@ -162,6 +168,13 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
           {isPending ? (
             <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
               <InlineSpinner /> Loading investigations…
+            </div>
+          ) : isError ? (
+            <div className="px-4 py-6">
+              <ErrorState
+                title="Investigations unavailable"
+                description="The investigation history couldn't be loaded. Please try again."
+              />
             </div>
           ) : filtered.length === 0 ? (
             <div className="px-4 py-6">

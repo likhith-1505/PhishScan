@@ -208,3 +208,20 @@
     @apply text-sm text-muted-foreground;
   }
 }
+/*
+ * Reduced motion: near-instant transitions/animations for anyone who has
+ * asked the OS for it, applied globally (Tailwind's `transition-*`
+ * utilities, `animate-pulse`/`animate-spin`, and framer-motion's
+ * CSS-driven transforms all respect this) rather than gating every
+ * individual animated component in JS.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

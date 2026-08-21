@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronLeft, FileText, GitCompareArrows, RotateCcw, SearchCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/common/copy-button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
@@ -76,10 +77,16 @@ export function InvestigationHeader({ investigation, onGenerateReport, onReinves
 
       <div className="mt-5 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="space-y-3.5">
-          <p className="text-eyebrow">Investigation {investigation.id}</p>
+          <p className="text-eyebrow flex items-center gap-1.5">
+            Investigation {investigation.id}
+            <CopyButton value={investigation.id} label="investigation ID" />
+          </p>
           <div>
-            <p className="text-technical text-sm break-all sm:text-base" title={investigation.url}>
-              {truncateMiddle(investigation.url, 64)}
+            <p className="flex items-center gap-1.5">
+              <span className="text-technical text-sm break-all sm:text-base" title={investigation.url}>
+                {truncateMiddle(investigation.url, 64)}
+              </span>
+              <CopyButton value={investigation.url} label="target URL" />
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-xs text-muted-foreground">

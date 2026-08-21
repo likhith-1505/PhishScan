@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { FileText, Search, Eye, Download } from "lucide-react";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { InlineSpinner } from "@/components/common/loading-state";
+import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
+import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
-import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
 import { ReportSummary, RiskCategory } from "@/types/investigation";
 
 type RiskFilter = "all" | RiskCategory;
@@ -77,6 +78,8 @@ export function ReportsLibrary() {
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashToFocus(searchRef);
 
   const filtered = useMemo(() => {
     const items = reports ?? [];
@@ -91,10 +94,12 @@ export function ReportsLibrary() {
         <div className="relative flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
           <input
+            ref={searchRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search reports by domain or ID"
+            aria-label="Search reports by domain or report ID"
             className="h-9 w-full rounded-sm border border-border bg-card pr-3 pl-8 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
           />
         </div>

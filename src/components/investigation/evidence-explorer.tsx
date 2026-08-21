@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { EvidenceList, EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { allEvidence, EvidenceWithFinding } from "@/lib/evidence-view";
 import { sourceLabel } from "@/lib/evidence-source";
+import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
 import { cn } from "@/lib/utils";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -48,6 +49,8 @@ interface EvidenceExplorerProps {
 export function EvidenceExplorer({ investigation, onNavigateToEntity }: EvidenceExplorerProps) {
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashToFocus(searchRef);
 
   const items = useMemo(() => allEvidence(investigation), [investigation]);
   const filtered = useMemo(
@@ -80,6 +83,7 @@ export function EvidenceExplorer({ investigation, onNavigateToEntity }: Evidence
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
           <input
+            ref={searchRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

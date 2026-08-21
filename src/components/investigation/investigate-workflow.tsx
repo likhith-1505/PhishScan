@@ -7,7 +7,7 @@ import { Container } from "@/components/layout/container";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
 import { InvestigationWorkspace } from "@/components/investigation/investigation-workspace";
 import { InvestigationHeader } from "@/components/investigation/investigation-header";
-import { InvestigationTabBar, InvestigationTab } from "@/components/investigation/investigation-tabs";
+import { INVESTIGATION_TABS, InvestigationTabBar, InvestigationTab } from "@/components/investigation/investigation-tabs";
 import { OverviewTab } from "@/components/investigation/overview-tab";
 import { FindingList } from "@/components/investigation/finding-list";
 import { InfrastructureGraph, GraphFocusRequest } from "@/components/investigation/infrastructure-graph";
@@ -34,18 +34,39 @@ import { InvestigationResult } from "@/types/investigation";
  *   `handleReinvestigate` for the one deliberate exception: the user
  *   explicitly asking to re-investigate switches to `?url=` and always gets
  *   a brand-new investigation id.
+ * - `?tab=<tab>` — which workspace tab is active, kept in sync with the URL
+ *   (via `history.replaceState`, not `pushState` — a tab click shouldn't
+ *   spam the back button) so refreshing, sharing, or bookmarking a link
+ *   lands back on the same tab rather than silently resetting to Overview.
  */
+function isInvestigationTab(value: string | null): value is InvestigationTab {
+  return value !== null && (INVESTIGATION_TABS as readonly string[]).includes(value);
+}
+
 export function InvestigateWorkflow() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { mutate, data: submittedResult, isPending, isError, error, reset } = useInvestigateUrl();
   const submittedUrl = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<InvestigationTab>("overview");
+  const tabParam = searchParams.get("tab");
+  const [activeTab, setActiveTabState] = useState<InvestigationTab>(() =>
+    isInvestigationTab(tabParam) ? tabParam : "overview",
+  );
   const [focusRequest, setFocusRequest] = useState<GraphFocusRequest | null>(null);
   const focusRequestSequence = useRef(0);
 
   const urlParam = searchParams.get("url");
   const idParam = searchParams.get("id");
+
+  /** Changes the active tab AND keeps `?tab=` in sync — the one path every tab switch should go through. */
+  function setActiveTab(tab: InvestigationTab) {
+    setActiveTabState(tab);
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === "overview") params.delete("tab");
+    else params.set("tab", tab);
+    const query = params.toString();
+    router.replace(`/investigate${query ? `?${query}` : ""}`, { scroll: false });
+  }
 
   // Switching between investigations (a new URL, or opening a different
   // history item) should land back on Overview, not wherever the previous
@@ -53,11 +74,14 @@ export function InvestigateWorkflow() {
   // against the previous key — React's documented pattern for "adjusting
   // state when a prop changes" — rather than a `useEffect` (which would
   // cause an extra render and trip the set-state-in-effect lint rule).
+  // Local state only here (never `setActiveTab`'s URL-replacing wrapper):
+  // the navigation to a new `id`/`url` has already just happened, so
+  // replacing the URL again here would race with it.
   const investigationKey = idParam ?? urlParam ?? null;
   const [lastKey, setLastKey] = useState(investigationKey);
   if (investigationKey !== lastKey) {
     setLastKey(investigationKey);
-    setActiveTab("overview");
+    setActiveTabState("overview");
   }
 
   const { data: reopenedResult, isPending: isReopening } = useInvestigation(idParam ?? undefined);
@@ -71,6 +95,24 @@ export function InvestigateWorkflow() {
       mutate(urlParam);
     }
   }, [urlParam, mutate]);
+
+  // A submission in flight has no id yet — the investigation pipeline is a
+  // single synchronous request, not a resumable background job (see
+  // backend/README.md's "What this build deliberately does not do"), so
+  // closing the tab or navigating away mid-request loses it outright, with
+  // no history entry to recover from. Warn before that happens; once
+  // `isPending` clears (success or failure), there's nothing left to lose.
+  useEffect(() => {
+    if (!isPending) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Legacy browsers require a truthy `returnValue` to show the prompt;
+      // the actual message is always the browser's own generic text.
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isPending]);
 
   function handleSubmit(url: string) {
     submittedUrl.current = url;

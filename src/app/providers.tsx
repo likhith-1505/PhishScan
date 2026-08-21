@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
+import { MotionConfig } from "framer-motion";
 import { useState } from "react";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -22,7 +23,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
     // default — but this only sets the *first-visit* default. A system
     // preference or an explicit toggle (ThemeToggle) always wins after that.
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <QueryClientProvider client={queryClient}>
+        {/* "user" — every framer-motion animation in the app respects the
+            OS-level prefers-reduced-motion setting automatically, the same
+            one the plain-CSS rule in globals.css already respects for
+            Tailwind's own transitions/animations. */}
+        <MotionConfig reducedMotion="user">{children}</MotionConfig>
+      </QueryClientProvider>
     </ThemeProvider>
   );
 }
