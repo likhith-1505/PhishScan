@@ -167,12 +167,22 @@ export const GRAPH_CONTEXT_DISPLAY: Record<GraphContextStrength, GraphContextDis
   [GraphContextStrength.Rich]: { label: "Rich", textClassName: "text-emerald-600 dark:text-emerald-400" },
 };
 
-/** Shared tone→color mapping for plain numeric metrics (Metric, MetricCard). */
-export const METRIC_TONE_CLASSNAME = {
-  default: "text-foreground",
-  positive: "text-emerald-600 dark:text-emerald-400",
-  warning: "text-amber-600 dark:text-amber-400",
-  negative: "text-red-600 dark:text-red-400",
-} as const;
-
-export type MetricTone = keyof typeof METRIC_TONE_CLASSNAME;
+/**
+ * Shared available/unavailable display for a provider or enrichment
+ * source — the one place this pairing is defined, reused by the Overview
+ * teaser, the Assessment tab's provider grid, and the Diagnostics panel
+ * (previously three separate hardcoded copies of the same emerald/red
+ * dot+text treatment).
+ */
+export const PROVIDER_STATE_DISPLAY: Record<"available" | "unavailable", { label: string; textClassName: string; dotClassName: string }> = {
+  available: {
+    label: "Available",
+    textClassName: "text-emerald-600 dark:text-emerald-400",
+    dotClassName: "bg-emerald-500",
+  },
+  unavailable: {
+    label: "Unavailable",
+    textClassName: "text-red-600 dark:text-red-400",
+    dotClassName: "bg-red-500",
+  },
+};

@@ -1,4 +1,5 @@
 import { buildObservedEvidence } from "@/lib/evidence";
+import { sourceLabel } from "@/lib/evidence-source";
 import { InvestigationResult } from "@/types/investigation";
 
 interface EvidenceSectionProps {
@@ -23,7 +24,7 @@ export function EvidenceSection({ investigation }: EvidenceSectionProps) {
             <p className="mt-0.5 truncate text-sm font-medium text-foreground" title={item.value}>
               {item.value}
             </p>
-            {item.source ? <p className="mt-0.5 text-[11px] text-muted-foreground">{item.source}</p> : null}
+            {item.source ? <p className="mt-0.5 text-[11px] text-muted-foreground">{sourceLabel(item.source)}</p> : null}
           </div>
         ))}
       </div>

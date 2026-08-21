@@ -9,8 +9,8 @@ import { FindingCard } from "@/components/investigation/finding-card";
 import { ReasonsList } from "@/components/investigation/reasons-list";
 import { ModelEvidence } from "@/components/investigation/signal-comparison";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
+import { ProviderStatus } from "@/components/common/provider-status";
 import { allEvidence, providerAvailability } from "@/lib/evidence-view";
-import { cn } from "@/lib/utils";
 import { SEVERITY_ORDER } from "@/types/investigation";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -61,7 +61,7 @@ export function OverviewTab({
                 <button
                   type="button"
                   onClick={onViewFindings}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+                  className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   View all
                   <ArrowRight className="size-3 shrink-0" aria-hidden />
@@ -93,7 +93,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewInfrastructure}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left transition-colors hover:border-foreground/25"
+          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader title="Infrastructure" description="Relationships discovered for this target." />
           <div className="mt-5 grid grid-cols-3 gap-4">
@@ -121,7 +121,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewEvidence}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left transition-colors hover:border-foreground/25"
+          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader title="Evidence" description="Every observation backing this investigation's findings." />
           <div className="mt-5 flex items-center gap-6">
@@ -131,13 +131,7 @@ export function OverviewTab({
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {providers.map((p) => (
-                <span key={p.provider} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <span
-                    aria-hidden
-                    className={cn("size-1.5 rounded-full", p.state === "available" ? "bg-emerald-500" : "bg-red-500")}
-                  />
-                  {p.label}
-                </span>
+                <ProviderStatus key={p.provider} state={p.state} label={p.label} />
               ))}
             </div>
           </div>
@@ -150,7 +144,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewAssessment}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left transition-colors hover:border-foreground/25"
+          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader
             title="Assessment"

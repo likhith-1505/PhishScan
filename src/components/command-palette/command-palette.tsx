@@ -123,7 +123,7 @@ export function CommandPalette() {
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => runAndClose(command)}
                 className={cn(
-                  "flex w-full items-center justify-between gap-3 rounded-sm px-2.5 py-2 text-left text-sm transition-colors",
+                  "flex w-full items-center justify-between gap-3 rounded-sm px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
                   index === activeIndex ? "bg-muted text-foreground" : "text-foreground",
                 )}
               >

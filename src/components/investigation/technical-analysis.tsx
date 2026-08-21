@@ -61,7 +61,7 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="group flex w-full items-start justify-between gap-4 text-left"
+        className="group flex w-full items-start justify-between gap-4 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <SectionHeader
           title="Technical analysis"

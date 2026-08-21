@@ -5,6 +5,8 @@ import { ClipboardCheck, Database, FlaskConical, Layers, ShieldHalf, Waypoints }
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
+import { ProviderStatus } from "@/components/common/provider-status";
+import { Notice } from "@/components/common/notice";
 import {
   allEvidence,
   evidenceCounts,
@@ -13,7 +15,6 @@ import {
   providerAvailability,
 } from "@/lib/evidence-view";
 import { sourceLabel } from "@/lib/evidence-source";
-import { cn } from "@/lib/utils";
 import { InvestigationResult } from "@/types/investigation";
 
 interface AssessmentTabProps {
@@ -53,19 +54,15 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
           description="What kind of assessment produced this investigation's verdict."
           icon={<FlaskConical className="size-4" aria-hidden />}
         />
-        <div className="mt-4 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/20">
-          <FlaskConical className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
-          <div>
-            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-              {investigation.isMock ? "Experimental" : "Production"}
-            </p>
-            <p className="mt-1 text-sm text-amber-800/90 dark:text-amber-300/90">
-              {investigation.isMock
-                ? "The current assessment models are under development and have not yet been validated as the final hybrid detector."
-                : "This investigation was produced by a validated production assessment."}
-            </p>
-          </div>
-        </div>
+        <Notice
+          icon={<FlaskConical className="size-4" aria-hidden />}
+          tone={investigation.isMock ? "warning" : "success"}
+          title={investigation.isMock ? "Experimental" : "Production"}
+        >
+          {investigation.isMock
+            ? "The current assessment models are under development and have not yet been validated as the final hybrid detector."
+            : "This investigation was produced by a validated production assessment."}
+        </Notice>
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
           The Evidence &amp; Assessment Center does not independently infer maliciousness; it organizes and exposes
           structured investigation evidence.
@@ -103,18 +100,7 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
           {providers.map((p) => (
             <div key={p.provider} className="rounded-md border border-border px-3 py-2.5">
               <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{p.label}</p>
-              <p
-                className={cn(
-                  "mt-1 flex items-center gap-1.5 text-sm font-medium",
-                  p.state === "available" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400",
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn("size-1.5 rounded-full", p.state === "available" ? "bg-emerald-500" : "bg-red-500")}
-                />
-                {p.state === "available" ? "Available" : "Unavailable"}
-              </p>
+              <ProviderStatus state={p.state} label={p.label} variant="text" className="mt-1" />
               {typeof p.durationMs === "number" ? (
                 <p className="text-technical mt-0.5 text-[11px] text-muted-foreground">{p.durationMs.toFixed(0)} ms</p>
               ) : null}

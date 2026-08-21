@@ -130,7 +130,7 @@ export function EvidenceTimeline({ investigation, onNavigateToEntity }: Evidence
                       <button
                         type="button"
                         onClick={() => onNavigateToEntity({ kind: "node", id: event.entityId as string })}
-                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                        className="mt-1.5 inline-flex items-center gap-1 rounded-sm text-[11px] font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
                       >
                         <Waypoints className="size-3 shrink-0" aria-hidden />
                         View evidence

@@ -272,7 +272,7 @@ export function InvestigateWorkflow() {
               ) : activeTab === "infrastructure" ? (
                 <InfrastructureGraph
                   graph={investigation.infrastructureGraph}
-                  canvasHeightClassName="h-[46rem]"
+                  canvasHeightClassName="h-[28rem] sm:h-[34rem] lg:h-[46rem]"
                   relatedDomainsTotal={investigation.relatedDomainsTotal}
                   suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
                   focusRequest={focusRequest}

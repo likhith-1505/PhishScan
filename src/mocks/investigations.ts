@@ -445,6 +445,16 @@ function primaryNameservers(profile: DomainProfile): [string, string] {
   return profile.usesFreeTld ? ["ns1.bulkdns-cheap.net", "ns2.bulkdns-cheap.net"] : ["ns1.cloudflare.com", "ns2.cloudflare.com"];
 }
 
+/**
+ * Real backend investigations tag every node/edge with which provider
+ * actually observed it (`evidence_source` — see
+ * `backend/src/services/graph/builder.py`); this mirrors that same mapping
+ * for the mock generator so the Node/Relationship Inspector's "Source"
+ * field, the graph header's source count, and Settings → Graph's "Show
+ * relationship provenance" toggle all have something real to display in
+ * mock mode too, instead of silently showing "Not available"/"0 sources"
+ * everywhere purely because the mock never set the field.
+ */
 function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCategory: RiskCategory): InfrastructureGraph {
   const domainNode: InfrastructureNode = {
     id: "node_domain",
@@ -452,6 +462,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     label: profile.domain,
     isSubject: true,
     severity: riskCategorySeverityFor(riskCategory),
+    evidenceSource: "target",
   };
 
   const ipNode: InfrastructureNode = {
@@ -459,6 +470,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     type: "ip",
     label: `${(seed % 200) + 10}.${(seed % 90) + 10}.${(seed % 250) + 1}.${(seed % 254) + 1}`,
     meta: "Hosting IP",
+    evidenceSource: "dns",
   };
 
   const asnNode: InfrastructureNode = {
@@ -466,6 +478,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     type: "asn",
     label: `AS${20000 + (seed % 45000)}`,
     meta: profile.usesFreeTld ? "Bulk hosting provider" : "Established hosting provider",
+    evidenceSource: "asn",
   };
 
   const registrarNode: InfrastructureNode = {
@@ -473,6 +486,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     type: "registrar",
     label: profile.usesFreeTld ? "NameCheap Discount Registrar" : "Established Domain Registrar",
     meta: "Registrar",
+    evidenceSource: "rdap",
   };
 
   const certNode: InfrastructureNode = {
@@ -481,6 +495,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     label: profile.isSelfSigned ? "Self-signed certificate" : "Let's Encrypt Authority",
     meta: "TLS Certificate",
     severity: profile.isSelfSigned ? SignalSeverity.HighRisk : SignalSeverity.Info,
+    evidenceSource: "certificate_transparency",
   };
 
   const nameserverNode: InfrastructureNode = {
@@ -488,6 +503,7 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
     type: "nameserver",
     label: primaryNameservers(profile)[0],
     meta: "Nameserver",
+    evidenceSource: "dns",
   };
 
   const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode, nameserverNode];
@@ -497,11 +513,29 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
   // for edges — see investigation-compare.tsx) and not fabricated-but-wrong
   // like a finding's evidence pointing at an id that doesn't actually exist.
   const edges: InfrastructureEdge[] = [
-    { id: "edge_domain_resolves_ip", source: domainNode.id, target: ipNode.id, relation: "resolves_to" },
-    { id: "edge_ip_announced_asn", source: ipNode.id, target: asnNode.id, relation: "announced_by" },
-    { id: "edge_domain_registered_registrar", source: domainNode.id, target: registrarNode.id, relation: "registered_with" },
-    { id: "edge_domain_presents_cert", source: domainNode.id, target: certNode.id, relation: "presents_cert" },
-    { id: "edge_domain_delegated_nameserver", source: domainNode.id, target: nameserverNode.id, relation: "delegated_to" },
+    { id: "edge_domain_resolves_ip", source: domainNode.id, target: ipNode.id, relation: "resolves_to", evidenceSource: "dns" },
+    { id: "edge_ip_announced_asn", source: ipNode.id, target: asnNode.id, relation: "announced_by", evidenceSource: "asn" },
+    {
+      id: "edge_domain_registered_registrar",
+      source: domainNode.id,
+      target: registrarNode.id,
+      relation: "registered_with",
+      evidenceSource: "rdap",
+    },
+    {
+      id: "edge_domain_presents_cert",
+      source: domainNode.id,
+      target: certNode.id,
+      relation: "presents_cert",
+      evidenceSource: "certificate_transparency",
+    },
+    {
+      id: "edge_domain_delegated_nameserver",
+      source: domainNode.id,
+      target: nameserverNode.id,
+      relation: "delegated_to",
+      evidenceSource: "dns",
+    },
   ];
 
   if (profile.hasBrandLookalike || profile.usesFreeTld) {
@@ -513,18 +547,21 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
         type: "domain",
         label: `${profile.domain.split(".")[0]}-${["secure", "verify", "portal", "id"][i % 4]}.${profile.usesFreeTld ? "xyz" : "com"}`,
         severity: SignalSeverity.Suspicious,
+        evidenceSource: "derived-from-observation",
       });
       edges.push({
         id: `edge_cert_shares_san_${i}`,
         source: certNode.id,
         target: siblingId,
         relation: "shares_san",
+        evidenceSource: "derived-from-observation",
       });
       edges.push({
         id: `edge_domain_structurally_identical_${i}`,
         source: domainNode.id,
         target: siblingId,
         relation: "structurally_identical_to",
+        evidenceSource: "derived-from-observation",
       });
     }
   }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Eye, FileText } from "lucide-react";
+import { CheckCircle2, Eye, FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/common/section-header";
@@ -69,34 +69,42 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
             }}
           />
         ) : (
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <dl className="flex flex-wrap gap-x-8 gap-y-2">
-              <div>
-                <dt className="text-metadata">Report type</dt>
-                <dd className="text-sm text-foreground">Security Investigation</dd>
-              </div>
-              <div>
-                <dt className="text-metadata">Format</dt>
-                <dd className="text-sm text-foreground">PDF</dd>
-              </div>
-              <div>
-                <dt className="text-metadata">Target</dt>
-                <dd className="text-technical text-sm">{domain}</dd>
-              </div>
-            </dl>
-            <div className="flex items-center gap-2 sm:shrink-0">
-              {generated ? (
-                <Button asChild variant="outline" size="default" className="gap-1.5">
-                  <Link href={`/reports/${generated.metadata.reportId}`}>
-                    <Eye className="size-3.5" aria-hidden />
-                    View report
-                  </Link>
+          <div className="flex flex-col gap-4">
+            {generated ? (
+              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                Report generated · {generated.metadata.reportId}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <dl className="flex flex-wrap gap-x-8 gap-y-2">
+                <div>
+                  <dt className="text-metadata">Report type</dt>
+                  <dd className="text-sm text-foreground">Security Investigation</dd>
+                </div>
+                <div>
+                  <dt className="text-metadata">Format</dt>
+                  <dd className="text-sm text-foreground">PDF</dd>
+                </div>
+                <div>
+                  <dt className="text-metadata">Target</dt>
+                  <dd className="text-technical text-sm">{domain}</dd>
+                </div>
+              </dl>
+              <div className="flex items-center gap-2 sm:shrink-0">
+                {generated ? (
+                  <Button asChild variant="outline" size="default" className="gap-1.5">
+                    <Link href={`/reports/${generated.metadata.reportId}`}>
+                      <Eye className="size-3.5" aria-hidden />
+                      View report
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5">
+                  {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
+                  {isPending ? "Generating report…" : generated ? "Regenerate report" : "Generate report"}
                 </Button>
-              ) : null}
-              <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5">
-                {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
-                {isPending ? "Generating report…" : generated ? "Regenerate report" : "Generate report"}
-              </Button>
+              </div>
             </div>
           </div>
         )}

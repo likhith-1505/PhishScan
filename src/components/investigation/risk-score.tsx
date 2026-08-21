@@ -11,14 +11,22 @@ interface RiskScoreProps {
 }
 
 function CompactStat({ label, value }: { label: string; value: number }) {
+  const clamped = Math.max(0, Math.min(100, value));
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
         <p className="font-mono text-sm font-medium text-foreground">{Math.round(value)}%</p>
       </div>
-      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-foreground/60" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      <div
+        role="meter"
+        aria-label={label}
+        aria-valuenow={Math.round(clamped)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted"
+      >
+        <div className="h-full rounded-full bg-foreground/60" style={{ width: `${clamped}%` }} />
       </div>
     </div>
   );

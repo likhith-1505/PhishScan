@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronsUpDown, Cpu } from "lucide-react";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
+import { ProviderStatus } from "@/components/common/provider-status";
 import { cn } from "@/lib/utils";
 import { sourceLabel } from "@/lib/evidence-source";
 import { InvestigationDiagnostics } from "@/types/investigation";
@@ -32,7 +33,7 @@ export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="group flex w-full items-start justify-between gap-4 text-left"
+        className="group flex w-full items-start justify-between gap-4 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <SectionHeader
           title="Diagnostics"
@@ -64,12 +65,12 @@ export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
             <dl className="mt-2 divide-y divide-border">
               {diagnostics.providers.map((provider) => (
                 <div key={provider.provider} className="flex items-center justify-between gap-4 py-2">
-                  <dt className="flex items-center gap-2 text-sm text-foreground">
-                    <span
-                      aria-hidden
-                      className={cn("size-1.5 rounded-full", provider.success ? "bg-emerald-500" : "bg-red-500")}
+                  <dt>
+                    <ProviderStatus
+                      state={provider.success ? "available" : "unavailable"}
+                      label={sourceLabel(provider.provider)}
+                      labelClassName="text-sm text-foreground"
                     />
-                    {sourceLabel(provider.provider)}
                   </dt>
                   <dd className="text-technical text-sm text-foreground">{provider.durationMs.toFixed(1)} ms</dd>
                 </div>

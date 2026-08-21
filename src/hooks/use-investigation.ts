@@ -48,10 +48,22 @@ export function useCompareInvestigations(investigationId: string | undefined, ot
   });
 }
 
-/** Generates a security assessment report for a completed investigation. */
+/**
+ * Generates a security assessment report for a completed investigation.
+ * Invalidates the reports list — without this, `ReportTab`'s "already
+ * generated?" check (a separate `useReportsList` read) kept whatever it
+ * had cached from before generation, so a freshly generated report could
+ * show its own success confirmation right next to a stale "No report
+ * generated" empty state from the same tab.
+ */
 export function useGenerateReport() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (investigationId: string) => investigationService.generateReport(investigationId),
+    onSuccess: (report) => {
+      queryClient.setQueryData(["report", report.metadata.reportId], report);
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
   });
 }
 

@@ -33,7 +33,7 @@ export function FindingCard({ finding, defaultExpanded = false, graph, onNavigat
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full items-start justify-between gap-4 py-3.5 pr-4 pl-5 text-left transition-colors hover:bg-muted/40"
+        className="flex w-full items-start justify-between gap-4 py-3.5 pr-4 pl-5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

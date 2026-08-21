@@ -6,6 +6,13 @@ import { Evidence, InvestigationResult } from "@/types/investigation";
  * section — plain, sourced facts, kept separate from the model's judgment.
  * Centralized here (rather than inline in a component) so the mapping from
  * investigation fields to displayed facts lives in exactly one place.
+ *
+ * `source` values are the same canonical ids `lib/evidence-source.ts` maps
+ * for every other evidence source in the app (the graph inspector,
+ * findings' evidence, the Assessment tab's provider grid) — this used to
+ * invent its own parallel vocabulary ("URL", "Registration record",
+ * "Certificate transparency" with a lowercase "t") that read differently
+ * from the same underlying source everywhere else it appeared.
  */
 export function buildObservedEvidence(investigation: InvestigationResult): Evidence[] {
   const items: Evidence[] = [
@@ -13,7 +20,7 @@ export function buildObservedEvidence(investigation: InvestigationResult): Evide
       type: "domain",
       label: "Domain",
       value: investigation.domain,
-      source: "URL",
+      source: "target",
     },
     {
       type: "first_observed",
@@ -21,7 +28,7 @@ export function buildObservedEvidence(investigation: InvestigationResult): Evide
       value: investigation.infrastructure.registeredOn
         ? formatDate(investigation.infrastructure.registeredOn)
         : NOT_AVAILABLE,
-      source: "Registration record",
+      source: "rdap",
     },
   ];
 
@@ -30,7 +37,7 @@ export function buildObservedEvidence(investigation: InvestigationResult): Evide
       type: "certificate_issued",
       label: "Certificate",
       value: `Issued ${formatRelativeTime(investigation.certificate.validFrom)}`,
-      source: "Certificate transparency",
+      source: "certificate_transparency",
     });
   }
 
@@ -39,13 +46,13 @@ export function buildObservedEvidence(investigation: InvestigationResult): Evide
       type: "related_domains",
       label: "Related domains",
       value: `${investigation.relatedDomainsTotal}`,
-      source: "Infrastructure analysis",
+      source: "derived-from-observation",
     },
     {
       type: "suspicious_neighbors",
       label: "Suspicious neighbours",
       value: `${investigation.suspiciousNeighborsCount}`,
-      source: "Infrastructure analysis",
+      source: "derived-from-observation",
     },
   );
 

@@ -62,7 +62,11 @@ export function InvestigationTabBar({ active, onChange, findingsCount }: Investi
   }
 
   return (
-    <div role="tablist" aria-label="Investigation sections" className="flex items-center gap-1 border-b border-border">
+    <div
+      role="tablist"
+      aria-label="Investigation sections"
+      className="flex items-center gap-1 overflow-x-auto border-b border-border"
+    >
       {INVESTIGATION_TABS.map((tab, index) => {
         const isActive = tab === active;
         return (
@@ -78,7 +82,7 @@ export function InvestigationTabBar({ active, onChange, findingsCount }: Investi
             onClick={() => onChange(tab)}
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
-              "relative flex items-center gap-1.5 rounded-sm px-3 py-2.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative flex shrink-0 items-center gap-1.5 rounded-sm px-3 py-2.5 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
               isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >

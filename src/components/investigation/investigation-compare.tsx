@@ -83,7 +83,7 @@ function DisclosureItem({ label, sublabel, children }: { label: string; sublabel
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/40"
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="min-w-0">
           <p className="text-technical truncate text-xs text-foreground">{label}</p>
@@ -305,7 +305,7 @@ function ComparisonPicker({ investigationId }: { investigationId: string }) {
                 key={item.id}
                 type="button"
                 onClick={() => router.push(`/investigate/compare?a=${investigationId}&b=${item.id}`)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
               >
                 <div className="min-w-0">
                   <p className="text-technical truncate text-sm text-foreground">{item.id}</p>

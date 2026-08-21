@@ -32,7 +32,14 @@ export function ReasonsList({ reasons }: ReasonsListProps) {
                 <StatusBadge display={SIGNAL_SEVERITY_DISPLAY[reason.severity]} size="sm" />
               </div>
               <p className="mt-0.5 text-sm text-muted-foreground">{reason.description}</p>
-              <div className="mt-2 h-1 w-full max-w-40 overflow-hidden rounded-full bg-muted">
+              <div
+                role="meter"
+                aria-label={`${reason.label} contribution weight`}
+                aria-valuenow={Math.round(reason.weight * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-2 h-1 w-full max-w-40 overflow-hidden rounded-full bg-muted"
+              >
                 <div
                   className="h-full rounded-full bg-foreground/70"
                   style={{ width: `${Math.round(reason.weight * 100)}%` }}

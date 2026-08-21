@@ -47,7 +47,7 @@ export function InvestigationHeader({ investigation, onGenerateReport, onReinves
           Investigate another URL
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm" className="gap-1.5">
             <Link href="/investigate">
               <SearchCheck className="size-3.5" aria-hidden />

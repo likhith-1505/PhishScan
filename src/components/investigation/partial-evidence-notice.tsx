@@ -1,4 +1,5 @@
 import { CircleAlert } from "lucide-react";
+import { Notice } from "@/components/common/notice";
 
 interface PartialEvidenceNoticeProps {
   evidenceCoverage: number;
@@ -15,12 +16,9 @@ export function PartialEvidenceNotice({ evidenceCoverage }: PartialEvidenceNotic
   if (evidenceCoverage >= 100) return null;
 
   return (
-    <div className="flex items-start gap-2.5 border-b border-amber-200 bg-amber-50 py-3 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
-      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="text-sm">
-        <span className="font-medium">Partial evidence.</span> Some external evidence sources were unavailable
-        ({Math.round(evidenceCoverage)}% coverage). The investigation continued with the evidence available.
-      </p>
-    </div>
+    <Notice icon={<CircleAlert className="size-4" aria-hidden />} variant="banner">
+      <span className="font-medium">Partial evidence.</span> Some external evidence sources were unavailable (
+      {Math.round(evidenceCoverage)}% coverage). The investigation continued with the evidence available.
+    </Notice>
   );
 }

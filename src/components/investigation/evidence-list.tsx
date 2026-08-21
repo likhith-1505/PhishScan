@@ -64,7 +64,7 @@ function GraphReferenceAction({
     <button
       type="button"
       onClick={() => onNavigateToEntity({ kind: reference.kind, id: reference.id })}
-      className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+      className="inline-flex items-center gap-1 rounded-sm text-[11px] font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <Waypoints className="size-3 shrink-0" aria-hidden />
       View on graph
