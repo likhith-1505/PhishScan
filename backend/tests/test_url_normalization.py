@@ -97,3 +97,44 @@ class TestNormalization:
     def test_localhost_with_a_trailing_dot_still_normalizes_to_localhost(self) -> None:
         result = normalize_url("http://localhost./path")
         assert result.hostname == "localhost"
+
+
+class TestIpLiteralHosts:
+    """Regression: IPv6-literal URLs were rejected outright.
+
+    `urlsplit(...).hostname` strips the brackets from an IPv6 authority, so
+    "https://[::1]/" arrives here as "::1" — no dot, not "localhost" — and
+    the "hostname does not look complete" heuristic threw it out. These are
+    valid http(s) URLs (RFC 3986 §3.2.2), and the ASN provider already has
+    an explicit IPv6 code path, so rejecting them was a plain defect.
+    """
+
+    @pytest.mark.parametrize(
+        ("raw_url", "expected_hostname", "expected_canonical"),
+        [
+            ("http://[::1]/", "::1", "http://[::1]/"),
+            (
+                "https://[2606:2800:220:1:248:1893:25c8:1946]/x",
+                "2606:2800:220:1:248:1893:25c8:1946",
+                "https://[2606:2800:220:1:248:1893:25c8:1946]/x",
+            ),
+            ("https://[2001:db8::1]:8443/p", "2001:db8::1", "https://[2001:db8::1]:8443/p"),
+        ],
+    )
+    def test_accepts_ipv6_literals_and_rebrackets_the_canonical_form(
+        self, raw_url: str, expected_hostname: str, expected_canonical: str
+    ) -> None:
+        result = normalize_url(raw_url)
+
+        assert result.hostname == expected_hostname
+        # Without brackets the reassembled canonical URL is unparseable —
+        # the colons read as a port separator.
+        assert result.canonical == expected_canonical
+
+    def test_ipv4_literals_still_work(self) -> None:
+        assert normalize_url("https://93.184.216.34/x").hostname == "93.184.216.34"
+
+    def test_the_completeness_heuristic_still_rejects_bare_labels(self) -> None:
+        """The IPv6 carve-out must not weaken the single-label check."""
+        with pytest.raises(InvalidUrlError):
+            normalize_url("https://notahost/")

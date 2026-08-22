@@ -11,6 +11,7 @@ trailing fragment, which browsers never send to a server anyway.
 
 from __future__ import annotations
 
+import ipaddress
 from urllib.parse import urlsplit
 
 from domain.errors import InvalidUrlError
@@ -18,6 +19,23 @@ from domain.investigation.url import NormalizedUrl
 
 _ALLOWED_SCHEMES = {"http", "https"}
 _MAX_URL_LENGTH = 2048
+
+
+def _is_ipv6_literal(hostname: str) -> bool:
+    """True for the bracket-stripped host of an IPv6 URL, e.g. `https://[::1]/`.
+
+    `urlsplit(...).hostname` returns IPv6 literals with their brackets
+    already removed ("::1", "2606:2800:220::1"), which makes them
+    indistinguishable from a bare single-label name by the dot heuristic
+    below — they contain no ".". They are valid `http(s)` hosts (RFC 3986
+    §3.2.2) and the ASN provider already supports IPv6 explicitly, so they
+    must not be rejected. Brackets also have to be restored when
+    reassembling `canonical`, or the result is an unparseable URL.
+    """
+    try:
+        return isinstance(ipaddress.ip_address(hostname), ipaddress.IPv6Address)
+    except ValueError:
+        return False
 
 
 def normalize_url(raw_url: str) -> NormalizedUrl:
@@ -61,13 +79,15 @@ def normalize_url(raw_url: str) -> NormalizedUrl:
     # downstream that assumes the last label is the TLD (RDAP's bootstrap
     # lookup, notably: "example.com.".rsplit(".", 1)[-1] is "", not "com").
     hostname = hostname.rstrip(".")
-    if "." not in hostname and hostname != "localhost":
+    is_ipv6 = _is_ipv6_literal(hostname)
+    if not is_ipv6 and "." not in hostname and hostname != "localhost":
         raise InvalidUrlError("The URL's hostname does not look complete.")
 
     path = parsed.path or ""
     query = parsed.query or None
 
-    canonical = f"{scheme}://{hostname}"
+    # An IPv6 host is only a legal URL authority inside brackets.
+    canonical = f"{scheme}://[{hostname}]" if is_ipv6 else f"{scheme}://{hostname}"
     if port is not None:
         canonical += f":{port}"
     canonical += path

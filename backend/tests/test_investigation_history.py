@@ -1,14 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
+from app.dependencies import get_investigation_service
 from app.main import app
 from domain.investigation.enums import InvestigationStatus
 from domain.investigation.models import Investigation
 from domain.investigation.url import NormalizedUrl
+from providers.asn.mock import MockAsnProvider
+from providers.ct.mock import MockCertificateTransparencyProvider
+from providers.dns.mock import MockDnsProvider
+from providers.rdap.mock import MockRdapProvider
 from repositories.investigation_repository import InMemoryInvestigationRepository
+from services.detection.fusion import MockFusionDetector
+from services.detection.graph import MockGraphDetector
+from services.detection.semantic import MockSemanticDetector
+from services.enrichment.service import EnrichmentService
+from services.findings.engine import FindingEngine
+from services.graph.builder import GraphBuilder
+from services.graph.context import GraphContextCalculator
 from services.investigation.orchestrator import InvestigationService
 from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
 
@@ -112,9 +125,20 @@ class TestHistoryApi:
 
         assert len(listing) > 0
         for item in listing:
-            assert {"id", "targetUrl", "targetDomain", "status", "verdict", "findingCount", "createdAt"}.issubset(
-                item.keys()
-            )
+            # Always present: identity, status, and the counts that exist
+            # regardless of outcome.
+            assert {"id", "targetUrl", "targetDomain", "status", "findingCount", "createdAt"}.issubset(item.keys())
+            # `verdict`/`riskScore` are result-derived, so they are present
+            # exactly when there is a result — a queued/running/failed record
+            # omits them rather than nulling them. (Other tests in this suite
+            # legitimately leave a FAILED record in the shared repository —
+            # see test_api_errors.py — so the listing really does contain
+            # both shapes here.)
+            if item["status"] == InvestigationStatus.COMPLETED.value:
+                assert {"verdict", "riskScore"}.issubset(item.keys())
+            else:
+                assert "verdict" not in item
+                assert "riskScore" not in item
             assert "infrastructureGraph" not in item
             assert "findings" not in item
             assert "infrastructure" not in item
@@ -143,6 +167,56 @@ class TestHistoryApi:
 
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "INVESTIGATION_NOT_FOUND"
+
+    def test_a_record_without_a_result_omits_verdict_and_score_rather_than_nulling_them(self) -> None:
+        """Regression: the list route was the only investigation route without
+        `response_model_exclude_none`, so a queued/running/failed record
+        serialized `"verdict": null, "riskScore": null`. The frontend contract
+        (`investigationListItemSchema`) has both as `.optional()`, which
+        rejects an explicit null — and because the whole array is parsed at
+        once, one failed investigation blanked out the *entire* history list.
+        """
+        repository = InMemoryInvestigationRepository()
+        tracking = Investigation(
+            id="inv_failed_regression",
+            target_url=_url(LEGITIMATE_HOSTNAME),
+            created_at=datetime.now(UTC),
+            status=InvestigationStatus.RUNNING,
+        )
+
+        async def _seed() -> None:
+            await repository.create(tracking)
+            await repository.update(tracking.with_failure("boom", completed_at=datetime.now(UTC)))
+
+        asyncio.run(_seed())
+
+        service = InvestigationService(
+            enrichment_service=EnrichmentService(
+                dns_provider=MockDnsProvider(),
+                rdap_provider=MockRdapProvider(),
+                certificate_provider=MockCertificateTransparencyProvider(),
+                asn_provider=MockAsnProvider(),
+            ),
+            graph_builder=GraphBuilder(),
+            graph_context_calculator=GraphContextCalculator(),
+            semantic_detector=MockSemanticDetector(),
+            graph_detector=MockGraphDetector(),
+            fusion_detector=MockFusionDetector(),
+            finding_engine=FindingEngine(),
+            repository=repository,
+        )
+        app.dependency_overrides[get_investigation_service] = lambda: service
+        try:
+            listing = client.get("/api/v1/investigations")
+        finally:
+            app.dependency_overrides.pop(get_investigation_service, None)
+
+        assert listing.status_code == 200
+        item = next(i for i in listing.json() if i["id"] == "inv_failed_regression")
+        assert item["status"] == "failed"
+        # Absent, not null — the two are not interchangeable to the client.
+        assert "verdict" not in item
+        assert "riskScore" not in item
 
 
 class TestDiagnostics:

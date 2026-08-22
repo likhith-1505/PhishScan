@@ -62,6 +62,14 @@ async def create_investigation(
 @router.get(
     "",
     response_model=list[InvestigationListItemSchema],
+    # Same omit-don't-null policy as every other investigation route above.
+    # A queued/running/failed record has no result yet, so `verdict` and
+    # `riskScore` are genuinely absent for it — without this they serialized
+    # as explicit `null`s, which the frontend's contract (see
+    # `investigationListItemSchema` in `src/types/schemas.ts`, where both are
+    # `.optional()`) rejects, failing the *entire* history list rather than
+    # the one entry. One failed investigation would blank out history.
+    response_model_exclude_none=True,
     summary="List investigation history",
     description=(
         "Every tracked investigation (queued/running/completed/failed) this process has run, most "

@@ -76,7 +76,7 @@ export function InvestigateWorkflow() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { preferences } = usePreferences();
-  const { mutate, data: submittedResult, isPending, isError, error, reset } = useInvestigateUrl();
+  const { mutate, data: submittedResult, isPending, isError, error, reset, status } = useInvestigateUrl();
   const submittedUrl = useRef<string | null>(null);
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTabState] = useState<InvestigationTab>(() =>
@@ -139,11 +139,31 @@ export function InvestigateWorkflow() {
   const hasStarted = Boolean(idParam) || isPending || isError || Boolean(submittedResult);
 
   useEffect(() => {
-    if (urlParam && submittedUrl.current !== urlParam) {
-      submittedUrl.current = urlParam;
-      mutate(urlParam);
-    }
-  }, [urlParam, mutate]);
+    if (!urlParam) return;
+    // Two distinct reasons to fire, and both are needed:
+    //
+    // 1. A genuinely new target — a cold load of `?url=<url>`.
+    // 2. A target we already asked for whose mutation was thrown away
+    //    underneath us. `submittedUrl` is a ref, so it survives a remount;
+    //    the mutation observer does not, and comes back `idle`. React
+    //    StrictMode remounts every component once in development, which
+    //    orphaned exactly this mutation: the POST completed, its result was
+    //    delivered to a discarded observer, and the ref guard then blocked
+    //    the re-fire — leaving the workspace stuck on "Investigating…"
+    //    forever with no recovery path. Production was unaffected (no
+    //    StrictMode remount), but any real remount reproduces it.
+    //
+    // Keyed on `status` rather than a cleanup that clears the ref, because
+    // clearing it would also re-fire on top of `handleSubmit`'s own
+    // `mutate` call once the URL it pushed lands here — a double
+    // investigation. `idle` is only ever reachable here via a reset
+    // observer.
+    const isNewTarget = submittedUrl.current !== urlParam;
+    const wasOrphaned = submittedUrl.current === urlParam && status === "idle";
+    if (!isNewTarget && !wasOrphaned) return;
+    submittedUrl.current = urlParam;
+    mutate(urlParam);
+  }, [urlParam, mutate, status]);
 
   // A submission in flight has no id yet — the investigation pipeline is a
   // single synchronous request, not a resumable background job (see

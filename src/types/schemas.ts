@@ -24,6 +24,24 @@ import {
 
 const percent = z.number().min(0).max(100);
 
+/**
+ * "Absent" over the wire, accepting BOTH shapes JSON legitimately uses for
+ * it: the field omitted entirely, or present as an explicit `null`.
+ *
+ * The full-result and single-report routes serialize with FastAPI's
+ * `response_model_exclude_none`, so an absent field is simply missing there
+ * — plain `.optional()` is right for those. The two *list* routes carry
+ * records that genuinely have no verdict/score yet (a queued/running/failed
+ * investigation), and a JSON API emitting `null` for those is not a
+ * contract violation. Parsing it as a hard error failed the entire list
+ * rather than the one entry, so a single failed investigation blanked out
+ * history. Normalized back to `undefined` so the domain types stay
+ * `T | undefined` and never grow a third "null" state.
+ */
+function absentable<T extends z.ZodTypeAny>(schema: T) {
+  return schema.nullish().transform((value) => value ?? undefined);
+}
+
 const evidenceSchema = z.object({
   id: z.string().optional(),
   type: z.string(),
@@ -194,8 +212,8 @@ export const investigationListItemSchema = z.object({
   targetUrl: z.string(),
   targetDomain: z.string(),
   status: z.enum(InvestigationTrackingStatus),
-  verdict: z.enum(RiskCategory).optional(),
-  riskScore: percent.optional(),
+  verdict: absentable(z.enum(RiskCategory)),
+  riskScore: absentable(percent),
   findingCount: z.number().nonnegative(),
   createdAt: z.string(),
 });
@@ -317,7 +335,7 @@ export const reportSummarySchema = z.object({
   targetUrl: z.string(),
   domain: z.string(),
   verdict: z.enum(RiskCategory),
-  riskScore: percent.optional(),
+  riskScore: absentable(percent),
   findingsCount: z.number().nonnegative(),
   reportVersion: z.string(),
 });

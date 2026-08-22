@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph
+
 from domain.infrastructure.enums import NodeType
 from domain.infrastructure.models import InfrastructureGraph, InfrastructureNode
 from domain.report.models import ModelStatus
 from services.investigation.orchestrator import InvestigationService
 from services.report.builder import ReportBuilder
 from services.report.graph_layout import layout_graph
-from services.report.pdf_renderer import PdfRenderer
+from services.report.pdf_renderer import PdfRenderer, _esc
 from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
 
 _PDF_MAGIC = b"%PDF-"
@@ -133,3 +136,89 @@ class TestGraphLayoutRobustness:
         positions = layout_graph(graph)
         assert set(positions.keys()) == {"dom", "ip", "orphan"}
         assert positions["dom"][0] == 0  # subject anchors column 0
+
+
+class TestPdfTreatsUntrustedTextAsText:
+    """Regression: reportlab `Paragraph` parses a mini-markup language.
+
+    Untrusted strings reached it unescaped, which meant a target URL could
+    (a) crash PDF rendering outright and (b) silently change what the report
+    said it investigated. Both are reproduced below against the real
+    renderer. See `_esc` in `services/report/pdf_renderer.py`.
+    """
+
+    async def test_unbalanced_markup_in_a_url_does_not_break_rendering(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        """A bare "<" used to raise inside `doc.build()`, so `GET
+        /reports/{id}/download` returned HTTP 500 for an investigation whose
+        report had generated perfectly well — a permanently un-downloadable
+        report."""
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}/<unclosed")
+        report = ReportBuilder().build(result)
+
+        pdf_bytes = PdfRenderer().render(report)
+
+        assert pdf_bytes.startswith(_PDF_MAGIC)
+
+    async def test_stray_closing_tag_in_a_url_does_not_break_rendering(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}/a<b>c")
+        report = ReportBuilder().build(result)
+
+        pdf_bytes = PdfRenderer().render(report)
+
+        assert pdf_bytes.startswith(_PDF_MAGIC)
+
+    @staticmethod
+    def _drawn_text(raw: str) -> str:
+        """What reportlab will actually *draw* for `raw` once escaped.
+
+        PDF content streams are compressed, so asserting on the rendered
+        bytes proves nothing. `Paragraph.frags` is the parsed result right
+        before drawing — joining it back recovers the exact characters that
+        reach the page, which is the property under test.
+        """
+        style = getSampleStyleSheet()["Normal"]
+        return "".join(frag.text for frag in Paragraph(_esc(raw), style).frags)
+
+    async def test_balanced_markup_is_not_interpreted_as_formatting(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        """The one that actually falsified evidence: "pay<b>pal</b>-login"
+        rendered as "paypal-login", so the PDF showed a *different* URL than
+        the one investigated."""
+        url = f"https://{LEGITIMATE_HOSTNAME}/pay<b>pal</b>-login"
+        result = await investigation_service.investigate(url)
+        report = ReportBuilder().build(result)
+
+        pdf_bytes = PdfRenderer().render(report)
+
+        assert pdf_bytes.startswith(_PDF_MAGIC)
+        # Every character survives to the page — no tag is swallowed.
+        assert self._drawn_text(url) == url
+        assert self._drawn_text("pay<b>pal</b>-login") == "pay<b>pal</b>-login"
+
+    async def test_image_markup_never_becomes_a_file_read(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        """`<img src="..."/>` makes reportlab open that path/URL — a local
+        file read and SSRF primitive. URL input can't carry the attribute
+        syntax today (the whitespace rule blocks it), but the same table
+        renders registrar names, ASN organizations, and certificate issuer
+        strings, none of which are whitespace-constrained. Injected here at
+        the field a provider would actually populate."""
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
+        hostile = '<img src="/etc/passwd" width="9" height="9"/>'
+        poisoned = result.model_copy(
+            update={"infrastructure": result.infrastructure.model_copy(update={"registrar": hostile})}
+        )
+        report = ReportBuilder().build(poisoned)
+
+        # Unescaped, this raised UnidentifiedImageError from inside
+        # doc.build() after opening /etc/passwd.
+        pdf_bytes = PdfRenderer().render(report)
+
+        assert pdf_bytes.startswith(_PDF_MAGIC)
+        assert self._drawn_text(hostile) == hostile

@@ -29,6 +29,7 @@ import {
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNode,
   InvestigationComparison,
+  InvestigationTrackingStatus,
 } from "@/types/investigation";
 
 /**
@@ -324,7 +325,17 @@ function ComparisonPicker({ investigationId }: { investigationId: string }) {
 
   const candidates = useMemo(() => {
     if (!investigation || !history) return [];
-    return history.filter((item) => item.id !== investigationId && item.targetDomain === investigation.domain);
+    return history.filter(
+      (item) =>
+        item.id !== investigationId &&
+        item.targetDomain === investigation.domain &&
+        // History deliberately includes queued/running/failed records (see
+        // the backend's `list_investigations`), but only a *completed* one
+        // has a result to diff. Offering the others made the picker show
+        // rows that could only ever 404 on selection, since the comparison
+        // endpoint resolves both ids through `InvestigationService.get`.
+        item.status === InvestigationTrackingStatus.Completed,
+    );
   }, [investigation, history, investigationId]);
 
   // J/K/Home/End move through candidates; Enter confirms the highlighted

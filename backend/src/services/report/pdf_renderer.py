@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 from collections import Counter
 from collections.abc import Callable
+from xml.sax.saxutils import escape as _xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.colors import HexColor
@@ -71,6 +72,34 @@ _SEVERITY_COLOR: dict[Severity, HexColor] = {
     Severity.CRITICAL: HexColor("#b91c1c"),
 }
 _NOT_AVAILABLE = "Not available"
+
+
+def _esc(value: str) -> str:
+    """Escape a string that is *content*, before it reaches a `Paragraph`.
+
+    reportlab's `Paragraph` does not take plain text — it parses a small
+    XML-ish markup language (`<b>`, `<br/>`, `<font>`, `<img src=.../>`,
+    ...). Every untrusted string that reaches one therefore has to be
+    escaped, exactly like interpolating into HTML:
+
+    - Unbalanced markup raised inside `doc.build()`, so a target URL
+      containing a bare "<" made the report permanently un-downloadable
+      (HTTP 500) even though the report itself generated fine.
+    - Balanced markup was silently *interpreted*: a URL path of
+      "pay<b>pal</b>-login" rendered in the PDF as "paypal-login" — a
+      security report showing a different URL than the one investigated.
+    - `<img src="..."/>` makes reportlab open that path or URL. Untrusted
+      text reaching a Paragraph unescaped is a local-file-read/SSRF
+      primitive; URL input can't currently carry it (the whitespace rule in
+      `services/investigation/url_normalization.py` blocks the attribute
+      syntax), but third-party provider strings — registrar names, ASN
+      organizations, certificate issuer/subject — are not whitespace-
+      constrained and land in the same tables.
+
+    Only ever applied to values; the renderer's own deliberate markup
+    (`<b>`, `<br/>` separators) is composed *around* already-escaped parts.
+    """
+    return _xml_escape(value)
 
 
 def _styles() -> dict[str, ParagraphStyle]:
@@ -279,7 +308,7 @@ _SEVERITY_COLOR_FOR_NODE = {
 def _finding_block(finding: ReportFinding, styles: dict[str, ParagraphStyle]) -> KeepTogether:
     color = _SEVERITY_COLOR[finding.severity]
     header = Table(
-        [[Paragraph(f"<b>{finding.id}</b>", styles["mono"]), Paragraph(f"<b>{finding.severity.value.upper()}</b>",
+        [[Paragraph(f"<b>{_esc(finding.id)}</b>", styles["mono"]), Paragraph(f"<b>{_esc(finding.severity.value.upper())}</b>",
             ParagraphStyle("sev", parent=styles["label"], textColor=color, fontSize=8.5))]],
         colWidths=[70, 400],
     )
@@ -289,17 +318,17 @@ def _finding_block(finding: ReportFinding, styles: dict[str, ParagraphStyle]) ->
 
     body = [
         header,
-        Paragraph(finding.title, styles["finding_title"]),
-        Paragraph(finding.description, styles["body"]),
+        Paragraph(_esc(finding.title), styles["finding_title"]),
+        Paragraph(_esc(finding.description), styles["body"]),
         Spacer(1, 4),
         Paragraph(f"<b>Evidence</b> ({finding.evidence_count} observation(s))", styles["label"]),
         Paragraph(evidence_lines, styles["mono_muted"]),
         Spacer(1, 4),
         Paragraph("<b>Why it matters</b>", styles["label"]),
-        Paragraph(finding.why_it_matters, styles["body"]),
+        Paragraph(_esc(finding.why_it_matters), styles["body"]),
         Spacer(1, 4),
         Paragraph("<b>Recommendation</b>", styles["label"]),
-        Paragraph(finding.recommendation, styles["body"]),
+        Paragraph(_esc(finding.recommendation), styles["body"]),
         Spacer(1, 14),
     ]
     return KeepTogether(body)
@@ -308,8 +337,8 @@ def _finding_block(finding: ReportFinding, styles: dict[str, ParagraphStyle]) ->
 def _kv_table(rows: list[TechnicalEvidenceRow], styles: dict[str, ParagraphStyle]) -> Table:
     data = [
         [
-            Paragraph(row.label, styles["label"]),
-            Paragraph(row.value if row.value else _NOT_AVAILABLE, styles["mono"] if row.value else styles["mono_muted"]),
+            Paragraph(_esc(row.label), styles["label"]),
+            Paragraph(_esc(row.value) if row.value else _NOT_AVAILABLE, styles["mono"] if row.value else styles["mono_muted"]),
         ]
         for row in rows
     ]
@@ -394,7 +423,7 @@ class PdfRenderer:
             Paragraph("SECURITY INVESTIGATION REPORT", styles["cover_kicker"]),
             Spacer(1, 0.6 * inch),
             Paragraph("TARGET", styles["cover_label"]),
-            Paragraph(meta.domain, styles["cover_value_mono"]),
+            Paragraph(_esc(meta.domain), styles["cover_value_mono"]),
             Paragraph(
                 _RISK_LABEL[meta.verdict],
                 ParagraphStyle("verdict", parent=styles["cover_verdict"], textColor=verdict_color),
@@ -405,12 +434,12 @@ class PdfRenderer:
         elements += [
             Spacer(1, 0.4 * inch),
             Paragraph("INVESTIGATION", styles["cover_label"]),
-            Paragraph(meta.investigation_id, styles["cover_value_mono"]),
+            Paragraph(_esc(meta.investigation_id), styles["cover_value_mono"]),
             Paragraph("ANALYSIS TIMESTAMP", styles["cover_label"]),
             Paragraph(meta.generated_at.strftime("%d %B %Y, %H:%M UTC"), styles["cover_value_mono"]),
             Spacer(1, 1.4 * inch),
             Paragraph("LUKSTACK", ParagraphStyle("lukstack", parent=styles["cover_footer"], fontName="Helvetica-Bold")),
-            Paragraph(meta.report_version, styles["cover_footer"]),
+            Paragraph(_esc(meta.report_version), styles["cover_footer"]),
         ]
         return elements
 
@@ -434,7 +463,7 @@ class PdfRenderer:
             Paragraph("EXECUTIVE SUMMARY", styles["h1"]),
             metrics,
             Spacer(1, 12),
-            Paragraph(summary.narrative, styles["body"]),
+            Paragraph(_esc(summary.narrative), styles["body"]),
         ]
 
     @staticmethod
@@ -476,7 +505,7 @@ class PdfRenderer:
             TechnicalEvidenceRow(label="Relationships", value=str(ctx.edge_count)),
             TechnicalEvidenceRow(label="Related domains", value=str(ctx.related_domain_count)),
         ]
-        observations = "<br/>".join(f"— {o}" for o in infra.observations)
+        observations = "<br/>".join(f"— {_esc(o)}" for o in infra.observations)
         elements: list[object] = [
             Paragraph("INFRASTRUCTURE ANALYSIS", styles["h1"]),
             _kv_table(summary_rows, styles),
@@ -497,7 +526,7 @@ class PdfRenderer:
     def _technical_evidence(self, report: SecurityReport, styles: dict[str, ParagraphStyle]) -> list[object]:
         elements: list[object] = [Paragraph("TECHNICAL EVIDENCE", styles["h1"])]
         for section in report.technical_evidence:
-            elements.append(Paragraph(section.heading.upper(), styles["h2"]))
+            elements.append(Paragraph(_esc(section.heading.upper()), styles["h2"]))
             elements.append(_kv_table(section.rows, styles))
             elements.append(Spacer(1, 6))
         return elements
@@ -536,7 +565,7 @@ class PdfRenderer:
 
     def _recommendation(self, report: SecurityReport, styles: dict[str, ParagraphStyle]) -> list[object]:
         box = Table(
-            [[Paragraph(report.recommendation, styles["body"])]],
+            [[Paragraph(_esc(report.recommendation), styles["body"])]],
             colWidths=[_PAGE_SIZE[0] - 2 * _MARGIN],
         )
         box.setStyle(
@@ -556,6 +585,6 @@ class PdfRenderer:
     def _disclaimers(self, report: SecurityReport, styles: dict[str, ParagraphStyle]) -> list[object]:
         elements: list[object] = [Paragraph("LIMITATIONS", styles["h2"])]
         for disclaimer in report.disclaimers:
-            elements.append(Paragraph(disclaimer, styles["caption"]))
+            elements.append(Paragraph(_esc(disclaimer), styles["caption"]))
             elements.append(Spacer(1, 4))
         return elements
