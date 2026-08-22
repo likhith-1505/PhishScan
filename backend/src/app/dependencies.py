@@ -29,8 +29,14 @@ from providers.rdap.mock import MockRdapProvider
 from repositories.investigation_repository import (
     InMemoryInvestigationRepository,
     InvestigationRepository,
+    SqliteInvestigationRepository,
 )
-from repositories.report_repository import InMemoryReportRepository, ReportRepository
+from repositories.report_repository import (
+    InMemoryReportRepository,
+    ReportRepository,
+    SqliteReportRepository,
+)
+from repositories.sqlite_store import SqliteStore
 from services.detection.fusion import FusionDetector, MockFusionDetector
 from services.detection.graph import GraphDetector, MockGraphDetector
 from services.detection.semantic import MockSemanticDetector, SemanticDetector
@@ -121,9 +127,19 @@ def get_finding_engine() -> FindingEngine:
 
 
 @lru_cache
+def get_sqlite_store() -> SqliteStore:
+    """One store, shared by both repositories, so they live in a single file
+    and a single connection policy — see `repositories/sqlite_store.py`."""
+    return SqliteStore(get_settings().persistence_path)
+
+
+@lru_cache
 def get_investigation_repository() -> InvestigationRepository:
-    """A process-wide in-memory store — see the class docstring for its limits."""
-    return InMemoryInvestigationRepository()
+    """Durable by default (`PHISHSCAN_PERSISTENCE=sqlite`); in-memory when
+    explicitly configured that way."""
+    if get_settings().persistence == "memory":
+        return InMemoryInvestigationRepository()
+    return SqliteInvestigationRepository(get_sqlite_store())
 
 
 @lru_cache
@@ -142,8 +158,10 @@ def get_investigation_service() -> InvestigationService:
 
 @lru_cache
 def get_report_repository() -> ReportRepository:
-    """A process-wide in-memory store — same lifetime/limits as `get_investigation_repository`."""
-    return InMemoryReportRepository()
+    """Same persistence policy as `get_investigation_repository`."""
+    if get_settings().persistence == "memory":
+        return InMemoryReportRepository()
+    return SqliteReportRepository(get_sqlite_store())
 
 
 @lru_cache

@@ -34,6 +34,13 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY src ./src
 
+# Durable storage lives here (see PHISHSCAN_PERSISTENCE_PATH). Created and
+# chowned at build time because the container runs as a non-root user that
+# cannot create it at runtime; declared a VOLUME so investigation history
+# and reports survive `podman-compose down` unless the volume is removed.
+RUN mkdir -p /app/var && chown -R phishscan:phishscan /app/var
+VOLUME ["/app/var"]
+
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1

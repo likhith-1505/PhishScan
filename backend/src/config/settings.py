@@ -34,6 +34,16 @@ class Settings(BaseSettings):
 
     provider_timeout_seconds: float = 5.0
 
+    # Where completed investigations and generated reports are kept.
+    # "sqlite" (default): durable across restarts, at `persistence_path`.
+    # "memory": process-local, lost on restart — what the test suite uses,
+    #           and a deliberate choice for a stateless/ephemeral deployment.
+    persistence: Literal["sqlite", "memory"] = "sqlite"
+    # Only meaningful when `persistence == "sqlite"`. The directory is
+    # created if missing; the file must live on a writable volume for
+    # history to survive a container restart (see docker-compose.yml).
+    persistence_path: str = "var/phishscan.db"
+
     # crt.sh gets its own, tighter latency policy rather than sharing
     # `provider_timeout_seconds` — it was observed being genuinely unstable
     # during development, and a slow/flaky CT log must never be allowed to

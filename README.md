@@ -494,6 +494,30 @@ what currently works, grouped by where it applies (the same list is also in Sett
 list of the continuous-navigation keys (`src/lib/keyboard-shortcuts.ts`), never a separately
 maintained copy.
 
+## Persistence
+
+Investigation history and generated reports are stored in SQLite
+(`PHISHSCAN_PERSISTENCE=sqlite`, the default), so they survive a backend
+restart. The durable representation is each domain object's own Pydantic
+JSON — `Investigation` and `SecurityReport` — written through the existing
+`InvestigationRepository`/`ReportRepository` boundary, so nothing above the
+repository layer knows or cares which implementation is active. There is no
+ORM and no migration framework: the schema is a single key/value table
+(`repositories/sqlite_store.py`), created idempotently, and `sqlite3` is in
+the Python standard library so this adds no dependency.
+
+Set `PHISHSCAN_PERSISTENCE=memory` for a stateless deployment; the backend
+test suite forces that mode so tests never touch a real database file.
+
+In the composed stack the database lives on the named `phishscan-data`
+volume at `/app/var/phishscan.db` — `podman-compose down` keeps it,
+removing the volume deletes it.
+
+**Mock mode is separate.** The frontend's built-in client-side engine
+(no `NEXT_PUBLIC_API_BASE_URL`) keeps investigations in memory for the
+lifetime of the page, and always has — a reload clears them. That is a
+property of the demo engine, not of the backend.
+
 ## A couple of things worth knowing
 
 - **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node for the Node Inspector, click an edge for the Relationship Inspector — see "Investigation workspace & history" above for what each shows. The same canvas (and, in `comparisonMode`, the same components again) powers the homepage preview (mock demonstration data), the example-investigation section, the full investigate page, and the comparison page — just with different sizing, controls, and coloring enabled.

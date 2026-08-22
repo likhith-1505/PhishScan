@@ -5,6 +5,7 @@ import { Container } from "@/components/layout/container";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
+import { APP_CREATOR } from "@/lib/app-info";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand/logo";
 
@@ -34,6 +35,9 @@ export default function AboutPage() {
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             Lukstack builds focused security tooling. PhishScan is our investigation console for phishing and
             infrastructure intelligence.
+          </p>
+          <p className="text-metadata mt-4 border-t border-border pt-3">
+            Created by <span className="text-technical text-[11px] text-foreground">{APP_CREATOR}</span>
           </p>
         </Card>
         <Card className="p-6">

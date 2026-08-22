@@ -1512,6 +1512,8 @@ All settings are environment variables prefixed `PHISHSCAN_` (see `.env.example`
 | `PHISHSCAN_LOG_LEVEL`             | `INFO`                  | |
 | `PHISHSCAN_CORS_ORIGINS`          | `http://localhost:3000,http://127.0.0.1:3000` | comma-separated |
 | `PHISHSCAN_ENRICHMENT_MODE`       | `mock`                  | `mock` or `real` — see "Enrichment" above |
+| `PHISHSCAN_PERSISTENCE`           | `sqlite`                | `sqlite` (durable) or `memory` (lost on restart) |
+| `PHISHSCAN_PERSISTENCE_PATH`      | `var/phishscan.db`      | SQLite file; parent dir is created if missing |
 | `PHISHSCAN_PROVIDER_TIMEOUT_SECONDS` | `5`                   | per DNS query / HTTP request — DNS, RDAP, and the IANA bootstrap fetch only |
 | `PHISHSCAN_CT_REQUEST_TIMEOUT_SECONDS` | `3.0`               | per crt.sh HTTP request — see "Certificate transparency latency" above |
 | `PHISHSCAN_CT_MAX_ATTEMPTS`       | `2`                     | attempts within the CT time budget below |

@@ -11,6 +11,8 @@ import asyncio
 from abc import ABC, abstractmethod
 
 from domain.report.models import SecurityReport
+from repositories.sqlite_store import SqliteStore
+from utils.clock import Clock, SystemClock
 
 
 class ReportRepository(ABC):
@@ -53,3 +55,31 @@ class InMemoryReportRepository(ReportRepository):
     async def list(self) -> list[SecurityReport]:
         # Most recently generated first — what a "Reports" library should show.
         return [self._store[report_id] for report_id in reversed(self._order)]
+
+
+class SqliteReportRepository(ReportRepository):
+    """Durable report storage — same shape and rationale as
+    `SqliteInvestigationRepository`, keyed by `metadata.report_id`."""
+
+    _COLLECTION = "report"
+
+    def __init__(self, store: SqliteStore, clock: Clock | None = None) -> None:
+        self._store = store
+        self._clock = clock or SystemClock()
+
+    async def create(self, report: SecurityReport) -> SecurityReport:
+        await self._store.put(
+            self._COLLECTION,
+            report.metadata.report_id,
+            report.model_dump_json(),
+            timestamp=self._clock.now().isoformat(),
+        )
+        return report
+
+    async def get(self, report_id: str) -> SecurityReport | None:
+        payload = await self._store.get(self._COLLECTION, report_id)
+        return None if payload is None else SecurityReport.model_validate_json(payload)
+
+    async def list(self) -> list[SecurityReport]:
+        payloads = await self._store.list(self._COLLECTION)
+        return [SecurityReport.model_validate_json(payload) for payload in payloads]

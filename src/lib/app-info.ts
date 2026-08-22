@@ -10,7 +10,7 @@ import packageJson from "../../package.json";
 export const APP_NAME = "PhishScan";
 export const APP_ORG = "Lukstack";
 export const APP_TAGLINE = "Infrastructure intelligence for suspicious URLs.";
-export const APP_CREATOR = "Likhith Kumar";
+export const APP_CREATOR = "Likhith Kumar B";
 
 /**
  * `package.json`'s own version — `resolveJsonModule` is already on in

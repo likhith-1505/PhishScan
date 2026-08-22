@@ -22,6 +22,18 @@ services:
     environment:
       PHISHSCAN_ENVIRONMENT: production
       PHISHSCAN_CORS_ORIGINS: http://localhost:3000
+      # Investigation history and reports are written here, on the named
+      # volume below, so they survive a container restart.
+      PHISHSCAN_PERSISTENCE: sqlite
+      PHISHSCAN_PERSISTENCE_PATH: /app/var/phishscan.db
+      # "mock" (the default) fabricates DNS/RDAP/certificate/ASN data. It is
+      # deterministic and offline, which makes it right for demos and CI —
+      # but the infrastructure it shows is NOT real. Set this to "real" to
+      # run live DNS, RDAP, crt.sh and Team Cymru lookups against the
+      # submitted domain. See backend/README.md's "Enrichment" section.
+      PHISHSCAN_ENRICHMENT_MODE: ${PHISHSCAN_ENRICHMENT_MODE:-mock}
+    volumes:
+      - phishscan-data:/app/var
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
       interval: 30s
@@ -47,3 +59,8 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 3
+
+volumes:
+  # Investigation history and generated reports. Removing this volume
+  # deletes them permanently.
+  phishscan-data:

@@ -1,8 +1,17 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import os
 
-import pytest
+# Must be set before anything imports `config.settings`, whose `get_settings`
+# is `lru_cache`d and reads the environment on first call. The suite runs
+# against process-local repositories: tests must not write a SQLite file,
+# and must not inherit state from a previous run. Production defaults to
+# `sqlite` — see `Settings.persistence`.
+os.environ.setdefault("PHISHSCAN_PERSISTENCE", "memory")
+
+from datetime import UTC, datetime  # noqa: E402
+
+import pytest  # noqa: E402
 
 from providers.asn.mock import MockAsnProvider
 from providers.ct.mock import MockCertificateTransparencyProvider
