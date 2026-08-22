@@ -228,7 +228,17 @@ class TestCreateInvestigation:
         ).json()
 
         assert phishing["riskScore"] > legitimate["riskScore"]
-        assert phishing["classification"] == "phishing"
+        # `suspicious` or worse, not an exact tier. The tier this used to pin
+        # depended on two fabricated inputs that the detection audit removed: a
+        # hashed "domain age" feeding the semantic score, and every
+        # certificate-SAN sibling being labelled SUSPICIOUS. Asserting the
+        # separation is the property worth protecting; asserting the exact
+        # bucket re-encoded the fabrication.
+        assert phishing["classification"] in {"phishing", "suspicious"}
+        assert legitimate["classification"] == "legitimate"
+        # The semantic signal, which is what actually distinguishes these two,
+        # must separate them decisively.
+        assert phishing["semanticScore"] - legitimate["semanticScore"] > 40
         assert legitimate["classification"] == "legitimate"
 
 

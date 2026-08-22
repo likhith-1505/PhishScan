@@ -261,14 +261,34 @@ class FindingEngine:
                 if node.id in related_domain_edges
             ]
             fid = next_id()
+            # Sharing a certificate is not, on its own, evidence of anything:
+            # every organisation serving more than one hostname from one
+            # certificate produces this relationship, and wikipedia.org (41
+            # SANs), google.com (65) and microsoft.com (163) all do. It becomes
+            # interesting when something *else* about the domain already looks
+            # wrong — so the severity follows the corroboration that has
+            # already been established, rather than being asserted at HIGH for
+            # a near-universal property.
+            #
+            # No new analysis is performed here; `semantic` is an input this
+            # method already receives, and both features below are ones the
+            # semantic detector already reported.
+            corroborated = bool(
+                _feature(semantic, "brand_lookalike") or _feature(semantic, "suspicious_keyword")
+            )
             findings.append(
                 Finding(
                     id=fid,
-                    severity=Severity.HIGH,
-                    title="Structurally Similar Domain Cluster",
+                    severity=Severity.HIGH if corroborated else Severity.LOW,
+                    title="Shared Certificate Domain Cluster",
                     description=(
-                        f"This domain shares infrastructure with {len(siblings)} other recently "
-                        "observed domain(s) that follow the same naming pattern."
+                        f"This domain's TLS certificate also covers {len(siblings)} other domain(s)."
+                        + (
+                            " The domain independently shows semantic indicators, so the operator it "
+                            "shares infrastructure with is worth examining."
+                            if corroborated
+                            else " This is common for legitimate multi-domain certificates."
+                        )
                     ),
                     evidence=_with_ids(
                         fid,
@@ -286,10 +306,15 @@ class FindingEngine:
                         ],
                     ),
                     why_it_matters=(
-                        "Domains that share infrastructure with a cluster of similarly-named domains "
-                        "are frequently provisioned by the same operator."
+                        "Domains sharing a certificate are served by the same operator. That is "
+                        "routine for an organisation's own properties, and meaningful only when the "
+                        "operator is already in question — no naming-pattern or recency analysis is "
+                        "performed here, and none is implied."
                     ),
-                    recommendation="Investigate the related domains for the same infrastructure pattern before trusting any of them.",
+                    recommendation=(
+                        "Review the related domains if this domain is otherwise suspect; shared "
+                        "certificates alone are not grounds for concern."
+                    ),
                 )
             )
 

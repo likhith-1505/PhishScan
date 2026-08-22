@@ -28,8 +28,15 @@ class TestInvestigate:
     ) -> None:
         result = await investigation_service.investigate(f"https://{PHISHING_HOSTNAME}/login")
 
-        assert result.classification == Classification.PHISHING
-        assert result.risk_category in (RiskCategory.HIGH_RISK, RiskCategory.CRITICAL)
+        # See tests/test_api_investigations.py for why this is a floor rather
+        # than an exact tier.
+        assert result.classification in {Classification.PHISHING, Classification.SUSPICIOUS}
+        assert result.semantic_score > 65
+        assert result.risk_category in (
+            RiskCategory.SUSPICIOUS,
+            RiskCategory.HIGH_RISK,
+            RiskCategory.CRITICAL,
+        )
         assert len(result.findings) > 0
         assert any(f.title == "Brand Impersonation Pattern" for f in result.findings)
 

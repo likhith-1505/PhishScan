@@ -684,7 +684,10 @@ function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCate
       id: siblingId,
       type: "domain",
       label: sibling,
-      severity: SignalSeverity.Suspicious,
+      // No severity — the same correction made in the backend's graph builder.
+      // Appearing in a certificate's SAN list says nothing about a domain, and
+      // marking these suspicious drove the graph score to its ceiling for any
+      // organisation serving several hostnames from one certificate.
       provenance: simulated("certificate_transparency", certObservedAt),
       evidenceSource: "certificate_transparency",
     });

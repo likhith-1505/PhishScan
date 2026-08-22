@@ -572,7 +572,24 @@ class GraphBuilder:
                         "description": "Related domain (shares TLS certificate SAN)",
                         "canonical_domain": name,
                     },
-                    severity=SignalSeverity.SUSPICIOUS,
+                    # No severity. Appearing in a certificate's SAN list is not
+                    # evidence of anything about a domain: every organisation
+                    # that serves more than one hostname from one certificate
+                    # produces these, and the overwhelming majority of them are
+                    # the organisation's own properties.
+                    #
+                    # Marking them SUSPICIOUS was a security judgment the graph
+                    # builder had no basis to make, and it was load-bearing:
+                    # `MockGraphDetector` counts suspicious neighbours, so a
+                    # legitimate multi-domain certificate drove the graph score
+                    # straight to its ceiling. wikipedia.org (41 SANs),
+                    # google.com (65), amazon.com (47) and microsoft.com (163)
+                    # were all classified `suspicious` on that basis alone.
+                    #
+                    # The relationship itself is still recorded — SHARES_SAN and
+                    # STRUCTURALLY_IDENTICAL_TO below — because it is real
+                    # observed evidence. What is removed is the unsupported
+                    # claim about what it means.
                     first_seen=observed_at,
                     last_seen=None,
                     provenance=provenance,

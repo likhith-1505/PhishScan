@@ -426,7 +426,13 @@ class TestGraphBuilder:
             "evil-example-secure.xyz",
             "evil-example-verify.xyz",
         }
-        assert all(n.severity == SignalSeverity.SUSPICIOUS for n in sibling_nodes)
+        # No severity. Appearing in a SAN list says nothing about a domain —
+        # legitimate multi-domain certificates produce exactly this shape, and
+        # marking these SUSPICIOUS drove wikipedia.org, google.com, amazon.com
+        # and microsoft.com to a `suspicious` verdict on that basis alone.
+        assert all(n.severity is None for n in sibling_nodes)
+        # ...while the relationships themselves are still recorded.
+        assert len(sibling_edges) == 2
 
     def test_wildcard_sans_do_not_become_literal_domain_nodes(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))

@@ -25,8 +25,34 @@ SUSPICIOUS_KEYWORDS = (
     "wallet",
     "confirm",
 )
-BRAND_LOOKALIKES = ("paypal", "microsoft", "google", "apple", "amazon", "bankofamerica", "chase")
-KNOWN_BRANDS = (
+# (token, the brand's own registrable domain). The second element is what
+# makes this a lookalike check rather than a substring check: a hostname
+# *within* the brand's own domain is, definitionally, not impersonating it.
+#
+# Matching on the bare token alone classified `docs.google.com`,
+# `aws.amazon.com` and `support.microsoft.com` as brand impersonation, and
+# pushed `login.microsoftonline.com` — Microsoft's production sign-in
+# endpoint — to a `phishing` verdict at risk 83.5.
+#
+# This is a brand *reference* list, which any impersonation check needs by
+# construction; it is not a list of domains trusted to be safe. The
+# `KNOWN_BRANDS` allow-list that used to sit here and suppress scoring for
+# six specific domains has been removed — see `build_domain_profile`.
+BRAND_LOOKALIKES: tuple[tuple[str, str], ...] = (
+    ("paypal", "paypal.com"),
+    ("microsoft", "microsoft.com"),
+    ("google", "google.com"),
+    ("apple", "apple.com"),
+    ("amazon", "amazon.com"),
+    ("bankofamerica", "bankofamerica.com"),
+    ("chase", "chase.com"),
+)
+
+# Used only to give the *fixture generator* a plausible registration age for a
+# well-known domain (see `mocks/fixtures.py`). Deliberately has no influence on
+# `base_score` — a scoring allow-list keyed on specific domain names is exactly
+# the hardcoded "known good" list this audit removed.
+LONG_ESTABLISHED_DOMAINS = (
     "google.com",
     "apple.com",
     "microsoft.com",
@@ -56,29 +82,58 @@ def _bare_hostname(hostname: str) -> str:
     return hostname.removeprefix("www.")
 
 
+def _is_within(hostname: str, domain: str) -> bool:
+    """Whether `hostname` is `domain` itself or a subdomain of it.
+
+    Compared at a label boundary, never as a substring: `notgoogle.com` is not
+    within `google.com`, and `google.com.evil.test` is not either.
+    """
+    return hostname == domain or hostname.endswith(f".{domain}")
+
+
+def matched_brand_for(hostname: str) -> str | None:
+    """The brand this hostname references without belonging to, if any.
+
+    Returns `None` when the hostname sits inside the brand's own domain — that
+    is the entire difference between "references a brand" and "impersonates
+    one". Known limitation: a brand's *other* registrable domains are not
+    known here, so a legitimate host like `login.microsoftonline.com` still
+    matches. Enumerating them would reintroduce a hardcoded allow-list; the
+    honest answer is that distinguishing them needs the labelled dataset.
+    """
+    for token, official_domain in BRAND_LOOKALIKES:
+        if token in hostname and not _is_within(hostname, official_domain):
+            return token
+    return None
+
+
 def build_domain_profile(hostname: str) -> DomainMockProfile:
     hostname = hostname.lower()
     seed = seed_for(hostname)
     bare = _bare_hostname(hostname)
 
-    is_known_brand = bare in KNOWN_BRANDS
-    matched_brand = next((b for b in BRAND_LOOKALIKES if b in hostname), None) if not is_known_brand else None
+    is_known_brand = bare in LONG_ESTABLISHED_DOMAINS
+    matched_brand = matched_brand_for(hostname)
     has_brand_lookalike = matched_brand is not None
     has_suspicious_keyword = any(keyword in hostname for keyword in SUSPICIOUS_KEYWORDS)
     uses_free_tld = any(hostname.endswith(tld) for tld in FREE_TLDS)
+    # Fixture-only, and fabricated. Never read by `score` below — see the
+    # comment there.
     domain_age_days = 4000 + (seed % 3000) if is_known_brand else seed % 60
 
     score = float(seed % 18)
-    if is_known_brand:
-        score = float(seed % 6)
     if has_brand_lookalike:
         score += 45
     if has_suspicious_keyword:
         score += 20
     if uses_free_tld:
         score += 15
-    if domain_age_days < 30:
-        score += 15
+    # `domain_age_days` deliberately does NOT contribute here. It is derived
+    # from a hash of the hostname, and `MockSemanticDetector` reads this score
+    # in *real* mode too — so a fabricated age was steering real verdicts, and
+    # steering them wrongly: cloudflare.com hashes to 3 days old against an
+    # actual RDAP registration age of 6394. Domain age is already surfaced as
+    # a finding by `FindingEngine`, from the real RDAP observation.
     score = max(2.0, min(98.0, score))
 
     is_self_signed = uses_free_tld and seed % 3 == 0

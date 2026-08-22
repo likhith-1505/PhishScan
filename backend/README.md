@@ -593,6 +593,108 @@ and the `GraphContext` — the shape a future GraphSAGE training/inference step 
 No graph database is introduced for this; an in-memory domain object, built fresh per investigation,
 is deliberately all this milestone adds.
 
+## Detection layer: audited behaviour and known weaknesses
+
+The semantic, graph and fusion detectors are unimplemented placeholders — this
+is stated on every investigation as `isMock: true`. A forensic audit of their
+*logic* (not their accuracy) found four defects that made them wrong in ways a
+trained model would not fix, because they were errors of reasoning rather than
+of calibration. All four are fixed; the tests that pin the corrected behaviour
+are in `tests/test_detection_false_positives.py`.
+
+### What was wrong
+
+**Certificate breadth was being read as risk.** `GraphBuilder` marked every
+domain appearing in a certificate's SAN list `SUSPICIOUS`, and
+`MockGraphDetector` scores `8 + 12 × suspicious_neighbours` — so eight SAN
+entries saturated the graph score at 100. Measured against live enrichment:
+
+| domain | SANs | flagged siblings | graph score | verdict |
+| --- | --- | --- | --- | --- |
+| github.com | 2 | 0 | 11 | legitimate |
+| wikipedia.org | 41 | 14 | 100 | **suspicious** |
+| amazon.com | 47 | 40 | 100 | **suspicious** |
+| google.com | 65 | 15 | 100 | **suspicious** |
+| microsoft.com | 163 | 162 | 100 | **suspicious** |
+
+github.com passed only because its certificate happens to carry two names.
+Sharing a certificate is what every organisation serving multiple hostnames
+does; the relationship is real evidence and is still recorded (`shares_san`,
+`structurally_identical_to`), but the graph builder had no basis for the
+judgment it was attaching to it.
+
+**Brand matching was a substring test.** `"microsoft" in hostname` classified
+`support.microsoft.com` and `aws.amazon.com` as impersonation, and pushed
+`login.microsoftonline.com` — Microsoft's production sign-in endpoint — to a
+`phishing` verdict at risk 83.5. A hostname inside a brand's own registrable
+domain is definitionally not impersonating it, which is now the rule.
+
+**A hardcoded allow-list suppressed scoring for six domains.** `KNOWN_BRANDS`
+gave `google.com` et al. a reduced base score, which is not a detection rule
+and produced the contradiction above: the brand's own domain was exempt while
+its subdomains were flagged as impersonating it. Removed — the corrected brand
+rule makes it unnecessary.
+
+**A fabricated domain age was steering real verdicts.** `base_score` added 15
+points when `domain_age_days < 30`, and that value is a hash of the hostname:
+cloudflare.com hashes to 3 days against a real registration age of 6394. The
+semantic detector reads this score in real mode too. The term is removed;
+domain age is still surfaced as a finding, from the real RDAP observation.
+
+### After the fixes, against live providers
+
+| domain | before | after |
+| --- | --- | --- |
+| wikipedia.org | suspicious (50.0) | legitimate (3.5) |
+| microsoft.com | suspicious (57.5) | legitimate (20.5) |
+| google.com | suspicious (53.0) | legitimate (16.0) |
+| amazon.com | suspicious (50.0) | legitimate (4.5) |
+| aws.amazon.com | suspicious (61.0) | legitimate (2.0) |
+| support.microsoft.com | suspicious (42.95) | legitimate (5.25) |
+| login.microsoftonline.com | **phishing (83.5)** | suspicious (38.0) |
+
+### Weaknesses that remain, and what they need
+
+These are **not** fixed, deliberately. Each needs evidence this build does not
+have, and guessing at a rule would repeat the mistakes above.
+
+- **A brand's other registrable domains are unknown.**
+  `login.microsoftonline.com` still matches the `microsoft` token because
+  `microsoftonline.com` is not `microsoft.com`. Enumerating a brand's real
+  domains would reintroduce exactly the hardcoded allow-list this audit
+  removed. *Needs: labelled data associating brands with their domain
+  portfolios.*
+- **Token matching has no notion of visual or lexical similarity.**
+  `notgoogle.com` matches on substring; `g00gle.com` does not match at all.
+  *Needs: the trained semantic model.*
+- **`suspicious_neighbours` is now effectively always zero.** Nothing else
+  assigns severity to a non-subject node, so that feature of
+  `MockGraphDetector` is inert. Judging a neighbour requires evaluating it,
+  which is the graph model's job. *Needs: GraphSAGE.*
+- **Fusion is a weighted mean, so a strong signal is diluted by a neutral
+  one.** A hostname scoring 83 semantically lands at ~45 fused when the graph
+  is unremarkable, because "no suspicious infrastructure found" votes at full
+  weight for legitimacy. *Needs: the trained fusion model.*
+- **A zero-evidence investigation still reports `classification: legitimate`.**
+  The honest signals are present — `evidenceCoverage: 0`, an `Insufficient
+  Evidence` finding, and a summary saying the domain has not been assessed —
+  but `Classification` has no value for "unassessed". *Needs: a vocabulary
+  change, deferred so it lands with the model rather than twice.*
+- **In mock mode only, one property drives both signals.** The fixture's
+  `is_self_signed` is derived from `uses_free_tld`, which also adds to the
+  semantic score, so those two signals are correlated in mock mode. In real
+  mode `is_self_signed` comes from the actual certificate and the correlation
+  does not exist.
+
+### What was checked and found sound
+
+Absence of provider data cannot become evidence of maliciousness: with no
+enrichment, `suspicious_neighbours` is 0 and `self_signed` is False, so the
+graph score falls to its floor rather than rising. Fusion reads two disjoint
+input sets (the semantic detector sees only the hostname string; the graph
+detector sees only graph structure), so it does not double-count a single
+observation. Findings do not feed back into any score.
+
 ## Investigation comparison
 
 `GET /investigations/{id}/compare/{other_id}` (`domain/investigation/comparison.py`,

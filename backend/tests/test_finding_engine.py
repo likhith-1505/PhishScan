@@ -166,9 +166,51 @@ class TestFindingEngine:
 
         findings = FindingEngine().generate(_URL, _empty_enrichment(), graph, _semantic())
 
-        finding = next(f for f in findings if f.title == "Structurally Similar Domain Cluster")
-        assert finding.severity == Severity.HIGH
+        finding = next(f for f in findings if f.title == "Shared Certificate Domain Cluster")
+        # LOW without corroboration: this graph carries a shared certificate and
+        # nothing else, which is the normal state of almost every real domain.
+        assert finding.severity == Severity.LOW
         assert finding.evidence[0].value == "secure-paypal-verify-portal.xyz"
+
+    def test_a_shared_certificate_is_elevated_only_when_something_else_corroborates(self) -> None:
+        """The same graph, twice, differing only in whether the semantic
+        detector independently flagged the domain. Sharing a certificate is
+        near-universal, so it earns HIGH only alongside corroboration that was
+        already established elsewhere — no new analysis happens here."""
+        graph = InfrastructureGraph(
+            nodes=[
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="sibling_0", type=NodeType.DOMAIN, label="sibling.example"),
+            ],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="domain", target="sibling_0", type=EdgeType.STRUCTURALLY_IDENTICAL_TO)],
+        )
+
+        plain = FindingEngine().generate(_URL, _empty_enrichment(), graph, _semantic())
+        flagged = FindingEngine().generate(_URL, _empty_enrichment(), graph, _semantic("brand_lookalike"))
+
+        assert next(f for f in plain if f.title == "Shared Certificate Domain Cluster").severity == Severity.LOW
+        assert next(f for f in flagged if f.title == "Shared Certificate Domain Cluster").severity == Severity.HIGH
+
+    def test_the_cluster_finding_claims_no_analysis_it_did_not_perform(self) -> None:
+        """It used to describe the siblings as "recently observed domain(s)
+        that follow the same naming pattern". Neither recency nor naming
+        similarity is computed anywhere in this pipeline."""
+        graph = InfrastructureGraph(
+            nodes=[
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="sibling_0", type=NodeType.DOMAIN, label="sibling.example"),
+            ],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="domain", target="sibling_0", type=EdgeType.STRUCTURALLY_IDENTICAL_TO)],
+        )
+
+        finding = next(
+            f
+            for f in FindingEngine().generate(_URL, _empty_enrichment(), graph, _semantic())
+            if f.title == "Shared Certificate Domain Cluster"
+        )
+        prose = f"{finding.description} {finding.why_it_matters}".lower()
+        assert "naming pattern" not in prose
+        assert "recently observed" not in prose
 
     def test_self_signed_certificate_produces_a_medium_finding(self) -> None:
         certificate = CertificateInfo(
