@@ -1,4 +1,8 @@
 import { z } from "zod";
+// Imported from the values module directly, never through the re-export in
+// `investigation.ts`: every `z.enum(...)` below runs at module-evaluation
+// time, so these bindings must already be initialized when this file is
+// first evaluated. See `investigation-enums.ts` for the failure this avoids.
 import {
   Classification,
   GraphContextStrength,
@@ -9,7 +13,7 @@ import {
   Severity,
   SignalCategory,
   SignalSeverity,
-} from "@/types/investigation";
+} from "@/types/investigation-enums";
 
 /**
  * Zod mirror of the domain model in `types/investigation.ts`.
