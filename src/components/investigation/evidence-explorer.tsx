@@ -126,7 +126,7 @@ export function EvidenceExplorer({ investigation, onNavigateToEntity }: Evidence
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search evidence by domain, IP, ASN, certificate ID, finding ID, or source"
             placeholder="Search evidence…"
-            className="h-8 w-full rounded-sm border border-border bg-card pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
+            className="h-8 w-full rounded-lg border border-border bg-surface-1 pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
           />
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter evidence by source">

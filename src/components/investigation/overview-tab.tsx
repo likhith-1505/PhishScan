@@ -96,7 +96,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewInfrastructure}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="group flex h-full flex-col rounded-lg border border-border bg-surface-1 p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader title="Infrastructure" description="Relationships discovered for this target." />
           <div className="mt-5 grid grid-cols-3 gap-4">
@@ -124,7 +124,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewEvidence}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="group flex h-full flex-col rounded-lg border border-border bg-surface-1 p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader title="Evidence" description="Every observation backing this investigation's findings." />
           <div className="mt-5 flex items-center gap-6">
@@ -147,7 +147,7 @@ export function OverviewTab({
         <button
           type="button"
           onClick={onViewAssessment}
-          className="group flex h-full flex-col rounded-md border border-border bg-card p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="group flex h-full flex-col rounded-lg border border-border bg-surface-1 p-6 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SectionHeader
             title="Assessment"

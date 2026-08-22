@@ -14,8 +14,6 @@ interface UrlInputFormProps {
   isLoading?: boolean;
   defaultValue?: string;
   variant?: "hero" | "compact";
-  /** "dark" renders against a dark backdrop (e.g. the homepage hero) without relying on a global theme toggle. */
-  tone?: "light" | "dark";
   className?: string;
   /** Focuses the field as soon as it mounts — Settings → General's "Auto-focus the URL field". */
   autoFocus?: boolean;
@@ -32,7 +30,6 @@ export function UrlInputForm({
   isLoading,
   defaultValue = "",
   variant = "hero",
-  tone = "light",
   className,
   autoFocus = false,
   onBlurValue,
@@ -42,7 +39,6 @@ export function UrlInputForm({
   const [focused, setFocused] = useState(false);
   const inputId = useId();
   const errorId = useId();
-  const dark = tone === "dark";
   const isHero = variant === "hero";
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -83,36 +79,45 @@ export function UrlInputForm({
 
   return (
     <form onSubmit={handleSubmit} className={cn("w-full", className)} noValidate>
-      <label
-        htmlFor={inputId}
-        className={cn(isHero ? "text-sm font-medium" : "sr-only", dark ? "text-zinc-300" : "text-foreground")}
-      >
-        Paste a URL to investigate
+      <label htmlFor={inputId} className={cn(isHero ? "text-metadata" : "sr-only")}>
+        Target URL
       </label>
 
+      {/*
+        The hero variant is a command console, not a form field: a raised
+        surface carrying a prompt glyph, a monospace entry line and its own
+        submit affordance. Focus lights the whole console rather than
+        drawing a ring around an inner input.
+      */}
       <div
         className={cn(
           isHero
             ? cn(
-                "mt-2.5 flex flex-col gap-1.5 rounded-md p-1.5 transition-shadow duration-150 sm:flex-row sm:items-center sm:gap-1.5",
-                dark
-                  ? cn(
-                      "border border-white/10 bg-white/[0.04] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]",
-                      focused && "border-brand/50 ring-2 ring-brand/25",
-                    )
-                  : cn("border border-border bg-muted/40 shadow-sm", focused && "border-brand/40 ring-2 ring-brand/15"),
+                "surface-lit mt-2.5 flex flex-col gap-1.5 rounded-lg border bg-surface-1 p-1.5 transition-[border-color,box-shadow] duration-200 sm:flex-row sm:items-center",
+                focused
+                  ? "border-brand/55 shadow-[0_0_0_1px_var(--brand-muted),0_8px_32px_-12px_var(--brand)]"
+                  : "border-border elevation-2 hover:border-border-strong",
               )
             : "flex flex-col gap-2 sm:flex-row sm:gap-2",
         )}
       >
-        <div className="relative flex-1">
-          <Search
-            className={cn(
-              "pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2",
-              dark ? "text-zinc-500" : "text-muted-foreground",
-            )}
-            aria-hidden
-          />
+        <div className="relative flex min-w-0 flex-1 items-center">
+          {isHero ? (
+            <span
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute left-3.5 font-mono text-sm transition-colors duration-200",
+                focused ? "text-brand" : "text-muted-foreground/70",
+              )}
+            >
+              &gt;
+            </span>
+          ) : (
+            <Search
+              className="pointer-events-none absolute left-3 size-3.5 text-muted-foreground"
+              aria-hidden
+            />
+          )}
           <Input
             id={inputId}
             ref={inputRef}
@@ -134,11 +139,10 @@ export function UrlInputForm({
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
             className={cn(
-              "pl-10 font-mono text-sm",
-              isHero ? "h-11 border-0 bg-transparent shadow-none focus-visible:ring-0" : "h-10",
-              dark && "text-zinc-50 placeholder:text-zinc-500",
-              dark && !isHero &&
-                "border-white/15 bg-white/5 focus-visible:border-white/30 focus-visible:ring-white/10",
+              "font-mono",
+              isHero
+                ? "h-12 border-0 bg-transparent pl-8 text-[15px] shadow-none focus-visible:ring-0"
+                : "h-10 pl-8 text-sm",
             )}
           />
         </div>
@@ -146,7 +150,7 @@ export function UrlInputForm({
           type="submit"
           disabled={isLoading}
           size={isHero ? "lg" : "default"}
-          className={cn("gap-1.5 sm:w-auto", isHero && "shadow-none")}
+          className={cn("gap-1.5 sm:w-auto", isHero && "h-11 px-4")}
         >
           {isLoading ? (
             <>
@@ -165,7 +169,7 @@ export function UrlInputForm({
         <p
           id={errorId}
           role="alert"
-          className={cn("mt-2 text-sm", dark ? "text-red-400" : "text-red-600 dark:text-red-400")}
+          className="mt-2 text-sm text-destructive"
         >
           {error}
         </p>

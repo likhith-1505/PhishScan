@@ -104,14 +104,14 @@ export function CommandPalette() {
     >
       <DialogContent
         showCloseButton={false}
-        className="top-[18%] max-w-lg -translate-y-0 gap-0 p-0"
+        className="surface-lit elevation-3 max-w-xl gap-0 rounded-xl border-border-strong bg-popover/95 p-0 backdrop-blur-md"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           inputRef.current?.focus();
         }}
         aria-label="Command palette"
       >
-        <div className="flex items-center gap-2 border-b border-border px-3.5 py-2.5">
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
             ref={inputRef}
@@ -119,16 +119,16 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Type a command…"
+            placeholder="Search commands, findings, infrastructure…"
             aria-label="Search commands"
-            className="h-8 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+            className="h-8 w-full bg-transparent font-mono text-[13px] text-foreground placeholder:font-sans placeholder:text-muted-foreground/70 focus:outline-none"
           />
-          <kbd className="text-technical shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <kbd className="text-technical shrink-0 rounded-[5px] border border-border bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
             Esc
           </kbd>
         </div>
 
-        <div role="listbox" aria-label="Commands" className="max-h-80 overflow-y-auto p-1.5">
+        <div role="listbox" aria-label="Commands" className="max-h-[26rem] overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <p className="px-2.5 py-6 text-center text-sm text-muted-foreground">No matching commands.</p>
           ) : (
@@ -144,15 +144,15 @@ export function CommandPalette() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => runAndClose(command)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-sm px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-                      index === activeIndex ? "bg-muted text-foreground" : "text-foreground",
+                      "flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring/60",
+                      index === activeIndex ? "bg-surface-2 text-foreground" : "text-muted-foreground",
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate">{command.label}</span>
                     </span>
                     {command.shortcut ? (
-                      <kbd className="text-technical shrink-0 rounded-sm border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <kbd className="text-technical shrink-0 rounded-[5px] border border-border bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
                         {command.shortcut}
                       </kbd>
                     ) : null}

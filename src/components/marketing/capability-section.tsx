@@ -1,5 +1,6 @@
 import { FileSearch, Network, ShieldCheck } from "lucide-react";
 import { Container } from "@/components/layout/container";
+import { cn } from "@/lib/utils";
 
 /**
  * Three capability panels on one consistent template — icon, label, heading,
@@ -38,24 +39,25 @@ const CAPABILITIES = [
 
 export function CapabilitySection() {
   return (
-    <section className="border-b border-border">
-      <Container className="py-14 sm:py-16">
+    <section className="border-t border-border">
+      <Container className="py-16 sm:py-20">
         <p className="text-eyebrow">Capabilities</p>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-12">
           {CAPABILITIES.map(({ icon: Icon, label, title, body, wide, ...rest }) => {
             const chain = "chain" in rest ? rest.chain : undefined;
             return (
               <article
                 key={label}
-                className={
-                  wide
-                    ? "flex flex-col rounded-md border border-border bg-card p-6 lg:col-span-6 lg:p-7"
-                    : "flex flex-col rounded-md border border-border bg-card p-6 lg:col-span-3"
-                }
+                className={cn(
+                  "transition-surface surface-lit elevation-1 flex flex-col rounded-xl border border-border bg-surface-1 p-6 hover:-translate-y-0.5 hover:border-border-strong hover:elevation-2",
+                  wide ? "lg:col-span-6 lg:p-7" : "lg:col-span-3",
+                )}
               >
-                <div className="flex items-center gap-2">
-                  <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-brand">
+                    <Icon className="size-3.5" aria-hidden />
+                  </span>
                   <span className="text-eyebrow">{label}</span>
                 </div>
                 <h3
@@ -73,7 +75,7 @@ export function CapabilitySection() {
                   <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-6">
                     {chain.map((step, index) => (
                       <span key={step} className="flex items-center gap-1.5">
-                        <span className="text-technical rounded-sm border border-border bg-muted/40 px-2 py-1 text-xs">
+                        <span className="text-technical rounded-md border border-border bg-surface-2 px-2 py-1 text-xs">
                           {step}
                         </span>
                         {index < chain.length - 1 ? (

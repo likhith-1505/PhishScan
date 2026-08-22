@@ -27,7 +27,7 @@ export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
   const panelId = useId();
 
   return (
-    <div className="rounded-md border border-border bg-card p-6">
+    <div className="rounded-lg border border-border bg-surface-1 p-6">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}

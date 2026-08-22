@@ -35,7 +35,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={rest["aria-label"]}
-      className={cn("inline-flex overflow-hidden rounded-sm border border-border", className)}
+      className={cn("inline-flex overflow-hidden rounded-md border border-border", className)}
     >
       {options.map((option) => {
         const isActive = option.value === value;

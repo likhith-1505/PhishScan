@@ -36,16 +36,16 @@ export default function IntelligencePage() {
         description="PhishScan treats a URL as an entry point into a chain of infrastructure that can be inspected. Every investigation gathers evidence across domain, IP, ASN, certificate, registrar and nameserver data, then surfaces it as a graph of real relationships — never an inferred or fabricated one."
       />
 
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
         <div>
-          <div className="overflow-hidden rounded-md border border-border bg-card">
+          <div className="surface-lit elevation-2 overflow-hidden rounded-xl border border-border bg-surface-1">
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
               <p className="text-metadata">Threat graph</p>
-              <span className="text-metadata rounded-sm border border-border px-1.5 py-0.5 normal-case">
+              <span className="text-metadata rounded-md border border-border px-1.5 py-0.5">
                 Demonstration data
               </span>
             </div>
-            <InfrastructureGraphCanvas graph={HERO_GRAPH} className="h-[24rem] !rounded-none !border-0" />
+            <InfrastructureGraphCanvas graph={HERO_GRAPH} className="h-[28rem] !rounded-none !border-0 !bg-transparent lg:h-[34rem]" />
           </div>
           <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
             The graph shape a real investigation produces — see{" "}

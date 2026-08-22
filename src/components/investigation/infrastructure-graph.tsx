@@ -32,7 +32,6 @@ import {
   Server,
   Waypoints,
 } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { FINDING_SEVERITY_DISPLAY, RISK_CATEGORY_DISPLAY, SIGNAL_SEVERITY_DISPLAY } from "@/lib/risk";
@@ -179,57 +178,95 @@ const InfraNode = memo(function InfraNode({ data, selected }: NodeProps<GraphNod
   return (
     <div
       className={cn(
-        "rounded-sm border bg-card px-2.5 py-2 transition-[opacity,border-color,box-shadow] duration-150",
-        data.isSubject ? "w-52 border-brand/60 ring-2 ring-brand/20" : "w-44 border-border",
+        "group/node relative rounded-lg border bg-surface-1 px-3 py-2.5 [transition:transform_160ms_cubic-bezier(0.22,1,0.36,1),box-shadow_180ms,border-color_180ms,opacity_180ms]",
+        // The target always outranks everything else: wider, lit, haloed.
+        data.isSubject
+          ? "w-56 border-brand/55 shadow-[0_0_0_1px_var(--brand-muted),0_8px_28px_-10px_var(--brand)]"
+          : "w-48 border-border elevation-1",
         !data.isSubject && isDomainFamily && "border-brand/25",
-        selected && !data.isSubject && "border-brand ring-2 ring-brand/30",
-        !selected && !data.isSubject && "hover:border-foreground/25",
-        data.keyboardFocused && !selected && "outline-2 outline-dashed outline-brand/70 outline-offset-1",
+        selected && !data.isSubject &&
+          "border-brand/70 shadow-[0_0_0_1px_var(--brand-muted),0_8px_24px_-12px_var(--brand)]",
+        !selected && !data.isSubject && "hover:-translate-y-px hover:border-border-strong hover:elevation-2",
+        data.keyboardFocused && !selected && "outline-2 outline-dashed outline-brand/70 outline-offset-2",
         changeStatus && `border-l-2 ${CHANGE_STATUS_CLASS[changeStatus].border}`,
         changeStatus === "removed" && "border-dashed",
-        data.onHighlightedPath && "ring-2 ring-sky-400/70",
-        data.dimmed && "opacity-30",
+        data.onHighlightedPath && "shadow-[0_0_0_1px_var(--data),0_6px_20px_-10px_var(--data)]",
+        data.dimmed && "opacity-25",
       )}
     >
+      {/* The subject node's own light source — the strongest hierarchy
+          signal on the canvas, and the only node that carries one. */}
+      {data.isSubject ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-4 -z-10 rounded-[1.25rem] opacity-70"
+          style={{
+            background: "radial-gradient(closest-side, var(--brand-muted), transparent 78%)",
+          }}
+        />
+      ) : null}
+
       <BareHandle type="target" position={TARGET_HANDLE_POSITION} />
       <BareHandle type="source" position={SOURCE_HANDLE_POSITION} />
 
-      {data.isSubject ? (
-        <p className="mb-1 text-[9.5px] font-semibold tracking-[0.16em] text-brand uppercase">Target</p>
-      ) : changeStatus ? (
-        <p className={cn("mb-1 text-[9.5px] font-semibold tracking-[0.16em] uppercase", CHANGE_STATUS_CLASS[changeStatus].text)}>
-          {CHANGE_STATUS_LABEL[changeStatus]}
-        </p>
-      ) : null}
-
-      <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-2">
         <span
           className={cn(
-            "flex size-6 shrink-0 items-center justify-center rounded border bg-muted",
-            data.isSubject ? "border-brand/30 bg-brand/10" : "border-border",
+            "text-metadata !tracking-[0.16em]",
+            data.isSubject && "!text-brand",
+            changeStatus && CHANGE_STATUS_CLASS[changeStatus].text,
+          )}
+        >
+          {data.isSubject ? "Target" : changeStatus ? CHANGE_STATUS_LABEL[changeStatus] : NODE_TYPE_LABEL[data.nodeType]}
+        </span>
+        {severityDisplay ? (
+          <span
+            aria-label={severityDisplay.label}
+            className={cn(
+              "mt-0.5 size-1.5 shrink-0 rounded-full",
+              severityDisplay.dotClassName,
+              // Only a live critical node pulses. Attention is a scarce
+              // resource on a canvas of a few dozen nodes.
+              data.severity === SignalSeverity.Critical && "pulse-dot",
+            )}
+          />
+        ) : null}
+      </div>
+
+      <div className="mt-2 flex items-center gap-2.5">
+        <span
+          className={cn(
+            "flex size-7 shrink-0 items-center justify-center rounded-md border",
+            data.isSubject ? "border-brand/35 bg-brand/12" : "border-border bg-surface-2",
             NODE_TYPE_ICON_CLASS[data.nodeType],
           )}
         >
           <Icon className="size-3.5" aria-hidden />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           {data.showLabel === false ? null : (
-            <p className={cn("truncate font-mono text-foreground", data.isSubject ? "text-[13px] font-semibold" : "text-xs font-medium")}>
+            <p
+              className={cn(
+                "truncate font-mono tracking-[-0.01em] text-foreground",
+                data.isSubject ? "text-[13px] font-semibold" : "text-[12px] font-medium",
+              )}
+            >
               {data.label}
             </p>
           )}
-          <p className="truncate text-[10.5px] text-muted-foreground">{data.meta ?? NODE_TYPE_LABEL[data.nodeType]}</p>
+          <p className="truncate text-[10.5px] leading-tight text-muted-foreground">
+            {data.meta ?? NODE_TYPE_LABEL[data.nodeType]}
+          </p>
         </div>
       </div>
 
       {severityDisplay ? (
         <span
           className={cn(
-            "mt-2 inline-flex items-center gap-1 text-[10px] font-medium tracking-wide uppercase",
+            "text-metadata mt-2 block !tracking-[0.14em]",
             severityDisplay.textClassName,
           )}
         >
-          <span className={cn("size-1.5 rounded-full", severityDisplay.dotClassName)} />
           {severityDisplay.label}
         </span>
       ) : null}
@@ -320,7 +357,7 @@ function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions):
     }
 
     const showLabel = isConnected || onPath || showAllLabels;
-    const strokeColor = onPath ? "var(--color-sky-500)" : (statusColor ?? (isConnected ? "var(--brand)" : "var(--border)"));
+    const strokeColor = onPath ? "var(--data)" : (statusColor ?? (isConnected ? "var(--brand)" : "var(--border)"));
 
     // The backend doesn't always attach an explicit human-readable label to
     // an edge — fall back to a formatted version of the relation type it
@@ -328,25 +365,42 @@ function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions):
     const relationLabel = edge.label ?? RELATION_LABEL[edge.relation];
     const provenanceSuffix = showProvenance && edge.evidenceSource ? ` · ${sourceLabel(edge.evidenceSource)}` : "";
 
+    // Directional flow: only relationships that are currently *meaningful*
+    // (touching the selection, or on the highlighted path to the target)
+    // animate. Animating every edge on a dense graph is noise, and it
+    // costs a compositor layer per path for no information gain.
+    const flowing = (isConnected || onPath) && status !== "removed";
+
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
       label: showLabel ? `${relationLabel}${provenanceSuffix}` : undefined,
-      labelStyle: { fontSize: 10, fill: isConnected || onPath ? "var(--brand)" : "var(--muted-foreground)" },
-      labelBgStyle: { fill: "var(--card)" },
-      labelBgPadding: [4, 2] as [number, number],
-      labelBgBorderRadius: 3,
+      labelStyle: {
+        fontSize: 10,
+        fontFamily: "var(--font-mono)",
+        letterSpacing: "0.04em",
+        fill: isConnected || onPath ? "var(--brand)" : "var(--muted-foreground)",
+      },
+      labelBgStyle: { fill: "var(--surface-2)", fillOpacity: 0.92 },
+      labelBgPadding: [6, 3] as [number, number],
+      labelBgBorderRadius: 6,
       style: {
         stroke: strokeColor,
-        strokeWidth: isConnected || onPath ? 2 : 1,
-        strokeDasharray: status === "removed" ? "4 3" : undefined,
-        opacity: dimmed ? 0.3 : 1,
+        strokeWidth: isConnected || onPath ? 1.75 : 1,
+        strokeDasharray: status === "removed" ? "4 3" : flowing ? "5 6" : undefined,
+        opacity: dimmed ? 0.22 : 1,
+        filter: onPath
+          ? "drop-shadow(0 0 5px color-mix(in oklch, var(--data) 55%, transparent))"
+          : isConnected
+            ? "drop-shadow(0 0 4px color-mix(in oklch, var(--brand) 45%, transparent))"
+            : undefined,
       },
+      className: flowing ? "edge-flow" : undefined,
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        width: 14,
-        height: 14,
+        width: 13,
+        height: 13,
         color: strokeColor,
       },
       zIndex: isConnected || onPath ? 1 : 0,
@@ -467,7 +521,7 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
     <div
       ref={panelRef}
       tabIndex={-1}
-      className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg outline-none"
+      className="surface-lit elevation-3 absolute top-3 right-3 bottom-3 w-[19rem] overflow-y-auto rounded-xl border border-border-strong bg-popover/95 backdrop-blur-md outline-none"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -487,14 +541,14 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
       </div>
 
       {/* Source -> relation -> target diagram */}
-      <div className="border-b border-border bg-muted/20 px-3.5 py-3.5">
+      <div className="border-b border-border bg-surface-2/50 px-3.5 py-3.5">
         <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1 rounded-sm border border-border bg-card px-2 py-1.5">
+          <div className="min-w-0 flex-1 rounded-lg border border-border bg-surface-2 px-2.5 py-2">
             <p className="truncate font-mono text-[11px] font-medium text-foreground">{source.label}</p>
             <p className="text-[10px] text-muted-foreground">{NODE_TYPE_LABEL[source.type]}</p>
           </div>
           <Route className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <div className="min-w-0 flex-1 rounded-sm border border-border bg-card px-2 py-1.5">
+          <div className="min-w-0 flex-1 rounded-lg border border-border bg-surface-2 px-2.5 py-2">
             <p className="truncate font-mono text-[11px] font-medium text-foreground">{target.label}</p>
             <p className="text-[10px] text-muted-foreground">{NODE_TYPE_LABEL[target.type]}</p>
           </div>
@@ -641,7 +695,7 @@ function NodeDetailPanel({
     <div
       ref={panelRef}
       tabIndex={-1}
-      className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg outline-none"
+      className="surface-lit elevation-3 absolute top-3 right-3 bottom-3 w-[19rem] overflow-y-auto rounded-xl border border-border-strong bg-popover/95 backdrop-blur-md outline-none"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -776,7 +830,7 @@ function NodeDetailPanel({
 
         <div>
           <p className="text-metadata mb-1">View</p>
-          <div className="inline-flex overflow-hidden rounded-sm border border-border">
+          <div className="inline-flex overflow-hidden rounded-md border border-border">
             {VIEW_MODE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -795,7 +849,7 @@ function NodeDetailPanel({
 
         <div>
           <p className="text-metadata mb-1">Direction</p>
-          <div className="inline-flex overflow-hidden rounded-sm border border-border">
+          <div className="inline-flex overflow-hidden rounded-md border border-border">
             {DIRECTION_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -861,7 +915,7 @@ function GraphFilters({ hiddenNodeTypes, hiddenEdgeCategories, onToggleNodeType,
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+            "transition-surface inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2/85 px-2.5 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur-md elevation-1 hover:border-border-strong hover:text-foreground",
             activeFilterCount > 0 && "border-brand/40 text-brand",
           )}
         >
@@ -917,7 +971,7 @@ function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetN
   const buttonClass =
     "flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
   return (
-    <Panel position="bottom-left" className="!m-3 flex gap-0.5 rounded-sm border border-border bg-card p-0.5 shadow-sm">
+    <Panel position="bottom-left" className="surface-lit elevation-2 !m-3 flex gap-0.5 rounded-lg border border-border bg-surface-2/85 p-1 backdrop-blur-md">
       <button type="button" aria-label="Zoom in" title="Zoom in" className={buttonClass} onClick={() => void zoomIn({ duration: 150 })}>
         <Plus className="size-3.5" aria-hidden />
       </button>
@@ -1445,7 +1499,7 @@ function GraphCanvasInner({
       aria-label={showControls ? "Infrastructure graph. Press J or K to move between nodes, Enter to inspect." : undefined}
       role={showControls ? "application" : undefined}
       className={cn(
-        "relative h-96 w-full overflow-hidden bg-muted/25 outline-none",
+        "relative h-96 w-full overflow-hidden bg-surface-2/60 outline-none",
         showControls && "focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-inset",
         className,
       )}
@@ -1494,7 +1548,7 @@ function GraphCanvasInner({
 
       {hasInvalidData ? (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2">
-          <div className="rounded-sm border border-amber-500/40 bg-popover px-3 py-1.5 text-center shadow-sm">
+          <div className="elevation-2 rounded-lg border border-amber-500/40 bg-popover/95 px-3.5 py-2 text-center backdrop-blur-md">
             <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">Invalid relationship data</p>
             <p className="text-[10px] text-muted-foreground">
               {droppedNodeCount + droppedEdgeCount} malformed entr{droppedNodeCount + droppedEdgeCount === 1 ? "y" : "ies"}{" "}
@@ -1506,7 +1560,7 @@ function GraphCanvasInner({
 
       {showControls && isSparse ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-          <div className="rounded-sm border border-border bg-popover px-3.5 py-2 text-center shadow-sm">
+          <div className="surface-lit elevation-2 rounded-lg border border-border bg-popover/95 px-4 py-2.5 text-center backdrop-blur-md">
             <p className="text-[11px] font-semibold tracking-wide text-amber-600 uppercase dark:text-amber-400">
               Limited graph context
             </p>
@@ -1553,7 +1607,7 @@ function GraphCanvasInner({
 
       {showControls ? (
         <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2">
-          <div className="pointer-events-auto rounded-sm border border-border bg-card/90 px-2.5 py-1 backdrop-blur-sm">
+          <div className="surface-lit elevation-2 pointer-events-auto rounded-lg border border-border bg-surface-2/85 px-3 py-1.5 backdrop-blur-md">
             {comparisonMode ? <ChangeStatusLegend /> : <GraphLegend presentTypes={presentTypes} />}
           </div>
         </div>
@@ -1625,7 +1679,7 @@ export function InfrastructureGraph({
   if (typeof suspiciousNeighborsCount === "number") metrics.push(`${suspiciousNeighborsCount} suspicious neighbours`);
 
   return (
-    <Card size="sm" className={cn("gap-0 p-0", className)}>
+    <div className={cn("surface-lit elevation-2 overflow-hidden rounded-xl border border-border bg-surface-1", className)}>
       {/* Instrument-panel chrome: title on the left, the graph's real counts
           as discrete metric cells rather than one run-on sentence, and the
           interaction hint reduced to a quiet caption. */}
@@ -1638,7 +1692,7 @@ export function InfrastructureGraph({
               return (
                 <span key={metric} className="flex items-baseline gap-1.5">
                   <span className="text-technical text-sm tabular-nums text-foreground">{value}</span>
-                  <span className="text-[11px] text-muted-foreground">{rest.join(" ")}</span>
+                  <span className="text-metadata">{rest.join(" ")}</span>
                 </span>
               );
             })}
@@ -1658,6 +1712,6 @@ export function InfrastructureGraph({
         findings={findings}
         onFocusFinding={onFocusFinding}
       />
-    </Card>
+    </div>
   );
 }

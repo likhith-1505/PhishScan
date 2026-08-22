@@ -38,7 +38,7 @@ export function ExampleInvestigationSection() {
         </div>
 
         <div className="mt-6 overflow-hidden rounded-md border border-border">
-          <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5">
+          <div className="flex items-center justify-between border-b border-border bg-surface-2/70 px-4 py-2.5">
             <div className="flex items-center gap-2">
               <span className="flex gap-1" aria-hidden>
                 <span className="size-1.5 rounded-full bg-muted-foreground/30" />

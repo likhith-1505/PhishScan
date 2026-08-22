@@ -106,7 +106,7 @@ export function EvidenceList({ items, variant = "grid", className, graph, onNavi
               onKeyDown={rovingProps?.onKeyDown}
               className={cn(
                 "space-y-1.5 rounded-sm py-2.5 outline-none first:pt-0 last:pb-0",
-                rovingProps && "px-2 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                rovingProps && "px-2 focus-visible:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
               )}
             >
               <div className="flex items-center justify-between gap-4">

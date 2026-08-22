@@ -12,9 +12,9 @@ interface SnapshotStat {
 
 function Stat({ label, value }: SnapshotStat) {
   return (
-    <div className="flex min-w-[7.5rem] flex-1 flex-col gap-1 px-4 py-2.5 first:pl-0">
-      <span className="text-metadata">{label}</span>
-      <span className="text-technical text-sm tabular-nums text-foreground">{value}</span>
+    <div className="min-w-[8rem] flex-1 px-4 py-3 first:pl-0">
+      <span className="text-metadata block">{label}</span>
+      <span className="text-numeric mt-1.5 block text-xl font-medium text-foreground">{value}</span>
     </div>
   );
 }
@@ -42,7 +42,7 @@ export function InvestigationSnapshot({ investigation }: { investigation: Invest
   ];
 
   return (
-    <div className="flex flex-wrap divide-x divide-border border-b border-border">
+    <div className="flex flex-wrap divide-x divide-border rounded-xl border border-border bg-surface-1/50">
       {stats.map((stat) => (
         <Stat key={stat.label} {...stat} />
       ))}

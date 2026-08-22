@@ -161,7 +161,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
         ) : null}
       </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-border bg-border sm:grid-cols-4">
+      <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4">
         {ANALYSIS_CATEGORIES.map(({ icon: Icon, label }) => (
           <div key={label} className="flex items-center gap-2 bg-card px-3 py-2.5">
             <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -217,7 +217,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
         </div>
 
         <div className="mt-3 overflow-hidden rounded-md border border-border">
-          <div className="hidden grid-cols-[1fr_auto_auto_auto_auto] items-center gap-4 border-b border-border bg-muted/30 px-4 py-2 sm:grid">
+          <div className="hidden grid-cols-[1fr_auto_auto_auto_auto] items-center gap-4 border-b border-border bg-surface-2/60 px-4 py-2 sm:grid">
             <span className="text-metadata">Target</span>
             <span className="text-metadata">Verdict</span>
             <span className="text-metadata">Findings</span>
@@ -259,7 +259,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
                     tabIndex={index === roving.activeIndex ? 0 : -1}
                     onKeyDown={(e) => roving.handleKeyDown(e, index)}
                     href={`/investigate?id=${encodeURIComponent(item.id)}`}
-                    className="grid grid-cols-2 items-center gap-2 px-4 py-3 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
+                    className="grid grid-cols-2 items-center gap-2 px-4 py-3 outline-none transition-colors hover:bg-surface-2/70 focus-visible:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
                   >
                     <div className="min-w-0 sm:col-span-1">
                       <p className="text-technical truncate text-sm">{item.targetDomain}</p>

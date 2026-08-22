@@ -6,9 +6,18 @@ import { ChevronDown, ClipboardList, Lightbulb } from "lucide-react";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Divider } from "@/components/common/divider";
 import { EvidenceList, EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
+import { AccentEdge, Surface } from "@/components/ui/surface";
 import { FINDING_SEVERITY_DISPLAY } from "@/lib/risk";
 import { cn } from "@/lib/utils";
-import { Finding, InfrastructureGraph } from "@/types/investigation";
+import { Finding, InfrastructureGraph, Severity } from "@/types/investigation";
+
+/** Finding severity -> the Surface accent used for its bloom and edge rule. */
+const SEVERITY_ACCENT: Record<Severity, "critical" | "high" | "medium" | "low"> = {
+  [Severity.Critical]: "critical",
+  [Severity.High]: "high",
+  [Severity.Medium]: "medium",
+  [Severity.Low]: "low",
+};
 
 interface FindingCardProps {
   finding: Finding;
@@ -48,8 +57,13 @@ export function FindingCard({
   const roving = registerRef !== undefined;
 
   return (
-    <div className={cn("relative overflow-hidden rounded-md border transition-colors", roving && isActive ? "border-brand/50" : "border-border")}>
-      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", severity.dotClassName)} />
+    <Surface
+      level={1}
+      accent={SEVERITY_ACCENT[finding.severity]}
+      interactive
+      className={cn("overflow-hidden", roving && isActive && "border-brand/50")}
+    >
+      <AccentEdge accent={SEVERITY_ACCENT[finding.severity]} className="!w-[2px]" />
       <button
         type="button"
         ref={registerRef}
@@ -58,16 +72,18 @@ export function FindingCard({
         aria-expanded={expanded}
         aria-controls={panelId}
         tabIndex={roving ? (isActive ? 0 : -1) : undefined}
-        className="flex w-full items-start justify-between gap-4 py-3.5 pr-4 pl-5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="flex w-full items-start justify-between gap-4 rounded-[inherit] py-4 pr-4 pl-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
       >
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] tracking-wide text-muted-foreground">{finding.id}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-technical text-[10.5px] tracking-[0.1em] text-muted-foreground">{finding.id}</span>
             <StatusBadge display={severity} size="sm" />
           </div>
-          <p className="text-sm font-semibold text-foreground">{finding.title}</p>
-          <p className="text-sm text-muted-foreground">{finding.description}</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-2 text-[15px] leading-snug font-semibold tracking-[-0.01em] text-foreground">
+            {finding.title}
+          </p>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">{finding.description}</p>
+          <p className="text-metadata mt-3">
             Evidence · {evidenceCount} observation{evidenceCount === 1 ? "" : "s"}
           </p>
         </div>
@@ -88,26 +104,26 @@ export function FindingCard({
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="overflow-hidden bg-muted/25"
+            className="overflow-hidden bg-surface-0/40"
           >
             <Divider />
             <div className="space-y-4 py-4 pr-4 pl-5">
               <div className="flex gap-2.5">
-                <Lightbulb className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <div>
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Why it matters</p>
+                  <p className="text-metadata">Why it matters</p>
                   <p className="mt-1 text-sm text-foreground">{finding.whyItMatters}</p>
                 </div>
               </div>
               <div className="flex gap-2.5">
-                <ClipboardList className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <ClipboardList className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <div>
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Recommendation</p>
+                  <p className="text-metadata">Recommendation</p>
                   <p className="mt-1 text-sm text-foreground">{finding.recommendation}</p>
                 </div>
               </div>
               <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Supporting evidence</p>
+                <p className="text-metadata">Supporting evidence</p>
                 <EvidenceList
                   items={finding.evidence}
                   variant="rows"
@@ -120,6 +136,6 @@ export function FindingCard({
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </div>
+    </Surface>
   );
 }

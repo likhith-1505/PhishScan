@@ -94,7 +94,7 @@ export function EvidenceTimeline({ investigation, onNavigateToEntity }: Evidence
   const nodeIds = new Set(investigation.infrastructureGraph.nodes.map((n) => n.id));
 
   return (
-    <div className="rounded-md border border-border bg-card p-6">
+    <div className="rounded-lg border border-border bg-surface-1 p-6">
       <SectionHeader
         title="Evidence timeline"
         description="The sequence of infrastructure observations behind this investigation."

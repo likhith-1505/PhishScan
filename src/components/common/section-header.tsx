@@ -16,7 +16,7 @@ export function SectionHeader({ title, description, icon, action, className, com
     <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2", className)}>
       <div className="flex items-start gap-2.5">
         {icon ? (
-          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border border-border bg-muted/60 text-muted-foreground">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
             {icon}
           </span>
         ) : null}

@@ -30,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={cn("h-full", "antialiased", inter.variable, geistMono.variable, "font-sans")}
     >
-      <body className="flex min-h-full flex-col">
+      <body className="ambient-field flex min-h-full flex-col">
         <Providers>
           <TooltipProvider delayDuration={200}>
             <Header />

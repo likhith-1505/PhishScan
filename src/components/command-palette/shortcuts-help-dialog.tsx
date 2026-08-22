@@ -54,7 +54,7 @@ export function ShortcutsHelpDialog() {
               placeholder="Search shortcuts…"
               aria-label="Search shortcuts"
               autoFocus
-              className="h-8 w-full rounded-sm border border-border bg-card pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
+              className="h-8 w-full rounded-lg border border-border bg-surface-1 pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
             />
           </div>
         </div>

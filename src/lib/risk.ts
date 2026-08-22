@@ -22,6 +22,20 @@ export interface SeverityDisplay {
 }
 
 /**
+ * The same severity ramp as a raw colour, for surfaces that cannot take a
+ * Tailwind class — SVG strokes, gradients, graph edges, the radial risk
+ * gauge. Keyed by `RiskCategory` so there is still exactly one mapping from
+ * severity to colour in the product.
+ */
+export const RISK_CATEGORY_COLOR: Record<RiskCategory, string> = {
+  [RiskCategory.Low]: "oklch(0.68 0.13 165)",
+  [RiskCategory.Guarded]: "oklch(0.7 0.12 200)",
+  [RiskCategory.Suspicious]: "oklch(0.74 0.16 75)",
+  [RiskCategory.HighRisk]: "oklch(0.68 0.19 42)",
+  [RiskCategory.Critical]: "oklch(0.64 0.23 22)",
+};
+
+/**
  * Risk category display config, keyed by score bucket. Ordered least to
  * most severe. These are UI categories only, not scientifically validated
  * thresholds.

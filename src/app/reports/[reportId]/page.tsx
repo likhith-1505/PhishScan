@@ -12,7 +12,8 @@ import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { CopyButton } from "@/components/common/copy-button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
-import { RiskScore } from "@/components/investigation/risk-score";
+import { RiskGauge } from "@/components/investigation/risk-gauge";
+import { ConfidenceMeter } from "@/components/investigation/confidence-meter";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
 import { FindingCard } from "@/components/investigation/finding-card";
 import { InfrastructureGraph } from "@/components/investigation/infrastructure-graph";
@@ -112,14 +113,11 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{report.executiveSummary.narrative}</p>
         </div>
 
-        <div className="lg:w-64 lg:border-l lg:border-border lg:pl-8">
-          <RiskScore
-            riskScore={report.assessment.riskScore}
-            riskCategory={report.assessment.verdict}
-            confidence={report.assessment.modelConfidence}
-            evidenceCoverage={report.assessment.evidenceCoverage}
-          />
-          <div className="mt-4">
+        <div className="flex items-center gap-6 lg:flex-col lg:items-end lg:border-l lg:border-border lg:pl-8">
+          <RiskGauge score={report.assessment.riskScore} category={report.assessment.verdict} />
+          <div className="min-w-0 flex-1 space-y-2.5 lg:w-[13rem] lg:flex-none">
+            <ConfidenceMeter label="Confidence" value={report.assessment.modelConfidence} />
+            <ConfidenceMeter label="Evidence coverage" value={report.assessment.evidenceCoverage} />
             <ModelStatusBadge isMock={report.assessment.modelStatus === ModelStatus.Experimental} />
           </div>
         </div>

@@ -411,7 +411,7 @@ export function InvestigateWorkflow() {
             onFocusTargetInGraph={handleFocusTargetInGraph}
           />
 
-          <div className="mt-4">
+          <div className="mt-6">
             <InvestigationSnapshot investigation={investigation} />
           </div>
 
@@ -443,7 +443,7 @@ export function InvestigateWorkflow() {
               ) : activeTab === "infrastructure" ? (
                 <InfrastructureGraph
                   graph={investigation.infrastructureGraph}
-                  canvasHeightClassName="h-[70vh] min-h-[24rem] sm:h-[34rem] lg:h-[calc(100vh-13rem)] lg:min-h-[38rem] lg:max-h-[54rem]"
+                  canvasHeightClassName="h-[68vh] min-h-[26rem] sm:h-[36rem] lg:h-[calc(100vh-16rem)] lg:min-h-[40rem] lg:max-h-[56rem]"
                   relatedDomainsTotal={investigation.relatedDomainsTotal}
                   suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
                   focusRequest={focusRequest}

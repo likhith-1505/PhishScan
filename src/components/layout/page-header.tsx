@@ -5,38 +5,35 @@ interface PageHeaderProps {
   eyebrow: string;
   title: string;
   description?: React.ReactNode;
-  /** Primary/secondary actions, right-aligned on desktop and wrapped below the title on narrow screens. */
   actions?: React.ReactNode;
-  /** Rendered under the title block — a metadata strip, a toolbar, tabs. Sits inside the header's bottom rule. */
+  /** Rendered under the title block — a toolbar, a metadata strip, tabs. */
   children?: React.ReactNode;
   className?: string;
 }
 
 /**
- * The one page-level heading treatment. Every top-level surface (Reports,
- * Settings, Intelligence, About, Comparison, the investigation entry state)
- * used to hand-roll its own eyebrow/title/description/actions stack with
- * slightly different spacing and rule placement; this makes them one
- * component so the product reads as a single application.
+ * The one page-level heading treatment, shared by every top-level surface
+ * so the product reads as a single application.
  *
- * The description is capped at a readable measure rather than stretching to
- * the full container width — long single-line paragraphs across a 1440px
- * viewport were a large part of why these pages felt unconsidered.
+ * The title block is capped at a readable measure and the actions sit
+ * beside it rather than at the far edge of the rail — on a wide viewport an
+ * action button stranded 900px from its own heading reads as unrelated
+ * chrome.
  */
 export function PageHeader({ eyebrow, title, description, actions, children, className }: PageHeaderProps) {
   return (
-    <header className={cn("border-b border-border pb-5", className)}>
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div className="min-w-0">
+    <header className={cn("border-b border-border pb-6", className)}>
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+        <div className="min-w-0 max-w-2xl">
           <p className="text-eyebrow">{eyebrow}</p>
-          <h1 className="text-page-title mt-2 text-foreground">{title}</h1>
+          <h1 className="text-page-title mt-2.5 text-foreground">{title}</h1>
           {description ? (
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{description}</p>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{description}</p>
           ) : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      {children ? <div className="mt-5">{children}</div> : null}
+      {children ? <div className="mt-6">{children}</div> : null}
     </header>
   );
 }

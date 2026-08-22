@@ -53,7 +53,7 @@ export default function AboutPage() {
 
       <Divider className="my-8" />
 
-      <div className="flex flex-col items-start gap-4 rounded-md border border-border bg-muted/30 p-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-4 rounded-md border border-border bg-surface-2/60 p-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm font-medium text-foreground">Ready to investigate a URL?</p>
           <p className="mt-1 text-sm text-muted-foreground">Paste a link and see its evidence in seconds.</p>

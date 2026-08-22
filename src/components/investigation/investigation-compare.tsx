@@ -96,7 +96,7 @@ function DisclosureItem({ label, sublabel, children }: { label: string; sublabel
             setOpen(false);
           }
         }}
-        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-surface-2/70 focus-visible:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="min-w-0">
           <p className="text-technical truncate text-xs text-foreground">{label}</p>
@@ -104,7 +104,7 @@ function DisclosureItem({ label, sublabel, children }: { label: string; sublabel
         </div>
         <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
-      {open ? <div className="bg-muted/20 px-3.5 py-2.5 text-xs">{children}</div> : null}
+      {open ? <div className="bg-surface-2/50 px-3.5 py-2.5 text-xs">{children}</div> : null}
     </div>
   );
 }
@@ -253,12 +253,12 @@ function ComparisonResult({ comparison }: ComparisonResultProps) {
         <p className="text-eyebrow">Investigation comparison</p>
         <h1 className="text-page-title mt-2 text-foreground">{comparison.targetDomain}</h1>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-sm border border-border bg-muted/20 px-3.5 py-2.5">
+          <div className="rounded-md border border-border bg-surface-2 px-3.5 py-2.5">
             <p className="text-metadata">Earlier</p>
             <p className="text-technical mt-0.5 text-sm text-foreground">{formatDateTime(comparison.earlierSubmittedAt)}</p>
             <p className="text-technical text-[11px] text-muted-foreground">{comparison.earlierInvestigationId}</p>
           </div>
-          <div className="rounded-sm border border-border bg-muted/20 px-3.5 py-2.5">
+          <div className="rounded-md border border-border bg-surface-2 px-3.5 py-2.5">
             <p className="text-metadata">Later</p>
             <p className="text-technical mt-0.5 text-sm text-foreground">{formatDateTime(comparison.laterSubmittedAt)}</p>
             <p className="text-technical text-[11px] text-muted-foreground">{comparison.laterInvestigationId}</p>
@@ -382,7 +382,7 @@ function ComparisonPicker({ investigationId }: { investigationId: string }) {
                 onKeyDown={(e) => roving.handleKeyDown(e, index)}
                 type="button"
                 onClick={() => router.push(`/investigate/compare?a=${investigationId}&b=${item.id}`)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-surface-2/70 focus-visible:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
               >
                 <div className="min-w-0">
                   <p className="text-technical truncate text-sm text-foreground">{item.id}</p>
