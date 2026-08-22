@@ -11,6 +11,7 @@ from providers.ct.interface import CertificateTransparencyResult
 from providers.dns.interface import DnsLookupResult
 from providers.rdap.interface import RdapResult
 from providers.source import is_simulated_provider
+from providers.tls.interface import TlsInspectionResult
 
 
 class EnrichmentResult(BaseModel):
@@ -28,6 +29,12 @@ class EnrichmentResult(BaseModel):
     rdap: RdapResult | None
     certificate_transparency: CertificateTransparencyResult | None
     asn: AsnResult | None
+    live_tls: TlsInspectionResult | None = None
+    """The certificate the target is serving right now, from an actual TLS
+    handshake — categorically different evidence from `certificate_transparency`
+    above, which is a log of what was issued in the past. `None` means the
+    handshake did not happen or yielded nothing; it never means "use the CT
+    entry instead". See `providers/tls/live.py`."""
     # Real, measured per-provider timing/status — see `_safe_call` in
     # `services/enrichment/service.py`. Not derived from the four fields
     # above (a provider can succeed with an empty-but-valid result), so
@@ -49,7 +56,7 @@ class EnrichmentResult(BaseModel):
         """
         providers = [
             result.source.provider
-            for result in (self.dns, self.rdap, self.certificate_transparency, self.asn)
+            for result in (self.dns, self.rdap, self.certificate_transparency, self.asn, self.live_tls)
             if result is not None and result.source is not None
         ]
         if not providers:

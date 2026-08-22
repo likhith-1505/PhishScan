@@ -14,6 +14,7 @@ from providers.asn.mock import MockAsnProvider
 from providers.ct.mock import MockCertificateTransparencyProvider
 from providers.dns.mock import MockDnsProvider
 from providers.rdap.mock import MockRdapProvider
+from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import InMemoryInvestigationRepository
 from services.detection.fusion import MockFusionDetector
 from services.detection.graph import MockGraphDetector
@@ -196,6 +197,7 @@ class TestHistoryApi:
                 rdap_provider=MockRdapProvider(),
                 certificate_provider=MockCertificateTransparencyProvider(),
                 asn_provider=MockAsnProvider(),
+                tls_provider=MockTlsCertificateProvider(),
             ),
             graph_builder=GraphBuilder(),
             graph_context_calculator=GraphContextCalculator(),
@@ -226,7 +228,7 @@ class TestDiagnostics:
 
         diagnostics = body["diagnostics"]
         provider_names = {p["provider"] for p in diagnostics["providers"]}
-        assert provider_names == {"dns", "rdap", "certificate_transparency", "asn"}
+        assert provider_names == {"dns", "rdap", "certificate_transparency", "live_tls", "asn"}
         for provider in diagnostics["providers"]:
             assert provider["durationMs"] >= 0
             assert isinstance(provider["success"], bool)

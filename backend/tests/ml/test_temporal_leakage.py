@@ -25,6 +25,7 @@ from ml.graphsage.features import GraphFeatureEncoder
 from ml.graphsage.input_builder import GraphSAGEInputBuilder
 from ml.graphsage.model import GraphSAGE, GraphSAGEConfig
 from ml.graphsage.seeding import seed_everything
+from tests.conftest import TEST_PROVENANCE
 from tests.ml.conftest import FUTURE, REFERENCE_TIME, make_domain_node, make_edge, make_ip_node
 
 
@@ -81,7 +82,7 @@ class TestTemporalLeakage:
     def test_a_future_sibling_domain_does_not_influence_the_target_embedding(self) -> None:
         """The same guarantee via a different edge type (STRUCTURALLY_IDENTICAL_TO)."""
         subject = make_domain_node("example.com", is_subject=True)
-        present_sibling = InfrastructureNode(
+        present_sibling = InfrastructureNode(provenance=TEST_PROVENANCE, 
             id="domain:sibling-a.example",
             type=NodeType.DOMAIN,
             label="sibling-a.example",
@@ -91,7 +92,7 @@ class TestTemporalLeakage:
 
         graph_without_future = InfrastructureGraph(nodes=[subject, present_sibling], edges=[present_edge])
 
-        future_sibling = InfrastructureNode(
+        future_sibling = InfrastructureNode(provenance=TEST_PROVENANCE, 
             id="domain:sibling-b.example",
             type=NodeType.DOMAIN,
             label="sibling-b.example",

@@ -1,39 +1,55 @@
-"""MOCK DATA ONLY. See `mocks/profile.py` for the fabrication rules."""
+"""MOCK DATA ONLY. Reads the coherent per-domain fixture — see `mocks/fixtures.py`."""
 
 from __future__ import annotations
 
 from datetime import UTC, timedelta
 
-from mocks.profile import build_domain_profile
+from mocks.fixtures import resolve_fixture
 from providers.rdap.interface import RdapProvider, RdapResult
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock
 
 
 class MockRdapProvider(RdapProvider):
-    """Deterministic, fabricated registration data — no network access."""
+    """Deterministic, fabricated registration data — no network access.
+
+    The nameservers reported here are the same ones `MockDnsProvider`
+    returns, because both read one fixture: registry-reported and
+    DNS-observed delegation agreeing is the normal case, and the graph
+    builder's DNS-then-RDAP preference should not silently mask a
+    disagreement invented by two independent generators.
+    """
 
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock or SystemClock()
 
     async def lookup(self, hostname: str) -> RdapResult:
-        profile = build_domain_profile(hostname)
+        fixture = resolve_fixture(hostname)
         now = self._clock.now().replace(tzinfo=UTC)
-        registered_on = now - timedelta(days=profile.domain_age_days)
-        registrar = "NameCheap Discount Registrar" if profile.uses_free_tld else "Established Domain Registrar, LLC"
-        registrar_id = "146" if profile.uses_free_tld else "1068"  # fabricated but stable per profile branch
-        ns1_suffix = "bulkdns-cheap.net" if profile.uses_free_tld else "cloudflare.com"
+        registered_on = now - timedelta(days=fixture.domain_age_days)
 
         return RdapResult(
             hostname=hostname,
-            registrar=registrar,
+            registrar=fixture.registrar,
             registered_on=registered_on,
-            domain_age_days=profile.domain_age_days,
-            expires_on=registered_on + timedelta(days=365),
-            updated_on=registered_on,
-            nameservers=[f"ns1.{ns1_suffix}", f"ns2.{ns1_suffix}"],
-            status=["client transfer prohibited"],
-            registrant_organization=None,  # realistically redacted for privacy on almost every domain
-            registrar_id=registrar_id,
+            domain_age_days=fixture.domain_age_days,
+            # A domain registered within the last year is still inside its
+            # first term, so it expires one year after it was created. An
+            # older one has been renewed at some point, so it expires
+            # somewhere in the coming year instead — registrations are
+            # renewed, not left to lapse on their original anniversary.
+            expires_on=(
+                registered_on + timedelta(days=365)
+                if fixture.domain_age_days < 365
+                else now + timedelta(days=30 + (fixture.seed % 335))
+            ),
+            # Never before creation. A domain only days old has typically not
+            # been touched since it was registered, which is itself a signal
+            # worth being able to represent.
+            updated_on=now - timedelta(days=min(fixture.domain_age_days, 30 + (fixture.seed % 300))),
+            nameservers=list(fixture.nameservers),
+            status=list(fixture.registration_status),
+            registrant_organization=fixture.registrant_organization,
+            registrar_id=fixture.registrar_id,
             source=EnrichmentSource(provider="mock_rdap", retrieved_at=now),
         )

@@ -211,6 +211,7 @@ class TestGracefulDegradation:
         from providers.asn.mock import MockAsnProvider
         from providers.dns.mock import MockDnsProvider
         from providers.rdap.mock import MockRdapProvider
+        from providers.tls.mock import MockTlsCertificateProvider
         from services.enrichment.service import EnrichmentService
 
         def failing_handler(request: httpx.Request) -> httpx.Response:
@@ -222,6 +223,7 @@ class TestGracefulDegradation:
             rdap_provider=MockRdapProvider(),
             certificate_provider=ct_provider,
             asn_provider=MockAsnProvider(),
+            tls_provider=MockTlsCertificateProvider(),
         )
 
         result = await service.enrich("example.com")
@@ -242,6 +244,7 @@ class TestEndToEndResilience:
         from providers.asn.mock import MockAsnProvider
         from providers.dns.mock import MockDnsProvider
         from providers.rdap.mock import MockRdapProvider
+        from providers.tls.mock import MockTlsCertificateProvider
         from repositories.investigation_repository import InMemoryInvestigationRepository
         from services.detection.fusion import MockFusionDetector
         from services.detection.graph import MockGraphDetector
@@ -261,6 +264,7 @@ class TestEndToEndResilience:
             rdap_provider=MockRdapProvider(),
             certificate_provider=ct_provider,
             asn_provider=MockAsnProvider(),
+            tls_provider=MockTlsCertificateProvider(),
         )
         investigation_service = InvestigationService(
             enrichment_service=enrichment_service,
@@ -279,12 +283,23 @@ class TestEndToEndResilience:
         elapsed = time.monotonic() - started
 
         assert result.status.value == "completed"
-        assert result.certificate is None  # no fabricated certificate data
+        # CT failed, so there is no CT certificate — and nothing else was
+        # promoted into its place. `result.certificate` is a *live TLS*
+        # observation and is deliberately unaffected by a CT outage; the two
+        # are separate evidence (see providers/tls/live.py).
+        assert result.certificate_transparency_certificate is None
         assert result.infrastructure.ip_address is not None  # DNS-derived data still present
         assert result.infrastructure.registrar is not None  # RDAP-derived data still present
         assert result.infrastructure.asn is not None  # ASN still ran from DNS's IP
         assert any(n.type.value == "ip" for n in result.infrastructure_graph.nodes)
-        assert not any(n.type.value == "tls_certificate" for n in result.infrastructure_graph.nodes)
+        # No certificate node attributed to CT — the failed provider
+        # contributed nothing rather than something invented. A live-TLS
+        # certificate node may legitimately still be present; it is separate
+        # evidence from a separate provider.
+        assert not any(
+            n.provenance.source.value == "certificate_transparency"
+            for n in result.infrastructure_graph.nodes
+        )
         # CT's own budget (2.0s in _make_provider's defaults) bounds how much
         # it can add — nowhere near the ~20s this used to take.
         assert elapsed < 3.0

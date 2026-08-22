@@ -6,6 +6,8 @@ import {
   RiskCategory,
   SignalCategory,
   SignalSeverity,
+  EvidenceProvenance,
+  EvidenceSource,
   Severity,
   EnrichmentProvenance,
 } from "@/types/investigation";
@@ -31,6 +33,21 @@ import { investigationResultSchema } from "@/types/schemas";
  * MOCK DATA ONLY — same discipline as the rest of `mocks/`: nothing here is
  * real threat intelligence.
  */
+/**
+ * Provenance for the demo's hand-authored graph. Every entry is invented —
+ * the demo exists to show what a fully-populated investigation looks like —
+ * so all of it is `simulated`, and the header badges the whole result as
+ * "Demo data" on top of that.
+ */
+function demoProvenance(source: EvidenceSource, observedAt: string): EvidenceProvenance {
+  return {
+    source,
+    status: source === "derived-from-observation" ? "derived" : "simulated",
+    provider: source === "target" || source === "derived-from-observation" ? undefined : `mock_${source === "live_tls" ? "tls" : source}`,
+    observedAt,
+  };
+}
+
 export const DEMO_INVESTIGATION_ID = "demo-investigation-2024";
 export const DEMO_INVESTIGATION_URL = "https://accounts-secure-verify.paypal-billing-update.com/signin";
 
@@ -255,6 +272,7 @@ const demoInvestigationDraft: InvestigationResult = {
         label: "accounts-secure-verify.paypal-billing-update.com",
         isSubject: true,
         severity: SignalSeverity.Critical,
+        provenance: demoProvenance("target", SUBMITTED_AT),
         evidenceSource: "target",
         firstSeen: SUBMITTED_AT,
       },
@@ -263,6 +281,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "ip",
         label: "185.220.101.47",
         meta: "Hosting IP (primary)",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -271,6 +290,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "ip",
         label: "185.220.101.52",
         meta: "Hosting IP (secondary, load-balanced)",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -279,6 +299,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "asn",
         label: "AS49877",
         meta: "Hostinger Bulk Hosting Ltd.",
+        provenance: demoProvenance("asn", ASN_OBSERVED),
         evidenceSource: "asn",
         firstSeen: ASN_OBSERVED,
       },
@@ -287,6 +308,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "registrar",
         label: "NameSilo Discount Registrations LLC",
         meta: "Registrar",
+        provenance: demoProvenance("rdap", RDAP_OBSERVED),
         evidenceSource: "rdap",
         firstSeen: RDAP_OBSERVED,
       },
@@ -295,6 +317,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "nameserver",
         label: "ns1.bulkdns-cheap.net",
         meta: "Nameserver",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -303,6 +326,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "nameserver",
         label: "ns2.bulkdns-cheap.net",
         meta: "Nameserver",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -312,6 +336,7 @@ const demoInvestigationDraft: InvestigationResult = {
         label: "accounts-secure-verify.paypal-billing-update.com",
         meta: "Self-signed certificate",
         severity: SignalSeverity.Suspicious,
+        provenance: demoProvenance("certificate_transparency", CERT_ISSUED),
         evidenceSource: "certificate_transparency",
         firstSeen: CERT_ISSUED,
         certificateId: "crt.sh/9284710325",
@@ -322,6 +347,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "domain",
         label: "paypal-billing-update-secure.com",
         severity: SignalSeverity.Suspicious,
+        provenance: demoProvenance("derived-from-observation", CT_OBSERVED),
         evidenceSource: "derived-from-observation",
         firstSeen: CT_OBSERVED,
       },
@@ -330,6 +356,7 @@ const demoInvestigationDraft: InvestigationResult = {
         type: "domain",
         label: "verify-paypal-account-center.com",
         severity: SignalSeverity.HighRisk,
+        provenance: demoProvenance("derived-from-observation", CT_OBSERVED),
         evidenceSource: "derived-from-observation",
         firstSeen: CT_OBSERVED,
       },
@@ -340,6 +367,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_ip_1",
         relation: "resolves_to",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -348,6 +376,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_ip_2",
         relation: "resolves_to",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -356,6 +385,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_ip_1",
         target: "demo_node_asn",
         relation: "announced_by",
+        provenance: demoProvenance("asn", ASN_OBSERVED),
         evidenceSource: "asn",
         firstSeen: ASN_OBSERVED,
       },
@@ -364,6 +394,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_ip_2",
         target: "demo_node_asn",
         relation: "announced_by",
+        provenance: demoProvenance("asn", ASN_OBSERVED),
         evidenceSource: "asn",
         firstSeen: ASN_OBSERVED,
       },
@@ -372,6 +403,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_registrar",
         relation: "registered_with",
+        provenance: demoProvenance("rdap", RDAP_OBSERVED),
         evidenceSource: "rdap",
         firstSeen: RDAP_OBSERVED,
       },
@@ -380,6 +412,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_nameserver_1",
         relation: "delegated_to",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -388,6 +421,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_nameserver_2",
         relation: "delegated_to",
+        provenance: demoProvenance("dns", DNS_OBSERVED),
         evidenceSource: "dns",
         firstSeen: DNS_OBSERVED,
       },
@@ -396,7 +430,8 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_cert",
         relation: "presents_cert",
-        evidenceSource: "certificate_transparency",
+        provenance: demoProvenance("live_tls", CERT_ISSUED),
+        evidenceSource: "live_tls",
         firstSeen: CERT_ISSUED,
       },
       {
@@ -404,6 +439,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_cert",
         target: "demo_node_sibling_1",
         relation: "shares_san",
+        provenance: demoProvenance("certificate_transparency", CT_OBSERVED),
         evidenceSource: "certificate_transparency",
         firstSeen: CT_OBSERVED,
       },
@@ -412,6 +448,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_cert",
         target: "demo_node_sibling_2",
         relation: "shares_san",
+        provenance: demoProvenance("certificate_transparency", CT_OBSERVED),
         evidenceSource: "certificate_transparency",
         firstSeen: CT_OBSERVED,
       },
@@ -420,6 +457,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_sibling_1",
         relation: "structurally_identical_to",
+        provenance: demoProvenance("derived-from-observation", CT_OBSERVED),
         evidenceSource: "derived-from-observation",
         firstSeen: CT_OBSERVED,
       },
@@ -428,6 +466,7 @@ const demoInvestigationDraft: InvestigationResult = {
         source: "demo_node_domain",
         target: "demo_node_sibling_2",
         relation: "structurally_identical_to",
+        provenance: demoProvenance("derived-from-observation", CT_OBSERVED),
         evidenceSource: "derived-from-observation",
         firstSeen: CT_OBSERVED,
       },

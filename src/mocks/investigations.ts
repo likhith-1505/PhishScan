@@ -19,7 +19,15 @@ import {
   SignalSeverity,
   StructuredReason,
   EnrichmentProvenance,
+  EvidenceProvenance,
+  EvidenceSource,
 } from "@/types/investigation";
+import {
+  CertificateFixture,
+  DomainFixture,
+  certificateIssuer,
+  resolveDomainFixture,
+} from "@/mocks/domain-fixtures";
 import { riskCategoryFromScore } from "@/lib/risk";
 import { investigationResultSchema } from "@/types/schemas";
 import { extractHostnameGuess } from "@/lib/url";
@@ -66,6 +74,14 @@ interface DomainProfile {
   usesFreeTld: boolean;
   domainAgeDays: number;
   isSelfSigned: boolean;
+  /**
+   * The one coherent infrastructure story for this target. Every builder
+   * below reads it rather than re-deriving its own values — the previous
+   * version computed the IP from `(seed % 200) + 10 ...` in three separate
+   * functions and the ASN in two, which agreed only by coincidence of using
+   * the same formula, and disagreed with the backend entirely.
+   */
+  fixture: DomainFixture;
 }
 
 function buildProfile(domain: string, seed: number): DomainProfile {
@@ -86,14 +102,26 @@ function buildProfile(domain: string, seed: number): DomainProfile {
   if (domainAgeDays < 30) score += 15;
   score = clamp(score, 2, 98);
 
+  const isSelfSigned = usesFreeTld && seed % 3 === 0;
+  const fixture = resolveDomainFixture(domain, {
+    isSuspicious: hasLookalike || usesFreeTld || hasKeyword,
+    domainAgeDays,
+    isSelfSigned,
+  });
+
   return {
     domain,
     score,
     hasBrandLookalike: hasLookalike,
     hasSuspiciousKeyword: hasKeyword,
     usesFreeTld,
-    domainAgeDays,
-    isSelfSigned: usesFreeTld && seed % 3 === 0,
+    // A named fixture knows the domain's real age; the generated path keeps
+    // the seeded one. Reading it back from the fixture is what stops the
+    // "domain age" shown in Technical Analysis disagreeing with the
+    // registration date shown next to it.
+    domainAgeDays: fixture.domainAgeDays,
+    isSelfSigned: fixture.certificate.isSelfSigned,
+    fixture,
   };
 }
 
@@ -441,185 +469,312 @@ function buildFindings(profile: DomainProfile, siblingDomains: string[]): Findin
   return findings;
 }
 
-/** Kept as one function so the graph's nameserver node always matches the DNS records panel. */
-function primaryNameservers(profile: DomainProfile): [string, string] {
-  return profile.usesFreeTld ? ["ns1.bulkdns-cheap.net", "ns2.bulkdns-cheap.net"] : ["ns1.cloudflare.com", "ns2.cloudflare.com"];
+/** Simulated provenance for one evidence category — every node and edge this
+ * generator produces is fabricated, and says so. */
+function simulated(source: EvidenceSource, observedAt: string): EvidenceProvenance {
+  return { source, status: "simulated", provider: `mock_${source === "live_tls" ? "tls" : source}`, observedAt };
+}
+
+/** Computed from other simulated facts rather than reported by any provider. */
+function derived(observedAt: string): EvidenceProvenance {
+  return { source: "derived-from-observation", status: "derived", observedAt };
+}
+
+function isoDaysAgo(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString();
+}
+
+function certificateInfoFrom(certificate: CertificateFixture): CertificateInfo {
+  const validFrom = new Date(isoDaysAgo(certificate.daysSinceIssued));
+  const validTo = new Date(validFrom);
+  validTo.setUTCDate(validTo.getUTCDate() + certificate.validityDays);
+  return {
+    issuer: certificateIssuer(certificate),
+    subject: certificate.subjectCommonName,
+    validFrom: validFrom.toISOString(),
+    validTo: validTo.toISOString(),
+    // Derived from the certificate's own identity, so the same certificate
+    // always carries the same serial wherever it surfaces and two different
+    // certificates never share one.
+    serialNumber: hashString(`${certificateIssuer(certificate)}|${certificate.subjectCommonName}|${certificate.daysSinceIssued}`)
+      .toString(16)
+      .padStart(12, "0")
+      .slice(0, 12)
+      .toUpperCase(),
+    isSelfSigned: certificate.isSelfSigned,
+    daysUntilExpiry: Math.round((validTo.getTime() - Date.now()) / 86_400_000),
+  };
 }
 
 /**
- * Real backend investigations tag every node/edge with which provider
- * actually observed it (`evidence_source` — see
- * `backend/src/services/graph/builder.py`); this mirrors that same mapping
- * for the mock generator so the Node/Relationship Inspector's "Source"
- * field, the graph header's source count, and Settings → Graph's "Show
- * relationship provenance" toggle all have something real to display in
- * mock mode too, instead of silently showing "Not available"/"0 sources"
- * everywhere purely because the mock never set the field.
+ * Built from the target's own `DomainFixture`, so the graph, the DNS records
+ * panel, Technical Analysis and the report all describe one domain. Nodes
+ * exist only for facts the fixture actually carries, and relationships only
+ * between nodes that exist — the node and relationship counts the UI shows
+ * are therefore whatever this produces, never a fixed pair of numbers.
+ *
+ * Every node and edge carries `simulated` provenance: real backend
+ * investigations tag each one with the provider that actually observed it
+ * (see `backend/src/services/graph/builder.py`), and this generator has to
+ * be equally explicit that nothing here was observed at all.
  */
 function buildInfrastructureGraph(profile: DomainProfile, seed: number, riskCategory: RiskCategory): InfrastructureGraph {
+  const { fixture } = profile;
+  const observedAt = new Date().toISOString();
+  const certObservedAt = isoDaysAgo(fixture.certificate.daysSinceIssued);
+  const ctObservedAt = isoDaysAgo(fixture.ctCertificate.daysSinceIssued);
+
   const domainNode: InfrastructureNode = {
     id: "node_domain",
     type: "domain",
     label: profile.domain,
     isSubject: true,
     severity: riskCategorySeverityFor(riskCategory),
+    provenance: { source: "target", status: "simulated", observedAt },
     evidenceSource: "target",
   };
 
-  const ipNode: InfrastructureNode = {
-    id: "node_ip",
-    type: "ip",
-    label: `${(seed % 200) + 10}.${(seed % 90) + 10}.${(seed % 250) + 1}.${(seed % 254) + 1}`,
-    meta: "Hosting IP",
-    evidenceSource: "dns",
-  };
+  const nodes: InfrastructureNode[] = [domainNode];
+  const edges: InfrastructureEdge[] = [];
 
-  const asnNode: InfrastructureNode = {
-    id: "node_asn",
-    type: "asn",
-    label: `AS${20000 + (seed % 45000)}`,
-    meta: profile.usesFreeTld ? "Bulk hosting provider" : "Established hosting provider",
-    evidenceSource: "asn",
-  };
+  fixture.ipAddresses.forEach((address, index) => {
+    const id = `node_ip_${index}`;
+    nodes.push({
+      id,
+      type: "ip",
+      label: address,
+      meta: "Hosting IP",
+      provenance: simulated("dns", observedAt),
+      evidenceSource: "dns",
+    });
+    edges.push({
+      id: `edge_domain_resolves_${index}`,
+      source: domainNode.id,
+      target: id,
+      relation: "resolves_to",
+      provenance: simulated("dns", observedAt),
+      evidenceSource: "dns",
+    });
+  });
 
-  const registrarNode: InfrastructureNode = {
+  // Only the first address, matching how a real ASN lookup runs against one
+  // address rather than the whole record set.
+  if (fixture.ipAddresses.length > 0) {
+    nodes.push({
+      id: "node_asn",
+      type: "asn",
+      label: fixture.asn,
+      meta: fixture.asnOrganization,
+      provenance: simulated("asn", observedAt),
+      evidenceSource: "asn",
+    });
+    edges.push({
+      id: "edge_ip_announced_asn",
+      source: "node_ip_0",
+      target: "node_asn",
+      relation: "announced_by",
+      provenance: simulated("asn", observedAt),
+      evidenceSource: "asn",
+    });
+  }
+
+  nodes.push({
     id: "node_registrar",
     type: "registrar",
-    label: profile.usesFreeTld ? "NameCheap Discount Registrar" : "Established Domain Registrar",
+    label: fixture.registrar,
     meta: "Registrar",
+    provenance: simulated("rdap", observedAt),
     evidenceSource: "rdap",
-  };
+  });
+  edges.push({
+    id: "edge_domain_registered_registrar",
+    source: domainNode.id,
+    target: "node_registrar",
+    relation: "registered_with",
+    provenance: simulated("rdap", observedAt),
+    evidenceSource: "rdap",
+  });
 
-  const certNode: InfrastructureNode = {
-    id: "node_cert",
-    type: "tls_certificate",
-    label: profile.isSelfSigned ? "Self-signed certificate" : "Let's Encrypt Authority",
-    meta: "TLS Certificate",
-    severity: profile.isSelfSigned ? SignalSeverity.HighRisk : SignalSeverity.Info,
-    evidenceSource: "certificate_transparency",
-  };
-
-  const nameserverNode: InfrastructureNode = {
-    id: "node_nameserver",
-    type: "nameserver",
-    label: primaryNameservers(profile)[0],
-    meta: "Nameserver",
-    evidenceSource: "dns",
-  };
-
-  const nodes = [domainNode, ipNode, asnNode, registrarNode, certNode, nameserverNode];
-  // Stable, descriptive ids — not `nextId("edge")` (which was time-based and
-  // therefore never equal across two mock investigations of the same
-  // domain, silently breaking the comparison feature's "unchanged" detection
-  // for edges — see investigation-compare.tsx) and not fabricated-but-wrong
-  // like a finding's evidence pointing at an id that doesn't actually exist.
-  const edges: InfrastructureEdge[] = [
-    { id: "edge_domain_resolves_ip", source: domainNode.id, target: ipNode.id, relation: "resolves_to", evidenceSource: "dns" },
-    { id: "edge_ip_announced_asn", source: ipNode.id, target: asnNode.id, relation: "announced_by", evidenceSource: "asn" },
-    {
-      id: "edge_domain_registered_registrar",
-      source: domainNode.id,
-      target: registrarNode.id,
-      relation: "registered_with",
-      evidenceSource: "rdap",
-    },
-    {
-      id: "edge_domain_presents_cert",
-      source: domainNode.id,
-      target: certNode.id,
-      relation: "presents_cert",
-      evidenceSource: "certificate_transparency",
-    },
-    {
-      id: "edge_domain_delegated_nameserver",
-      source: domainNode.id,
-      target: nameserverNode.id,
-      relation: "delegated_to",
+  fixture.nameservers.forEach((nameserver, index) => {
+    const id = `node_nameserver_${index}`;
+    nodes.push({
+      id,
+      type: "nameserver",
+      label: nameserver,
+      meta: "Nameserver",
+      provenance: simulated("dns", observedAt),
       evidenceSource: "dns",
-    },
-  ];
+    });
+    edges.push({
+      id: `edge_domain_delegated_${index}`,
+      source: domainNode.id,
+      target: id,
+      relation: "delegated_to",
+      provenance: simulated("dns", observedAt),
+      evidenceSource: "dns",
+    });
+  });
 
-  if (profile.hasBrandLookalike || profile.usesFreeTld) {
-    const siblingCount = 2 + (seed % 3);
-    for (let i = 0; i < siblingCount; i += 1) {
-      const siblingId = `node_sibling_${i}`;
-      nodes.push({
-        id: siblingId,
-        type: "domain",
-        label: `${profile.domain.split(".")[0]}-${["secure", "verify", "portal", "id"][i % 4]}.${profile.usesFreeTld ? "xyz" : "com"}`,
-        severity: SignalSeverity.Suspicious,
-        evidenceSource: "derived-from-observation",
-      });
-      edges.push({
-        id: `edge_cert_shares_san_${i}`,
-        source: certNode.id,
-        target: siblingId,
-        relation: "shares_san",
-        evidenceSource: "derived-from-observation",
-      });
-      edges.push({
-        id: `edge_domain_structurally_identical_${i}`,
-        source: domainNode.id,
-        target: siblingId,
-        relation: "structurally_identical_to",
-        evidenceSource: "derived-from-observation",
-      });
-    }
+  // The certificate being served, and the certificate a CT log recorded, are
+  // separate nodes reached by separate relationships. They are the same
+  // certificate for most domains and deliberately differ for some — a domain
+  // serving a self-signed certificate has a CT history that cannot include
+  // it. Promoting one into the other is the defect this split prevents.
+  const liveCert = certificateInfoFrom(fixture.certificate);
+  nodes.push({
+    id: "node_cert_live",
+    type: "tls_certificate",
+    label: liveCert.issuer,
+    meta: "Live TLS certificate",
+    severity: fixture.certificate.isSelfSigned ? SignalSeverity.HighRisk : SignalSeverity.Info,
+    provenance: simulated("live_tls", certObservedAt),
+    evidenceSource: "live_tls",
+    sanCount: fixture.certificate.sanNames.length,
+    peerAddress: fixture.ipAddresses[0],
+    negotiatedProtocol: "TLSv1.3",
+  });
+  edges.push({
+    id: "edge_domain_presents_cert",
+    source: domainNode.id,
+    target: "node_cert_live",
+    relation: "presents_cert",
+    provenance: simulated("live_tls", certObservedAt),
+    evidenceSource: "live_tls",
+  });
+
+  const ctCert = certificateInfoFrom(fixture.ctCertificate);
+  if (ctCert.serialNumber !== liveCert.serialNumber) {
+    nodes.push({
+      id: "node_cert_ct",
+      type: "tls_certificate",
+      label: ctCert.issuer,
+      meta: "Certificate transparency record",
+      severity: SignalSeverity.Info,
+      provenance: simulated("certificate_transparency", ctObservedAt),
+      evidenceSource: "certificate_transparency",
+      sanCount: fixture.ctCertificate.sanNames.length,
+    });
+    edges.push({
+      id: "edge_domain_observed_in_ct",
+      source: domainNode.id,
+      target: "node_cert_ct",
+      relation: "observed_in_ct",
+      provenance: simulated("certificate_transparency", ctObservedAt),
+      evidenceSource: "certificate_transparency",
+    });
+  } else {
+    // The same certificate, seen both ways: one node, both relationships.
+    edges.push({
+      id: "edge_domain_observed_in_ct",
+      source: domainNode.id,
+      target: "node_cert_live",
+      relation: "observed_in_ct",
+      provenance: simulated("certificate_transparency", ctObservedAt),
+      evidenceSource: "certificate_transparency",
+    });
   }
+
+  // Siblings come from the certificate's own SAN list, which is what makes
+  // them evidence rather than decoration.
+  siblingDomains(profile).forEach((sibling, index) => {
+    const siblingId = `node_sibling_${index}`;
+    nodes.push({
+      id: siblingId,
+      type: "domain",
+      label: sibling,
+      severity: SignalSeverity.Suspicious,
+      provenance: simulated("certificate_transparency", certObservedAt),
+      evidenceSource: "certificate_transparency",
+    });
+    edges.push({
+      id: `edge_cert_shares_san_${index}`,
+      source: "node_cert_live",
+      target: siblingId,
+      relation: "shares_san",
+      provenance: simulated("certificate_transparency", certObservedAt),
+      evidenceSource: "certificate_transparency",
+    });
+    edges.push({
+      id: `edge_domain_structurally_identical_${index}`,
+      source: domainNode.id,
+      target: siblingId,
+      relation: "structurally_identical_to",
+      provenance: derived(certObservedAt),
+      evidenceSource: "derived-from-observation",
+    });
+  });
 
   return { nodes, edges };
 }
 
-function buildCertificate(profile: DomainProfile): CertificateInfo {
-  return {
-    issuer: profile.isSelfSigned ? "Self-signed" : "Let's Encrypt Authority X3",
-    subject: profile.domain,
-    validFrom: "2026-05-01",
-    validTo: "2026-08-01",
-    serialNumber: `${hashString(profile.domain).toString(16).slice(0, 12).toUpperCase()}`,
-    isSelfSigned: profile.isSelfSigned,
-    daysUntilExpiry: profile.isSelfSigned ? 4 : 74,
-  };
+/**
+ * The other domains this target's certificate covers. One function, so the
+ * graph's sibling nodes, the Related Domains panel and the suspicious-
+ * neighbour count are all counting the same set rather than three
+ * independently-generated ones.
+ */
+function siblingDomains(profile: DomainProfile): string[] {
+  const { fixture } = profile;
+  if (fixture.relatedDomains.length > 0) return fixture.relatedDomains;
+  const fromSans = fixture.certificate.sanNames.filter(
+    (name) => name !== profile.domain && !name.startsWith("*.") && name !== `www.${profile.domain}`,
+  );
+  return fromSans;
 }
 
-function buildDnsRecords(profile: DomainProfile, seed: number): DnsRecord[] {
-  const [ns1, ns2] = primaryNameservers(profile);
+/** The certificate the target is serving — the one the graph, Technical Analysis, the timeline and the report all show. */
+function buildCertificate(profile: DomainProfile): CertificateInfo {
+  return certificateInfoFrom(profile.fixture.certificate);
+}
+
+/** The most recent certificate a CT log recorded. Routinely a different certificate from the one above. */
+function buildCertificateTransparencyCertificate(profile: DomainProfile): CertificateInfo {
+  return certificateInfoFrom(profile.fixture.ctCertificate);
+}
+
+function buildDnsRecords(profile: DomainProfile): DnsRecord[] {
+  const { fixture } = profile;
   return [
-    { type: "A", value: `${(seed % 200) + 10}.${(seed % 90) + 10}.${(seed % 250) + 1}.${(seed % 254) + 1}`, ttl: 300 },
-    { type: "NS", value: ns1, ttl: 3600 },
-    { type: "NS", value: ns2, ttl: 3600 },
-    { type: "MX", value: profile.usesFreeTld ? "mail.bulkdns-cheap.net" : "aspmx.l.google.com", ttl: 3600 },
-    { type: "TXT", value: "v=spf1 -all", ttl: 3600 },
+    ...fixture.ipAddresses.map((value) => ({ type: "A" as const, value, ttl: 300 })),
+    ...fixture.nameservers.map((value) => ({ type: "NS" as const, value, ttl: 3600 })),
+    ...fixture.mailHosts.map((value) => ({ type: "MX" as const, value, ttl: 3600 })),
+    ...fixture.txtRecords.map((value) => ({ type: "TXT" as const, value, ttl: 3600 })),
   ];
 }
 
-function buildRelatedDomains(profile: DomainProfile, seed: number): RelatedDomain[] {
-  if (!profile.hasBrandLookalike && !profile.usesFreeTld) {
-    return [];
-  }
-  const base = profile.domain.split(".")[0];
-  const suffixes = ["secure", "verify", "portal", "id", "support"];
-  const count = 2 + (seed % 3);
-  return Array.from({ length: count }, (_, i) => ({
-    domain: `${base}-${suffixes[i % suffixes.length]}.${profile.usesFreeTld ? "xyz" : "com"}`,
+/**
+ * Exactly the siblings the graph builds nodes for — `siblingDomains` is the
+ * single source. Generating this list separately is what let the Related
+ * Domains panel and the graph disagree about how many neighbours a target
+ * had.
+ */
+function buildRelatedDomains(profile: DomainProfile): RelatedDomain[] {
+  const suspicious = profile.hasBrandLookalike || profile.usesFreeTld || profile.hasSuspiciousKeyword;
+  return siblingDomains(profile).map((domain, index) => ({
+    domain,
     relation: "structurally_identical_to" as const,
-    riskCategory: i % 2 === 0 ? RiskCategory.HighRisk : RiskCategory.Suspicious,
+    riskCategory: suspicious
+      ? index % 2 === 0
+        ? RiskCategory.HighRisk
+        : RiskCategory.Suspicious
+      : RiskCategory.Low,
   }));
 }
 
-function buildInfrastructureSummary(profile: DomainProfile, seed: number): InvestigationSummary {
-  const registeredDate = new Date();
-  registeredDate.setUTCDate(registeredDate.getUTCDate() - profile.domainAgeDays);
-
+/** Every field read straight off the fixture, so the summary strip, the graph and the DNS panel cannot disagree. */
+function buildInfrastructureSummary(profile: DomainProfile): InvestigationSummary {
+  const { fixture } = profile;
   return {
-    registrar: profile.usesFreeTld ? "NameCheap Discount Registrar" : "Established Domain Registrar, LLC",
-    registeredOn: registeredDate.toISOString().slice(0, 10),
-    domainAgeDays: profile.domainAgeDays,
-    ipAddress: `${(seed % 200) + 10}.${(seed % 90) + 10}.${(seed % 250) + 1}.${(seed % 254) + 1}`,
-    asn: `AS${20000 + (seed % 45000)}`,
-    asnOrganization: profile.usesFreeTld ? "Bulk Hosting Networks Ltd." : "Established Cloud Provider, Inc.",
-    country: profile.usesFreeTld ? "SC" : "US",
-    hostingProvider: profile.usesFreeTld ? "Anonymized Bulk Hosting" : "Major Cloud Provider",
+    registrar: fixture.registrar,
+    registeredOn: isoDaysAgo(fixture.domainAgeDays).slice(0, 10),
+    domainAgeDays: fixture.domainAgeDays,
+    ipAddress: fixture.ipAddresses[0],
+    asn: fixture.asn,
+    asnOrganization: fixture.asnOrganization,
+    country: fixture.asnCountry,
+    hostingProvider: fixture.asnOrganization,
   };
 }
 
@@ -651,16 +806,13 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
   const classification = classifyProfile(profile);
   const now = new Date().toISOString();
 
-  const relatedDomains = buildRelatedDomains(profile, seed);
-  const relatedDomainsTotal =
-    relatedDomains.length === 0 ? seed % 4 : relatedDomains.length + 3 + (seed % 12);
-  const suspiciousNeighborsCount =
-    relatedDomains.length === 0
-      ? 0
-      : Math.min(
-          relatedDomainsTotal,
-          relatedDomains.filter((d) => d.riskCategory !== RiskCategory.Low).length + (seed % 5),
-        );
+  const relatedDomains = buildRelatedDomains(profile);
+  // Counted, not invented. These used to be `relatedDomains.length + 3 + (seed % 12)`
+  // and a similarly padded neighbour count, so the number the UI reported was
+  // reliably larger than the list it was reporting on — the same class of
+  // inconsistency as a node count that disagrees with the graph.
+  const relatedDomainsTotal = relatedDomains.length;
+  const suspiciousNeighborsCount = relatedDomains.filter((d) => d.riskCategory !== RiskCategory.Low).length;
 
   const infrastructureGraph = buildInfrastructureGraph(profile, seed, riskCategory);
 
@@ -673,21 +825,26 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
     riskCategory,
     riskScore: profile.score,
     modelConfidence: Math.min(97, 62 + (seed % 33)),
-    evidenceCoverage: Math.min(100, 55 + (seed % 40)),
+    // Calculated from which evidence categories this investigation actually
+    // has, using the same equal-fifths weighting the backend applies (see
+    // `_evidence_coverage` in services/investigation/orchestrator.py) — not a
+    // number pulled from the seed.
+    evidenceCoverage: buildEvidenceCoverage(profile),
     semanticScore: clamp(profile.score + ((seed % 21) - 10), 0, 100),
     graphSignal: clamp(profile.score + (((seed >> 3) % 21) - 10), 0, 100),
     graphContextStrength: graphContextStrengthFor(profile),
     submittedAt: now,
     completedAt: now,
     summary: buildSummaryText(profile, riskCategory),
-    infrastructure: buildInfrastructureSummary(profile, seed),
+    infrastructure: buildInfrastructureSummary(profile),
     findings: buildFindings(profile, relatedDomains.map((d) => d.domain)),
     semanticSignals: buildSemanticSignals(profile, seed),
     infrastructureSignals: buildInfrastructureSignals(profile, seed),
     reasons: buildReasons(profile),
     infrastructureGraph,
     certificate: buildCertificate(profile),
-    dnsRecords: buildDnsRecords(profile, seed),
+    certificateTransparencyCertificate: buildCertificateTransparencyCertificate(profile),
+    dnsRecords: buildDnsRecords(profile),
     relatedDomains,
     relatedDomainsTotal,
     suspiciousNeighborsCount,
@@ -699,6 +856,23 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
   };
 
   return result;
+}
+
+/**
+ * How much of the possible evidence picture this investigation has, 0-100.
+ * One fifth per provider category, matching the backend's weighting exactly,
+ * so the same target reports the same coverage in either mode.
+ */
+function buildEvidenceCoverage(profile: DomainProfile): number {
+  const { fixture } = profile;
+  const present = [
+    fixture.ipAddresses.length > 0 || fixture.nameservers.length > 0, // DNS
+    Boolean(fixture.registrar), // RDAP
+    true, // certificate transparency — the fixture always carries a CT record
+    true, // live TLS — the fixture always carries a served certificate
+    fixture.ipAddresses.length > 0, // ASN, which needs an address to look up
+  ];
+  return (present.filter(Boolean).length / present.length) * 100;
 }
 
 /**

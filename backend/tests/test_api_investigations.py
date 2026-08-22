@@ -11,6 +11,7 @@ from domain.infrastructure.models import InfrastructureGraph, InfrastructureNode
 from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
 from domain.investigation.models import InvestigationResult
+from tests.conftest import TEST_PROVENANCE
 
 client = TestClient(app)
 
@@ -84,6 +85,7 @@ class TestCreateInvestigation:
             "registered_with",
             "delegated_to",
             "presents_cert",
+            "observed_in_ct",
             "shares_san",
             "structurally_identical_to",
         }
@@ -123,6 +125,7 @@ class TestCreateInvestigation:
             "dns",
             "rdap",
             "certificate_transparency",
+            "live_tls",
             "asn",
             "target",
             "derived-from-observation",
@@ -327,19 +330,19 @@ class TestCompareInvestigations:
         class _FakeInvestigationService:
             async def get(self, investigation_id: str) -> object:
                 earlier_nodes = [
-                    InfrastructureNode(
+                    InfrastructureNode(provenance=TEST_PROVENANCE, 
                         id="domain:example.com", type=NodeType.DOMAIN, label="example.com"
                     ),
-                    InfrastructureNode(
+                    InfrastructureNode(provenance=TEST_PROVENANCE, 
                         id="ip:1.1.1.1", type=NodeType.IP, label="1.1.1.1", evidence_source="dns"
                     ),
                 ]
                 later_nodes = [
-                    InfrastructureNode(
+                    InfrastructureNode(provenance=TEST_PROVENANCE, 
                         id="domain:example.com", type=NodeType.DOMAIN, label="example.com"
                     ),
                     # `last_seen` genuinely absent — the exact shape that triggered the bug.
-                    InfrastructureNode(
+                    InfrastructureNode(provenance=TEST_PROVENANCE, 
                         id="ip:2.2.2.2", type=NodeType.IP, label="2.2.2.2", evidence_source="dns"
                     ),
                 ]

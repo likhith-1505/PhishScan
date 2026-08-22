@@ -15,6 +15,7 @@ from app.dependencies import (
     get_investigation_repository,
     get_investigation_service,
     get_rdap_provider,
+    get_tls_provider,
 )
 from app.main import app
 from domain.investigation.url import NormalizedUrl
@@ -42,6 +43,7 @@ def _broken_investigation_service() -> InvestigationService:
             rdap_provider=get_rdap_provider(),
             certificate_provider=get_certificate_provider(),
             asn_provider=get_asn_provider(),
+            tls_provider=get_tls_provider(),
         ),
         graph_builder=get_graph_builder(),
         graph_context_calculator=get_graph_context_calculator(),

@@ -147,7 +147,15 @@ class InvestigationService:
             infrastructure_signals = self._infrastructure_evidence_signals(enrichment)
             related_domains = self._related_domains_from_graph(graph)
             infrastructure_summary = self._infrastructure_summary(enrichment)
-            certificate = enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
+            # Kept strictly separate. `certificate` is what the target is
+            # actually serving; the CT entry is what a log recorded at some
+            # point. Collapsing them is precisely the defect that made an
+            # investigation report a Let's Encrypt issuer for a domain serving
+            # a Google Trust Services certificate.
+            certificate = enrichment.live_tls.certificate if enrichment.live_tls else None
+            ct_certificate = (
+                enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
+            )
 
             completed_at = self._clock.now()
             total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
@@ -181,6 +189,7 @@ class InvestigationService:
                 reasons=reasons,
                 infrastructure_graph=graph,
                 certificate=certificate,
+                certificate_transparency_certificate=ct_certificate,
                 dns_records=enrichment.dns.records if enrichment.dns else [],
                 related_domains=related_domains,
                 related_domains_total=len(related_domains),
@@ -329,7 +338,11 @@ class InvestigationService:
                     )
                 )
 
-        certificate = enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
+        # Deliberately the *live* certificate, not the CT one: CT logs only
+        # ever contain CA-issued certificates (see providers/ct/crt_sh.py), so
+        # a self-signed check against CT evidence can never be true in real
+        # mode — it was unreachable code pretending to be a detector.
+        certificate = enrichment.live_tls.certificate if enrichment.live_tls else None
         if certificate:
             if certificate.is_self_signed:
                 signals.append(
@@ -401,20 +414,23 @@ class InvestigationService:
     def _evidence_coverage(self, enrichment: EnrichmentResult) -> float:
         """How much of the possible enrichment picture we actually have, 0-100.
 
-        A simple, documented weighting — not itself a model output. Each
-        provider contributes a fixed share; a domain with no certificate on
-        file (common and not inherently suspicious) will always show less
-        than full coverage, which is the honest answer.
+        A simple, documented weighting — not itself a model output. Each of
+        the five providers contributes an equal fixed share; a domain with no
+        certificate on file, or one not serving TLS at all (both common and
+        neither inherently suspicious), will always show less than full
+        coverage, which is the honest answer.
         """
         coverage = 0.0
         if enrichment.dns and enrichment.dns.records:
-            coverage += 25
+            coverage += 20
         if enrichment.rdap and enrichment.rdap.registrar:
-            coverage += 25
+            coverage += 20
         if enrichment.certificate_transparency and enrichment.certificate_transparency.certificate:
-            coverage += 25
+            coverage += 20
+        if enrichment.live_tls and enrichment.live_tls.certificate:
+            coverage += 20
         if enrichment.asn:
-            coverage += 25
+            coverage += 20
         return coverage
 
     def _summary_text(self, hostname: str, risk_category: RiskCategory) -> str:

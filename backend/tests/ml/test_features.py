@@ -10,6 +10,7 @@ from ml.graphsage.features import (
     NODE_DENSE_FEATURE_NAMES,
     GraphFeatureEncoder,
 )
+from tests.conftest import TEST_PROVENANCE
 from tests.ml.conftest import (
     EARLIER,
     FUTURE,
@@ -72,13 +73,13 @@ class TestNodeTypeHandling:
                 make_domain_node("example.com", is_subject=True),
                 make_ip_node("1.2.3.4"),
                 make_asn_node("AS123"),
-                InfrastructureNode(
+                InfrastructureNode(provenance=TEST_PROVENANCE, 
                     id="registrar:x", type=NodeType.REGISTRAR, label="Example Registrar", first_seen=REFERENCE_TIME
                 ),
-                InfrastructureNode(
+                InfrastructureNode(provenance=TEST_PROVENANCE, 
                     id="nameserver:ns1.example.com", type=NodeType.NAMESERVER, label="ns1.example.com", first_seen=REFERENCE_TIME
                 ),
-                InfrastructureNode(
+                InfrastructureNode(provenance=TEST_PROVENANCE, 
                     id="certificate:x",
                     type=NodeType.TLS_CERTIFICATE,
                     label="Let's Encrypt",
@@ -174,7 +175,7 @@ class TestTemporalFilteringBasics:
         graph = InfrastructureGraph(
             nodes=[
                 make_domain_node("example.com", is_subject=True),
-                InfrastructureNode(
+                InfrastructureNode(provenance=TEST_PROVENANCE, 
                     id="ip:1.2.3.4", type=NodeType.IP, label="1.2.3.4", first_seen=None, metadata={"address": "1.2.3.4"}
                 ),
             ],

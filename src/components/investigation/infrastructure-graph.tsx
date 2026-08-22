@@ -33,6 +33,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ProvenanceTag, provenanceSourceText } from "@/components/investigation/provenance-tag";
 import { cn } from "@/lib/utils";
 import { FINDING_SEVERITY_DISPLAY, RISK_CATEGORY_DISPLAY, SIGNAL_SEVERITY_DISPLAY } from "@/lib/risk";
 import { RELATION_LABEL } from "@/lib/graph-labels";
@@ -507,7 +508,8 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
   // from whichever endpoint actually is the certificate node, and only
   // for relationship types where a certificate is genuinely involved.
   const certificateNode = [source, target].find((n) => n.type === "tls_certificate");
-  const certificateRelation = edge.relation === "presents_cert" || edge.relation === "shares_san";
+  const certificateRelation =
+    edge.relation === "presents_cert" || edge.relation === "observed_in_ct" || edge.relation === "shares_san";
 
   // §5 Evidence Navigation: evidence whose `relationshipId` cites this exact
   // edge (the wire contract's own cross-reference — nothing inferred). Only
@@ -558,7 +560,15 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
 
       <dl className="divide-y divide-border px-3.5 text-sm">
         <InspectorRow label="Type" value={<span className="text-technical text-xs">{edge.relation}</span>} />
-        <InspectorRow label="Source" value={edge.evidenceSource ? sourceLabel(edge.evidenceSource) : undefined} />
+        <InspectorRow
+          label="Source"
+          value={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span>{provenanceSourceText(edge.provenance)}</span>
+              <ProvenanceTag provenance={edge.provenance} />
+            </span>
+          }
+        />
         <InspectorRow
           label="First observed"
           value={edge.firstSeen ? <span className="text-technical text-xs">{formatDateTime(edge.firstSeen)}</span> : undefined}
@@ -778,12 +788,9 @@ function NodeDetailPanel({
         </div>
         <div className="py-2.5">
           <dt className="text-[11px] text-muted-foreground uppercase">Sources</dt>
-          <dd className="mt-0.5 text-xs text-foreground">
-            {sources.length > 0
-              ? sources.map((s) => sourceLabel(s)).join(", ")
-              : node.evidenceSource
-                ? sourceLabel(node.evidenceSource)
-                : NOT_AVAILABLE}
+          <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-foreground">
+            <span>{sources.length > 0 ? sources.map((s) => sourceLabel(s)).join(", ") : provenanceSourceText(node.provenance)}</span>
+            <ProvenanceTag provenance={node.provenance} />
           </dd>
         </div>
       </dl>

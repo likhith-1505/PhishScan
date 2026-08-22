@@ -12,16 +12,19 @@ real network.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import dns.resolver
 import httpx
 
 from domain.infrastructure.enums import EdgeType, NodeType
+from domain.infrastructure.models import CertificateInfo
 from providers.asn.client import RealAsnProvider
 from providers.ct.crt_sh import RealCertificateTransparencyProvider
 from providers.dns.resolver import RealDnsProvider, ResolvedRecordSet
 from providers.rdap.client import RealRdapProvider
+from providers.source import EnrichmentSource
+from providers.tls.interface import TlsCertificateProvider, TlsInspectionResult
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder, subject_node_id
 from services.investigation.url_normalization import normalize_url
@@ -110,13 +113,46 @@ def _build_real_enrichment_service() -> EnrichmentService:
         http_client=httpx.AsyncClient(transport=_crt_sh_transport()), clock=FixedClock(_NOW)
     )
     asn_provider = RealAsnProvider(clock=FixedClock(_NOW), lookup_txt=_cymru_lookup_txt())
+    # Live TLS has no injectable transport (it is a raw socket handshake, not
+    # an httpx client), so this integration test substitutes a stub that
+    # records the address it was handed. That is enough to assert the thing
+    # this test is about: that DNS runs first and TLS receives *its* answer.
+    tls_provider = _RecordingTlsProvider()
 
     return EnrichmentService(
         dns_provider=dns_provider,
         rdap_provider=rdap_provider,
         certificate_provider=ct_provider,
         asn_provider=asn_provider,
+        tls_provider=tls_provider,
     )
+
+
+class _RecordingTlsProvider(TlsCertificateProvider):
+    """Records the addresses handed to it and reports a fixed certificate."""
+
+    def __init__(self) -> None:
+        self.received_addresses: list[str] = []
+
+    async def inspect(self, hostname: str, ip_addresses: list[str]) -> TlsInspectionResult:
+        self.received_addresses = list(ip_addresses)
+        return TlsInspectionResult(
+            hostname=hostname,
+            certificate=CertificateInfo(
+                issuer="Integration Test CA",
+                subject=hostname,
+                valid_from=_NOW - timedelta(days=1),
+                valid_to=_NOW + timedelta(days=89),
+                serial_number="00",
+                is_self_signed=False,
+                days_until_expiry=89,
+            ),
+            san_names=[hostname],
+            fingerprint_sha256="ab" * 32,
+            negotiated_protocol="TLSv1.3",
+            peer_address=ip_addresses[0] if ip_addresses else None,
+            source=EnrichmentSource(provider="live_tls", retrieved_at=_NOW),
+        )
 
 
 class TestRealEnrichmentIntegration:
@@ -158,6 +194,7 @@ class TestRealEnrichmentIntegration:
             EdgeType.REGISTERED_WITH,
             EdgeType.DELEGATED_TO,
             EdgeType.PRESENTS_CERT,
+            EdgeType.OBSERVED_IN_CT,
             EdgeType.SHARES_SAN,
             EdgeType.STRUCTURALLY_IDENTICAL_TO,
         }
@@ -177,10 +214,21 @@ class TestRealEnrichmentIntegration:
 
         # Domain -> presents-cert -> Certificate -> shares-SAN -> sibling domain,
         # and the same sibling shows up via the derived structurally-identical-to edge too.
-        assert any(e.type == EdgeType.PRESENTS_CERT and e.source == subject_id for e in graph.edges)
-        cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
+        # Two distinct certificate nodes, reached by two distinct edges: the
+        # live handshake's leaf via PRESENTS_CERT, and the crt.sh log entry via
+        # OBSERVED_IN_CT. Neither stands in for the other.
+        presents_edge = next(
+            e for e in graph.edges if e.type == EdgeType.PRESENTS_CERT and e.source == subject_id
+        )
+        ct_edge = next(e for e in graph.edges if e.type == EdgeType.OBSERVED_IN_CT and e.source == subject_id)
+        assert presents_edge.target != ct_edge.target
+        assert presents_edge.provenance.source.value == "live_tls"
+        assert ct_edge.provenance.source.value == "certificate_transparency"
+
+        ct_cert_node = next(n for n in graph.nodes if n.id == ct_edge.target)
+        assert ct_cert_node.type == NodeType.TLS_CERTIFICATE
         shares_san_edge = next(e for e in graph.edges if e.type == EdgeType.SHARES_SAN)
-        assert shares_san_edge.source == cert_node.id
+        assert shares_san_edge.source == ct_cert_node.id
         sibling_nodes = [n for n in graph.nodes if n.label == "example-secure-login.com"]
         assert len(sibling_nodes) == 1
         assert any(

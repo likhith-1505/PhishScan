@@ -131,6 +131,11 @@ EDGE_TYPE_ORDER: tuple[EdgeType, ...] = (
     EdgeType.PRESENTS_CERT,
     EdgeType.SHARES_SAN,
     EdgeType.STRUCTURALLY_IDENTICAL_TO,
+    # Appended, never inserted: every index above is baked into the embedding
+    # table of any already-trained checkpoint, so a new edge type can only
+    # ever go on the end. Existing models are unaffected — they simply never
+    # saw this type during training, which is the honest state of affairs.
+    EdgeType.OBSERVED_IN_CT,
 )
 
 NODE_DENSE_FEATURE_NAMES: tuple[str, ...] = (

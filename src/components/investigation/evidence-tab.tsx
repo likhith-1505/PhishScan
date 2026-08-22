@@ -19,7 +19,10 @@ export function EvidenceTab({ investigation, onNavigateToEntity }: EvidenceTabPr
       <TechnicalAnalysis investigation={investigation} defaultExpanded />
       <SemanticAnalysisCard score={investigation.semanticScore} signals={investigation.semanticSignals} />
       <EvidenceTimeline investigation={investigation} onNavigateToEntity={onNavigateToEntity} />
-      <DiagnosticsPanel diagnostics={investigation.diagnostics} />
+      <DiagnosticsPanel
+        diagnostics={investigation.diagnostics}
+        enrichmentProvenance={investigation.enrichmentProvenance}
+      />
     </div>
   );
 }

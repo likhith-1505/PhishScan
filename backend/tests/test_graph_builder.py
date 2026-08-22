@@ -557,7 +557,7 @@ class TestGraphBuilder:
         graph = builder.build("a.example", enrichment)
 
         assert {e.type for e in graph.edges} <= {
-            EdgeType.PRESENTS_CERT,
+            EdgeType.OBSERVED_IN_CT,
             EdgeType.SHARES_SAN,
             EdgeType.STRUCTURALLY_IDENTICAL_TO,
         }
@@ -870,7 +870,11 @@ class TestEvidenceProvenance:
         graph = builder.build("evil-example.xyz", enrichment)
 
         cert_node = next(n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE)
-        presents_edge = next(e for e in graph.edges if e.type == EdgeType.PRESENTS_CERT)
+        # OBSERVED_IN_CT, never PRESENTS_CERT: this enrichment carries a CT
+        # entry and no live handshake, so nothing here observed the domain
+        # actually *serving* anything.
+        assert not any(e.type == EdgeType.PRESENTS_CERT for e in graph.edges)
+        presents_edge = next(e for e in graph.edges if e.type == EdgeType.OBSERVED_IN_CT)
         shares_san_edge = next(e for e in graph.edges if e.type == EdgeType.SHARES_SAN)
         assert cert_node.evidence_source == "certificate_transparency"
         assert presents_edge.evidence_source == "certificate_transparency"
@@ -906,6 +910,8 @@ class TestEvidenceProvenance:
 
         sibling_edge = next(e for e in graph.edges if e.type == EdgeType.STRUCTURALLY_IDENTICAL_TO)
         assert sibling_edge.evidence_source == "derived-from-observation"
+        assert sibling_edge.provenance.status.value == "derived"
+        assert sibling_edge.provenance.provider is None
         assert sibling_edge.evidence_source != "certificate_transparency"
 
     def test_absent_evidence_never_fabricates_a_source(self) -> None:

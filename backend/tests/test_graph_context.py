@@ -4,14 +4,15 @@ from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.models import InfrastructureEdge, InfrastructureGraph, InfrastructureNode
 from domain.investigation.enums import GraphContextStrength
 from services.graph.context import GraphContextCalculator
+from tests.conftest import TEST_PROVENANCE
 
 
 def _node(node_id: str, node_type: NodeType = NodeType.DOMAIN, is_subject: bool = False) -> InfrastructureNode:
-    return InfrastructureNode(id=node_id, type=node_type, label=node_id, is_subject=is_subject)
+    return InfrastructureNode(provenance=TEST_PROVENANCE, id=node_id, type=node_type, label=node_id, is_subject=is_subject)
 
 
 def _edge(edge_id: str, source: str, target: str, edge_type: EdgeType = EdgeType.RESOLVES_TO) -> InfrastructureEdge:
-    return InfrastructureEdge(id=edge_id, source=source, target=target, type=edge_type)
+    return InfrastructureEdge(provenance=TEST_PROVENANCE, id=edge_id, source=source, target=target, type=edge_type)
 
 
 class TestGraphContextCalculator:

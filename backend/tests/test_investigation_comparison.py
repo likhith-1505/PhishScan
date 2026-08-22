@@ -19,10 +19,11 @@ from domain.investigation.comparison import compare_investigations
 from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
 from domain.investigation.models import InvestigationResult
+from tests.conftest import TEST_PROVENANCE
 
 
 def _node(node_id: str, *, evidence_source: str | None = "dns") -> InfrastructureNode:
-    return InfrastructureNode(
+    return InfrastructureNode(provenance=TEST_PROVENANCE, 
         id=node_id,
         type=NodeType.IP,
         label=node_id,
@@ -33,7 +34,7 @@ def _node(node_id: str, *, evidence_source: str | None = "dns") -> Infrastructur
 def _edge(
     edge_id: str, source: str, target: str, *, evidence_source: str | None = "dns"
 ) -> InfrastructureEdge:
-    return InfrastructureEdge(
+    return InfrastructureEdge(provenance=TEST_PROVENANCE, 
         id=edge_id,
         source=source,
         target=target,

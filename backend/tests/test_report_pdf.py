@@ -10,7 +10,7 @@ from services.investigation.orchestrator import InvestigationService
 from services.report.builder import ReportBuilder
 from services.report.graph_layout import layout_graph
 from services.report.pdf_renderer import PdfRenderer, _esc
-from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
+from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME, TEST_PROVENANCE
 
 _PDF_MAGIC = b"%PDF-"
 _EOF_MARKER = b"%%EOF"
@@ -75,7 +75,7 @@ class TestPdfHandlesMissingAndSparseData:
     ) -> None:
         result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
         sparse_graph = InfrastructureGraph(
-            nodes=[InfrastructureNode(id="n1", type=NodeType.DOMAIN, label=result.domain, is_subject=True)],
+            nodes=[InfrastructureNode(provenance=TEST_PROVENANCE, id="n1", type=NodeType.DOMAIN, label=result.domain, is_subject=True)],
             edges=[],
         )
         report = ReportBuilder().build(result.model_copy(update={"infrastructure_graph": sparse_graph}))
@@ -115,8 +115,8 @@ class TestGraphLayoutRobustness:
         from domain.infrastructure.models import InfrastructureEdge
 
         graph = InfrastructureGraph(
-            nodes=[InfrastructureNode(id="n1", type=NodeType.DOMAIN, label="example.com", is_subject=True)],
-            edges=[InfrastructureEdge(id="e1", source="n1", target="does-not-exist", type=EdgeType.RESOLVES_TO)],
+            nodes=[InfrastructureNode(provenance=TEST_PROVENANCE, id="n1", type=NodeType.DOMAIN, label="example.com", is_subject=True)],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="n1", target="does-not-exist", type=EdgeType.RESOLVES_TO)],
         )
         positions = layout_graph(graph)
         assert set(positions.keys()) == {"n1"}
@@ -127,11 +127,11 @@ class TestGraphLayoutRobustness:
 
         graph = InfrastructureGraph(
             nodes=[
-                InfrastructureNode(id="dom", type=NodeType.DOMAIN, label="example.com", is_subject=True),
-                InfrastructureNode(id="ip", type=NodeType.IP, label="1.2.3.4"),
-                InfrastructureNode(id="orphan", type=NodeType.ASN, label="AS1"),  # unreachable from subject
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="dom", type=NodeType.DOMAIN, label="example.com", is_subject=True),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="ip", type=NodeType.IP, label="1.2.3.4"),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="orphan", type=NodeType.ASN, label="AS1"),  # unreachable from subject
             ],
-            edges=[InfrastructureEdge(id="e1", source="dom", target="ip", type=EdgeType.RESOLVES_TO)],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="dom", target="ip", type=EdgeType.RESOLVES_TO)],
         )
         positions = layout_graph(graph)
         assert set(positions.keys()) == {"dom", "ip", "orphan"}

@@ -13,6 +13,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   dns: "DNS",
   rdap: "RDAP",
   certificate_transparency: "Certificate Transparency",
+  live_tls: "Live TLS",
   asn: "ASN",
   target: "Target Input",
   "derived-from-observation": "Derived Observation",

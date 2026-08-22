@@ -20,6 +20,7 @@ from providers.ct.interface import CertificateTransparencyProvider
 from providers.dns.interface import DnsProvider
 from providers.errors import ProviderError
 from providers.rdap.interface import RdapProvider
+from providers.tls.interface import TlsCertificateProvider
 from services.enrichment.models import EnrichmentResult
 
 logger = logging.getLogger("phishscan.enrichment")
@@ -32,17 +33,25 @@ class EnrichmentService:
         rdap_provider: RdapProvider,
         certificate_provider: CertificateTransparencyProvider,
         asn_provider: AsnProvider,
+        tls_provider: TlsCertificateProvider,
     ) -> None:
         self._dns = dns_provider
         self._rdap = rdap_provider
         self._certificates = certificate_provider
         self._asn = asn_provider
+        self._tls = tls_provider
 
     async def enrich(self, hostname: str, *, investigation_id: str | None = None) -> EnrichmentResult:
         """Gather DNS, registration, certificate, and network-ownership data for `hostname`.
 
-        DNS is resolved first since ASN lookup needs an IP address; RDAP and
-        certificate transparency have no such dependency and run alongside it.
+        DNS is resolved first because two downstream lookups need its answer:
+        the ASN lookup needs an IP, and live TLS inspection needs an address
+        to connect to (it must never resolve one itself — see
+        `providers/tls/live.py`). RDAP and certificate transparency have no
+        such dependency and run alongside DNS.
+
+        Live TLS and ASN then run concurrently with each other, since neither
+        depends on the other's result.
         """
         dns_task = asyncio.create_task(self._safe_call("dns", hostname, investigation_id, self._dns.lookup(hostname)))
         rdap_task = asyncio.create_task(self._safe_call("rdap", hostname, investigation_id, self._rdap.lookup(hostname)))
@@ -58,11 +67,14 @@ class EnrichmentService:
         diagnostics = [dns_diag, rdap_diag, ct_diag]
 
         asn_result = None
-        if dns_result is not None and dns_result.ip_addresses:
-            asn_result, asn_diag = await self._safe_call(
-                "asn", hostname, investigation_id, self._asn.lookup(dns_result.ip_addresses[0])
+        tls_result = None
+        addresses = dns_result.ip_addresses if dns_result is not None else []
+        if addresses:
+            (asn_result, asn_diag), (tls_result, tls_diag) = await asyncio.gather(
+                self._safe_call("asn", hostname, investigation_id, self._asn.lookup(addresses[0])),
+                self._safe_call("live_tls", hostname, investigation_id, self._tls.inspect(hostname, addresses)),
             )
-            diagnostics.append(asn_diag)
+            diagnostics.extend([asn_diag, tls_diag])
 
         return EnrichmentResult(
             hostname=hostname,
@@ -70,6 +82,7 @@ class EnrichmentService:
             rdap=rdap_result,
             certificate_transparency=ct_result,
             asn=asn_result,
+            live_tls=tls_result,
             diagnostics=diagnostics,
         )
 

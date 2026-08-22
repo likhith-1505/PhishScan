@@ -174,18 +174,29 @@ class FindingEngine:
                 )
             )
 
+        # The live certificate, not the CT one — a CT log by construction
+        # contains only CA-issued certificates, so this finding could never
+        # fire against CT evidence. See providers/ct/crt_sh.py's docstring.
         certificate = (
-            enrichment.certificate_transparency.certificate
-            if enrichment.certificate_transparency
+            enrichment.live_tls.certificate
+            if enrichment.live_tls
             else None
         )
         if certificate and certificate.is_self_signed:
-            cert_node = next((n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE), None)
+            # Specifically the live-TLS node, not merely "a certificate node":
+            # the graph can legitimately hold a CT node alongside it, and
+            # pointing this finding's evidence at the wrong one would attribute
+            # a self-signed observation to a log entry that cannot be one.
             presents_cert_edge = next(
+                (e for e in graph.edges if e.type == EdgeType.PRESENTS_CERT), None
+            )
+            cert_node = next(
                 (
-                    e
-                    for e in graph.edges
-                    if e.type == EdgeType.PRESENTS_CERT and cert_node and e.target == cert_node.id
+                    n
+                    for n in graph.nodes
+                    if n.type == NodeType.TLS_CERTIFICATE
+                    and presents_cert_edge is not None
+                    and n.id == presents_cert_edge.target
                 ),
                 None,
             )
@@ -203,7 +214,7 @@ class FindingEngine:
                                 type="certificate",
                                 label="Issuer",
                                 value="Self-signed",
-                                source="certificate_transparency",
+                                source="live_tls",
                                 entity_id=cert_node.id if cert_node else None,
                                 relationship_id=presents_cert_edge.id
                                 if presents_cert_edge

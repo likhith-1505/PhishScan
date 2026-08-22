@@ -75,6 +75,16 @@ class InvestigationResult(BaseModel):
     reasons: list[StructuredReason] = Field(default_factory=list)
     infrastructure_graph: InfrastructureGraph
     certificate: CertificateInfo | None = None
+    """The certificate the target was observed *serving*, from a live TLS
+    handshake. `None` means the handshake did not happen or yielded nothing —
+    it is never backfilled from `certificate_transparency_certificate`, which
+    would report a historical issuance as though it were what is being served
+    now. See `providers/tls/live.py`."""
+
+    certificate_transparency_certificate: CertificateInfo | None = None
+    """The most recent certificate a public CT log recorded for this domain.
+    Related to, and routinely different from, `certificate` above: a domain
+    that has rotated CAs still has CT entries naming the previous issuer."""
     dns_records: list[DnsRecord] = Field(default_factory=list)
     related_domains: list[RelatedDomain] = Field(default_factory=list)
     related_domains_total: int = 0

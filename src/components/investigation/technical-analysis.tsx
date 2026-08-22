@@ -27,7 +27,14 @@ interface FieldRow {
 export function TechnicalAnalysis({ investigation, defaultExpanded = false }: TechnicalAnalysisProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
-  const { infrastructure, certificate, dnsRecords } = investigation;
+  const { infrastructure, certificate, certificateTransparencyCertificate, dnsRecords } = investigation;
+  // Shown separately, and only when they genuinely differ. A CT entry proves a
+  // certificate was issued; it is not evidence of what the target is serving.
+  // Presenting one as the other is what made an investigation report a Let's
+  // Encrypt issuer for a domain serving a Google Trust Services certificate.
+  const ctDiffers =
+    certificateTransparencyCertificate !== undefined &&
+    certificateTransparencyCertificate.serialNumber !== certificate?.serialNumber;
 
   const nameservers = dnsRecords.filter((r) => r.type === "NS").map((r) => r.value);
 
@@ -37,11 +44,22 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
     { label: "ASN", value: infrastructure.asn && infrastructure.asnOrganization ? `${infrastructure.asn} — ${infrastructure.asnOrganization}` : infrastructure.asn },
     { label: "Registrar", value: infrastructure.registrar },
     { label: "Nameservers", value: nameservers.length > 0 ? nameservers.join(", ") : undefined },
-    { label: "Certificate issuer", value: certificate?.issuer },
+    { label: "Live certificate issuer", value: certificate?.issuer },
+    { label: "Live certificate subject", value: certificate?.subject },
+    { label: "Live certificate serial", value: certificate?.serialNumber, copyLabel: "certificate serial number" },
     {
-      label: "Certificate validity",
+      label: "Live certificate validity",
       value: certificate ? `${formatDate(certificate.validFrom)} – ${formatDate(certificate.validTo)}` : undefined,
     },
+    ...(ctDiffers
+      ? [
+          { label: "CT log issuer", value: certificateTransparencyCertificate.issuer },
+          {
+            label: "CT log validity",
+            value: `${formatDate(certificateTransparencyCertificate.validFrom)} – ${formatDate(certificateTransparencyCertificate.validTo)}`,
+          },
+        ]
+      : []),
     {
       label: "Domain age / first observed",
       value:

@@ -13,10 +13,12 @@ from datetime import UTC, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 
+from domain.infrastructure.provenance import EvidenceProvenance, EvidenceSource, EvidenceStatus
 from providers.asn.mock import MockAsnProvider
 from providers.ct.mock import MockCertificateTransparencyProvider
 from providers.dns.mock import MockDnsProvider
 from providers.rdap.mock import MockRdapProvider
+from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import InMemoryInvestigationRepository
 from services.detection.fusion import MockFusionDetector
 from services.detection.graph import MockGraphDetector
@@ -41,6 +43,7 @@ def enrichment_service(fixed_clock: FixedClock) -> EnrichmentService:
         rdap_provider=MockRdapProvider(clock=fixed_clock),
         certificate_provider=MockCertificateTransparencyProvider(clock=fixed_clock),
         asn_provider=MockAsnProvider(),
+        tls_provider=MockTlsCertificateProvider(clock=fixed_clock),
     )
 
 
@@ -63,3 +66,14 @@ def investigation_service(enrichment_service: EnrichmentService, fixed_clock: Fi
 # (see mocks/profile.py) — kept in one place so tests read the same story.
 PHISHING_HOSTNAME = "secure-paypal-verify-account.xyz"
 LEGITIMATE_HOSTNAME = "wikipedia.org"
+
+
+# Provenance for hand-built graph fixtures whose subject is graph *shape*
+# (context maths, comparison diffing, report layout) rather than where the
+# evidence came from. Tests that are genuinely about provenance construct
+# their own rather than reaching for this — see `test_graph_provenance.py`.
+TEST_PROVENANCE = EvidenceProvenance(
+    source=EvidenceSource.DNS,
+    status=EvidenceStatus.OBSERVED,
+    provider="dns_resolver",
+)

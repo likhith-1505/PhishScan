@@ -33,6 +33,18 @@ class ProviderErrorCode(StrEnum):
     ASN_TIMEOUT = "asn_timeout"
     ASN_LOOKUP_FAILED = "asn_lookup_failed"
 
+    TLS_TIMEOUT = "tls_timeout"
+    TLS_CONNECTION_FAILED = "tls_connection_failed"
+    TLS_NO_CERTIFICATE = "tls_no_certificate"
+    TLS_INVALID_CERTIFICATE = "tls_invalid_certificate"
+    TLS_NO_PUBLIC_ADDRESS = "tls_no_public_address"
+    """No address DNS returned for the target was globally routable, so
+    there was nothing this service is permitted to connect to. A refusal,
+    not a network failure — see `providers/net_guard.py`."""
+
+    TLS_NO_ADDRESSES = "tls_no_addresses"
+    """DNS returned no addresses at all, so there was nothing to inspect."""
+
 
 class ProviderError(Exception):
     """Raised by a real provider when a lookup cannot be completed.

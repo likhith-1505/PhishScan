@@ -1,12 +1,24 @@
-"""Composition root: wires concrete (mock) implementations behind their interfaces.
+"""Composition root: the one place that chooses concrete implementations.
 
 This is the *only* file that should ever import a concrete provider or
 detector implementation. `InvestigationService` and everything it calls
 only ever see the abstract interfaces — see `services/investigation/orchestrator.py`.
 
-To connect a real backend later: implement the relevant interface(s) in
-`providers/` or `services/detection/`, and change the construction calls
-below. Nothing else in `api/` or `services/` needs to change.
+Every enrichment provider follows the same, deliberately boring shape:
+
+    PHISHSCAN_ENRICHMENT_MODE=real  -> Real<X>Provider   (network, observed)
+    PHISHSCAN_ENRICHMENT_MODE=mock  -> Mock<X>Provider   (offline, fabricated)
+
+with no third branch, no per-provider override, and — importantly — no
+fallback from a real provider to a mock one. A real provider that fails
+raises, `EnrichmentService` records the failure, and the evidence is absent;
+it is never quietly backfilled with fabricated data. `tests/test_provider_composition.py`
+asserts this holds for every provider, so adding one without wiring both
+modes fails the suite rather than silently defaulting.
+
+The mock detectors below are a separate matter and are *not* mode-dependent:
+the semantic/graph/fusion models are unimplemented in this build regardless
+of enrichment mode, which every investigation reports as `isMock: true`.
 """
 
 from __future__ import annotations
@@ -26,6 +38,9 @@ from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
 from providers.rdap.interface import RdapProvider
 from providers.rdap.mock import MockRdapProvider
+from providers.tls.interface import TlsCertificateProvider
+from providers.tls.live import RealTlsCertificateProvider
+from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import (
     InMemoryInvestigationRepository,
     InvestigationRepository,
@@ -87,12 +102,21 @@ def get_asn_provider() -> AsnProvider:
 
 
 @lru_cache
+def get_tls_provider() -> TlsCertificateProvider:
+    settings = get_settings()
+    if settings.enrichment_mode == "real":
+        return RealTlsCertificateProvider(timeout=settings.provider_timeout_seconds)
+    return MockTlsCertificateProvider()
+
+
+@lru_cache
 def get_enrichment_service() -> EnrichmentService:
     return EnrichmentService(
         dns_provider=get_dns_provider(),
         rdap_provider=get_rdap_provider(),
         certificate_provider=get_certificate_provider(),
         asn_provider=get_asn_provider(),
+        tls_provider=get_tls_provider(),
     )
 
 

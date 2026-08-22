@@ -3,7 +3,7 @@ import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { sourceLabel } from "@/lib/evidence-source";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
-import { InvestigationResult } from "@/types/investigation";
+import { InfrastructureRelation, InvestigationResult } from "@/types/investigation";
 
 interface TimelineEvent {
   timestamp: string;
@@ -37,14 +37,34 @@ function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
     });
   }
 
+  // Anchored to the specific node each certificate is, found through the
+  // relationship that identifies it — not `find(type === "tls_certificate")`,
+  // which returns whichever certificate node happens to come first and can
+  // therefore attribute a live observation to a CT log entry or vice versa.
+  const graph = investigation.infrastructureGraph;
+  const nodeFor = (relation: InfrastructureRelation): string | undefined =>
+    graph.edges.find((e) => e.relation === relation)?.target;
+
   if (investigation.certificate) {
-    const certNode = investigation.infrastructureGraph.nodes.find((n) => n.type === "tls_certificate");
     events.push({
       timestamp: investigation.certificate.validFrom,
       eventType: "Certificate issued",
-      description: `TLS certificate issued by ${investigation.certificate.issuer}.`,
+      description: `Certificate now being served was issued by ${investigation.certificate.issuer}.`,
+      source: "live_tls",
+      entityId: nodeFor("presents_cert"),
+    });
+  }
+
+  // Only when it is genuinely a different certificate — otherwise this would
+  // report one issuance twice under two labels.
+  const ctCertificate = investigation.certificateTransparencyCertificate;
+  if (ctCertificate && ctCertificate.serialNumber !== investigation.certificate?.serialNumber) {
+    events.push({
+      timestamp: ctCertificate.validFrom,
+      eventType: "Certificate logged in CT",
+      description: `A public CT log recorded a certificate issued by ${ctCertificate.issuer}.`,
       source: "certificate_transparency",
-      entityId: certNode?.id,
+      entityId: nodeFor("observed_in_ct"),
     });
   }
 
@@ -56,7 +76,7 @@ function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
   });
 
   if (investigation.completedAt) {
-    const g = investigation.infrastructureGraph;
+    const g = graph;
     events.push({
       timestamp: investigation.completedAt,
       eventType: "Infrastructure observed",

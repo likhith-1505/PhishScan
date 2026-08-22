@@ -12,6 +12,7 @@ from providers.asn.mock import MockAsnProvider
 from providers.ct.mock import MockCertificateTransparencyProvider
 from providers.dns.mock import MockDnsProvider
 from providers.rdap.mock import MockRdapProvider
+from providers.tls.mock import MockTlsCertificateProvider
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder
 from services.graph.live_graph_provider import LiveEnrichmentGraphProvider
@@ -28,6 +29,7 @@ def _mock_enrichment_service() -> EnrichmentService:
         rdap_provider=MockRdapProvider(clock=clock),
         certificate_provider=MockCertificateTransparencyProvider(clock=clock),
         asn_provider=MockAsnProvider(clock=clock),
+        tls_provider=MockTlsCertificateProvider(clock=clock),
     )
 
 

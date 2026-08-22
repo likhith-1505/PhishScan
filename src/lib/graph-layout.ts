@@ -89,6 +89,7 @@ export const EDGE_CATEGORY: Record<InfrastructureRelation, EdgeCategory> = {
   delegated_to: "dns",
   announced_by: "network",
   presents_cert: "certificate",
+  observed_in_ct: "certificate",
   shares_san: "certificate",
   registered_with: "registration",
   structurally_identical_to: "registration",

@@ -23,6 +23,7 @@ _VALID_EVIDENCE_SOURCES = {
     "dns",
     "rdap",
     "certificate_transparency",
+    "live_tls",
     "asn",
     "target",
     "derived-from-observation",

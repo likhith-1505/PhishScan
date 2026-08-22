@@ -1,37 +1,35 @@
-"""MOCK DATA ONLY. See `mocks/profile.py` for the fabrication rules."""
+"""MOCK DATA ONLY. Reads the coherent per-domain fixture — see `mocks/fixtures.py`."""
 
 from __future__ import annotations
 
 from domain.infrastructure.models import DnsRecord
-from mocks.profile import build_domain_profile, mock_ip_for
+from mocks.fixtures import resolve_fixture
 from providers.dns.interface import DnsLookupResult, DnsProvider
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock
 
 
-def _nameservers(uses_free_tld: bool) -> tuple[str, str]:
-    if uses_free_tld:
-        return "ns1.bulkdns-cheap.net", "ns2.bulkdns-cheap.net"
-    return "ns1.cloudflare.com", "ns2.cloudflare.com"
-
-
 class MockDnsProvider(DnsProvider):
-    """Deterministic, fabricated DNS records — no network access."""
+    """Deterministic, fabricated DNS records — no network access.
+
+    Every record comes from the target's own `DomainFixture`, so the address
+    it reports falls inside the ASN prefix the ASN mock reports, and the
+    nameservers belong to the operator the registration mock names. Nothing
+    here is derived independently of the rest of the investigation.
+    """
 
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock or SystemClock()
 
     async def lookup(self, hostname: str) -> DnsLookupResult:
-        profile = build_domain_profile(hostname)
-        ns1, ns2 = _nameservers(profile.uses_free_tld)
-        mail_host = "mail.bulkdns-cheap.net" if profile.uses_free_tld else "aspmx.l.google.com"
+        fixture = resolve_fixture(hostname)
 
         records = [
-            DnsRecord(type="A", value=mock_ip_for(hostname), ttl=300),
-            DnsRecord(type="NS", value=ns1, ttl=3600),
-            DnsRecord(type="NS", value=ns2, ttl=3600),
-            DnsRecord(type="MX", value=mail_host, ttl=3600),
-            DnsRecord(type="TXT", value="v=spf1 -all", ttl=3600),
+            *(DnsRecord(type="A", value=address, ttl=300) for address in fixture.ip_addresses),
+            *(DnsRecord(type="AAAA", value=address, ttl=300) for address in fixture.ipv6_addresses),
+            *(DnsRecord(type="NS", value=ns, ttl=3600) for ns in fixture.nameservers),
+            *(DnsRecord(type="MX", value=host, ttl=3600) for host in fixture.mail_hosts),
+            *(DnsRecord(type="TXT", value=txt, ttl=3600) for txt in fixture.txt_records),
         ]
         return DnsLookupResult(
             hostname=hostname,

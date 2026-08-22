@@ -16,6 +16,7 @@ export const RELATION_LABEL: Record<InfrastructureRelation, string> = {
   registered_with: "Registered with",
   delegated_to: "Delegated to",
   presents_cert: "Presents certificate",
+  observed_in_ct: "Observed in CT log",
   shares_san: "Shares certificate SAN",
   structurally_identical_to: "Structurally identical",
 };

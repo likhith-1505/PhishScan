@@ -230,11 +230,42 @@ sets of providers:
 - `mock` (the default) — deterministic, fabricated, fully offline. What every test, the frontend's
   demo flow, and CI run against.
 - `real` — live DNS resolution, RDAP registration lookup, crt.sh certificate transparency search,
-  and a Team Cymru ASN lookup. Makes real network requests on every investigation.
+  a live TLS handshake, and a Team Cymru ASN lookup. Makes real network requests on every
+  investigation.
 
 ```bash
 PHISHSCAN_ENRICHMENT_MODE=real uvicorn app.main:app --app-dir src
 ```
+
+`GET /api/v1/health` reports which mode is active (`enrichmentMode`), because it is otherwise
+invisible from outside the process: a mock-mode deployment answers every request perfectly well
+while inventing all of its infrastructure evidence, and a caller that only knows "the backend is
+reachable" has no way to tell. Per investigation, `enrichmentProvenance` answers the stronger
+question — not what the process was *configured* to do, but which providers actually returned the
+data in *this* result (see "Provenance" below).
+
+### Mock fixtures are coherent, not just deterministic
+
+`mocks/fixtures.py` decides one `DomainFixture` per target and every mock provider reads it. That
+replaced five providers each independently hashing the hostname into its own answer, which was
+deterministic but *incoherent*: `google.com` came back on a random address, announced by an ASN
+whose prefix did not contain it, delegated to Cloudflare, registered through a generic registrar,
+and serving a Let's Encrypt certificate. Every value was stable; the combination described no
+domain that could exist.
+
+Two rules hold, and `tests/test_fixture_coherence.py` enforces both:
+
+1. **Internally consistent** — the address falls inside the ASN's announced prefix, the
+   nameservers belong to the operator the registration names, the certificate's SANs cover the
+   hostname, and the registration dates are ordered and match the reported age.
+2. **Target-derived** — named profiles match on the *exact* normalized hostname (and its bare
+   `www.`-stripped form), never a substring, so `google.com.login-verify.test` gets its own
+   generated fixture instead of inheriting Google's infrastructure. Anything unnamed is generated
+   from its own hostname and is coherent the same way.
+
+None of this makes the data real, and it is not meant to: every provider above still reports a
+`mock_*` identity, which marks each node and edge `simulated`. Realistic data that could not be
+told apart from observed data would be strictly worse than the incoherent version it replaced.
 
 **DNS.** `providers/dns/resolver.py` resolves A, AAAA, NS, MX, and TXT for the normalized hostname
 only, never an arbitrary URL and never anything pulled from a submitted page, using
@@ -252,7 +283,32 @@ nameservers, and status codes all come back structured. Registrant and organizat
 through the same path but are redacted by almost every registrar in practice these days (GDPR), so
 expect `null` there more often than not — that's the honest answer, not a bug.
 
-**Certificate transparency.** `providers/ct/crt_sh.py` queries
+**Live TLS.** `providers/tls/live.py` performs an actual TLS handshake against the target and reads
+the leaf certificate it is served. This is the only component in PhishScan that opens a socket to a
+target's own infrastructure, so it carries the security burden for that decision: it never resolves
+anything itself (it connects to an address the DNS provider already returned), every candidate
+address must pass `providers/net_guard.py`'s "globally routable" check first, it is port 443 only,
+it follows no redirects, and it writes no request bytes — the handshake completes, the certificate
+is read, the connection closes. Certificate verification is deliberately **off**: a phishing
+investigation has to be able to *see* an expired, self-signed, or mismatched certificate, so
+verification's conclusions (`is_self_signed`, `days_until_expiry`) are recomputed from the parsed
+certificate instead of being inherited from a check that would have refused the handshake.
+
+`net_guard` is an allowlist of one property rather than a denylist of known-bad ranges, because a
+denylist fails open on every range someone forgot. It rejects loopback, RFC 1918, link-local
+(including `169.254.169.254`), carrier-grade NAT, documentation ranges, multicast, the IPv6
+equivalents, and IPv4-mapped IPv6 forms of all of them. The check runs against the *resolved
+address* immediately before connecting, and the connection is made to that exact validated address
+— validating a hostname and then reconnecting by name would be a textbook DNS-rebinding hole.
+
+**Certificate transparency.** A CT log answers "was a certificate for this name ever issued". It
+does **not** answer "what is this host serving right now", and the two routinely disagree — a
+domain that has rotated CAs still has recent CT entries naming the old issuer. PhishScan keeps them
+strictly separate: `certificate` on an investigation is the live-TLS observation and
+`certificateTransparencyCertificate` is the logged one, and in the graph the target only gets a
+`presents_cert` edge to a certificate a handshake actually observed it serving, while a CT entry
+gets `observed_in_ct`. When live TLS is unavailable there is simply no `presents_cert` edge; a CT
+entry is never promoted to fill the gap. `providers/ct/crt_sh.py` queries
 [crt.sh](https://crt.sh/)'s JSON search API for the hostname, aggregates SAN entries across its
 most recent logged certificates with duplicates removed, and picks whichever certificate is
 current and unexpired to report in detail. SAN entries other than the hostname itself become
@@ -331,6 +387,38 @@ cloud metadata address: DNS resolution learns the IP as a string, and the ASN pr
 formats that string into a DNS query to Team Cymru — it never connects to it. Nothing in this
 backend renders a page, executes JavaScript, downloads a file, or follows a redirect on the target
 site, in either mode. See "What this build deliberately does not do" below.
+
+### Provenance
+
+Every graph node and edge carries an `EvidenceProvenance` (`domain/infrastructure/provenance.py`):
+the evidence `source` (`dns`, `rdap`, `live_tls`, `certificate_transparency`, `asn`, `target`,
+`derived-from-observation`), a `status`, the `provider` identity that supplied it, and when it was
+observed.
+
+`status` is the field that matters, and the one whose absence caused the defect this exists to
+prevent:
+
+| status | meaning |
+| --- | --- |
+| `observed` | a real provider saw this, and it describes the present |
+| `historical` | really observed, but by a log describing the past — a CT entry |
+| `simulated` | fabricated by a mock provider; never a real-world fact |
+| `derived` | computed by comparing other evidence, not reported by any provider |
+| `unavailable` | consulted, and could not be attributed |
+
+It is **always derived from the `EnrichmentSource.provider` that actually produced the data**, never
+passed in by the caller and never read from configuration. `GraphBuilder` used to label each node
+with a hardcoded category string chosen by whichever of its branches ran, discarding the provider
+identity entirely — so `MockDnsProvider`'s invented address and `RealDnsProvider`'s resolved address
+serialized to byte-identical JSON all the way to the UI. `provenance` is a required field with no
+default, so a builder branch that cannot say where its data came from cannot construct a node at
+all.
+
+Records persisted before this field existed still load: a narrow `model_validator` reconstructs
+provenance from the old `evidence_source` string with status `unavailable`. Deliberately not
+`observed` — a legacy record stored only the category, which is exactly what cannot distinguish
+resolved infrastructure from fabricated infrastructure, so upgrading it would quietly relabel
+fabricated data already sitting in people's databases as real.
 
 ## Infrastructure graph
 

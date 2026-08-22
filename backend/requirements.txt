@@ -8,6 +8,16 @@ uvicorn[standard]==0.52.1
 httpx==0.28.1
 dnspython==2.8.0
 
+# X.509 parsing for live TLS inspection (providers/tls/live.py). The stdlib
+# `ssl` module can only return a *parsed* certificate when verification
+# succeeded, and live TLS inspection deliberately runs with verification off
+# so that an expired, self-signed or mismatched certificate can still be
+# observed rather than refused — so the DER bytes have to be decoded here.
+# Hand-rolling a DER parser for attacker-controlled input would be the wrong
+# trade in a security tool; this is the standard, audited implementation and
+# installs from a wheel on every platform this targets.
+cryptography==46.0.3
+
 # --- report engine (see backend/README.md's "Report generation" section) ---
 # reportlab: pure-Python-wheel PDF generation (Platypus flowables + direct
 # canvas drawing for the graph page). Chosen over WeasyPrint/HTML-to-PDF to

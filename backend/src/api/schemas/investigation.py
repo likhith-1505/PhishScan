@@ -26,6 +26,7 @@ from domain.infrastructure.models import (
     InfrastructureNode,
     RelatedDomain,
 )
+from domain.infrastructure.provenance import EvidenceProvenance
 from domain.investigation.diagnostics import InvestigationDiagnostics, ProviderDiagnostic
 from domain.investigation.models import Investigation, InvestigationResult, InvestigationSummary
 from domain.investigation.signals import EvidenceSignal, StructuredReason
@@ -66,6 +67,30 @@ class FindingSchema(_CamelModel):
     recommendation: str
 
 
+class EvidenceProvenanceSchema(_CamelModel):
+    """Where one node or edge came from, and whether it was really observed.
+
+    Emitted on every node and edge, never optional. Its purpose is to remove
+    the frontend's need to *infer* whether infrastructure is real: a
+    fabricated node says `status: "simulated"`, `provider: "mock_dns"`, and
+    cannot be mistaken for a resolved one.
+    """
+
+    # "target" | "dns" | "rdap" | "live_tls" | "certificate_transparency" |
+    # "asn" | "derived".
+    source: str
+    # "observed" (a real provider saw this, and it describes now) |
+    # "historical" (really observed, but by a log describing the past — a CT
+    # entry) | "simulated" (fabricated by a mock provider) | "derived"
+    # (computed from other evidence) | "unavailable".
+    status: str
+    # The provider identity that supplied it — "dns_resolver", "crt_sh",
+    # "live_tls", "mock_dns". Null only where no provider was involved: the
+    # submitted target itself, and derived facts.
+    provider: str | None = None
+    observed_at: datetime | None = None
+
+
 class InfrastructureNodeSchema(_CamelModel):
     id: str
     type: str
@@ -75,16 +100,25 @@ class InfrastructureNodeSchema(_CamelModel):
     severity: str | None = None
     first_seen: datetime | None = None
     last_seen: datetime | None = None
-    # "dns" | "rdap" | "certificate_transparency" | "asn" | "target" (the
-    # subject domain itself) | None (genuinely not attributable).
-    evidence_source: str | None = None
+    provenance: EvidenceProvenanceSchema
+    # The evidence *category* alone ("dns", "rdap", ...) — exactly
+    # `provenance.source`, kept as a top-level field because grouping and
+    # filtering by category is common enough that every caller would
+    # otherwise reach through the object to reproduce it.
+    evidence_source: str
     # Certificate-specific evidence, populated only for `type == "tls_certificate"`
-    # nodes, straight from the real crt.sh-derived metadata `graph/builder.py`
-    # already attaches — never fabricated for a node that doesn't carry it.
-    # `label` is already the certificate's issuer for these nodes, so it's
-    # not repeated here.
+    # nodes, straight from the metadata `graph/builder.py` already attaches —
+    # never fabricated for a node that doesn't carry it. `label` is already
+    # the certificate's issuer for these nodes, so it's not repeated here.
     certificate_id: str | None = None
     san_count: int | None = None
+    # Populated only for a node built from a live TLS handshake: the exact
+    # certificate identity, the endpoint that served it, and the protocol
+    # negotiated. Absent on a certificate-transparency node, because none of
+    # these are things a CT log observes.
+    fingerprint_sha256: str | None = None
+    peer_address: str | None = None
+    negotiated_protocol: str | None = None
 
 
 class InfrastructureEdgeSchema(_CamelModel):
@@ -95,10 +129,8 @@ class InfrastructureEdgeSchema(_CamelModel):
     label: str | None = None
     first_seen: datetime | None = None
     last_seen: datetime | None = None
-    # "dns" | "rdap" | "certificate_transparency" | "asn" |
-    # "derived-from-observation" (computed by comparing separately-observed
-    # facts, not reported by a single provider) | None.
-    evidence_source: str | None = None
+    provenance: EvidenceProvenanceSchema
+    evidence_source: str
 
 
 class InfrastructureGraphSchema(_CamelModel):
@@ -194,7 +226,12 @@ class InvestigationResultSchema(_CamelModel):
     infrastructure_signals: list[EvidenceSignalSchema]
     reasons: list[StructuredReasonSchema]
     infrastructure_graph: InfrastructureGraphSchema
+    # The certificate observed on the target's own TLS endpoint. Absent when
+    # the handshake did not happen or produced nothing — never filled in from
+    # the CT entry below, which describes issuance history rather than what is
+    # being served.
     certificate: CertificateInfoSchema | None = None
+    certificate_transparency_certificate: CertificateInfoSchema | None = None
     dns_records: list[DnsRecordSchema]
     related_domains: list[RelatedDomainSchema]
     related_domains_total: int
@@ -254,6 +291,15 @@ def _finding(finding: Finding) -> FindingSchema:
     )
 
 
+def _provenance(provenance: EvidenceProvenance) -> EvidenceProvenanceSchema:
+    return EvidenceProvenanceSchema(
+        source=provenance.source.value,
+        status=provenance.status.value,
+        provider=provenance.provider,
+        observed_at=provenance.observed_at,
+    )
+
+
 def node_to_schema(node: InfrastructureNode) -> InfrastructureNodeSchema:
     san_names = node.metadata.get("san_names")
     return InfrastructureNodeSchema(
@@ -265,9 +311,13 @@ def node_to_schema(node: InfrastructureNode) -> InfrastructureNodeSchema:
         severity=node.severity.value if node.severity else None,
         first_seen=node.first_seen,
         last_seen=node.last_seen,
+        provenance=_provenance(node.provenance),
         evidence_source=node.evidence_source,
         certificate_id=node.metadata.get("certificate_id"),
         san_count=len(san_names) if isinstance(san_names, list) else None,
+        fingerprint_sha256=node.metadata.get("fingerprint_sha256"),
+        peer_address=node.metadata.get("peer_address"),
+        negotiated_protocol=node.metadata.get("negotiated_protocol"),
     )
 
 
@@ -280,6 +330,7 @@ def edge_to_schema(edge: InfrastructureEdge) -> InfrastructureEdgeSchema:
         label=edge.metadata.get("label"),
         first_seen=edge.first_seen,
         last_seen=edge.last_seen,
+        provenance=_provenance(edge.provenance),
         evidence_source=edge.evidence_source,
     )
 
@@ -394,6 +445,11 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         reasons=[_reason(r) for r in result.reasons],
         infrastructure_graph=graph_to_schema(result.infrastructure_graph),
         certificate=_certificate(result.certificate) if result.certificate else None,
+        certificate_transparency_certificate=(
+            _certificate(result.certificate_transparency_certificate)
+            if result.certificate_transparency_certificate
+            else None
+        ),
         dns_records=[_dns_record(r) for r in result.dns_records],
         related_domains=[_related_domain(r) for r in result.related_domains],
         related_domains_total=result.related_domains_total,

@@ -6,6 +6,7 @@ import pytest
 
 from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.models import InfrastructureEdge, InfrastructureGraph, InfrastructureNode
+from tests.conftest import TEST_PROVENANCE
 
 REFERENCE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 EARLIER = datetime(2025, 6, 1, tzinfo=UTC)
@@ -13,7 +14,7 @@ FUTURE = datetime(2026, 6, 1, tzinfo=UTC)
 
 
 def make_domain_node(hostname: str, *, is_subject: bool = False, first_seen: datetime = REFERENCE_TIME, **metadata: object) -> InfrastructureNode:
-    return InfrastructureNode(
+    return InfrastructureNode(provenance=TEST_PROVENANCE, 
         id=f"domain:{hostname}",
         type=NodeType.DOMAIN,
         label=hostname,
@@ -24,7 +25,7 @@ def make_domain_node(hostname: str, *, is_subject: bool = False, first_seen: dat
 
 
 def make_ip_node(address: str, *, first_seen: datetime = REFERENCE_TIME) -> InfrastructureNode:
-    return InfrastructureNode(
+    return InfrastructureNode(provenance=TEST_PROVENANCE, 
         id=f"ip:{address}",
         type=NodeType.IP,
         label=address,
@@ -34,7 +35,7 @@ def make_ip_node(address: str, *, first_seen: datetime = REFERENCE_TIME) -> Infr
 
 
 def make_asn_node(asn: str, *, organization: str = "Example Org", first_seen: datetime = REFERENCE_TIME) -> InfrastructureNode:
-    return InfrastructureNode(
+    return InfrastructureNode(provenance=TEST_PROVENANCE, 
         id=f"asn:{asn}",
         type=NodeType.ASN,
         label=asn,
@@ -46,7 +47,7 @@ def make_asn_node(asn: str, *, organization: str = "Example Org", first_seen: da
 def make_edge(
     source: str, target: str, edge_type: EdgeType, *, edge_id: str | None = None, first_seen: datetime = REFERENCE_TIME
 ) -> InfrastructureEdge:
-    return InfrastructureEdge(
+    return InfrastructureEdge(provenance=TEST_PROVENANCE, 
         id=edge_id or f"edge:{source}->{target}:{edge_type.value}",
         source=source,
         target=target,

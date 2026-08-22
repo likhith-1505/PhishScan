@@ -24,6 +24,7 @@ from providers.dns.interface import DnsLookupResult
 from providers.dns.mock import MockDnsProvider
 from providers.rdap.mock import MockRdapProvider
 from providers.source import SIMULATED_PROVIDERS, EnrichmentSource, is_simulated_provider
+from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import SqliteInvestigationRepository
 from repositories.sqlite_store import SqliteStore
 from services.enrichment.models import EnrichmentResult
@@ -38,6 +39,7 @@ def _mock_enrichment_service() -> EnrichmentService:
         rdap_provider=MockRdapProvider(),
         certificate_provider=MockCertificateTransparencyProvider(),
         asn_provider=MockAsnProvider(),
+        tls_provider=MockTlsCertificateProvider(),
     )
 
 
@@ -194,20 +196,20 @@ class TestApiSerializationPreservesProvenance:
 
 class TestSimulatedDataIsNotPresentedAsCurrentResolution:
     async def test_mock_ip_is_deterministic_from_the_hostname_not_dns(self) -> None:
-        """Demonstrates the original defect's mechanism: the mock IP is a
-        hash of the hostname, so it is stable, plausible-looking, and
-        entirely unrelated to what the domain actually resolves to."""
-        from mocks.profile import mock_ip_for
+        """Demonstrates the original defect's mechanism: the mock address is
+        decided from the hostname alone, so it is stable, plausible-looking,
+        and entirely unrelated to what the domain actually resolves to."""
+        from mocks.fixtures import resolve_fixture
 
-        first = mock_ip_for("example.invalid")
-        second = mock_ip_for("example.invalid")
-        other = mock_ip_for("different.invalid")
+        first = resolve_fixture("example.invalid").ip_addresses
+        second = resolve_fixture("example.invalid").ip_addresses
+        other = resolve_fixture("different.invalid").ip_addresses
 
-        assert first == second, "seeded from the hostname, so it never varies"
-        assert first != other
+        assert first == second, "decided from the hostname, so it never varies"
+        assert set(first).isdisjoint(other)
         # Whatever it is, the result carrying it must say it was simulated —
         # that is the property that stops it reading as a resolved address.
         enrichment = await _mock_enrichment_service().enrich("example.invalid")
         assert enrichment.dns is not None
-        assert enrichment.dns.ip_addresses == [first]
+        assert enrichment.dns.ip_addresses == list(first)
         assert enrichment.provenance is EnrichmentProvenance.SIMULATED

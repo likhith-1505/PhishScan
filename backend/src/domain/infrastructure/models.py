@@ -11,9 +11,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from domain.infrastructure.enums import EdgeType, NodeType
+from domain.infrastructure.provenance import EvidenceProvenance
 from domain.investigation.enums import RiskCategory, SignalSeverity
 
 
@@ -28,13 +29,38 @@ class InfrastructureNode(BaseModel):
     last_seen: datetime | None = None
     is_subject: bool = False
     severity: SignalSeverity | None = None
-    # Which provider category this node's evidence came from — "dns",
-    # "rdap", "certificate_transparency", "asn", or "target" for the
-    # subject domain itself (it's the analyst's own submitted URL, not
-    # evidence *from* a provider). Named `evidence_source`, not `source`,
-    # specifically to avoid colliding with `InfrastructureEdge.source`
-    # (a node id) below — see that class's docstring.
-    evidence_source: str | None = None
+    provenance: EvidenceProvenance
+    """Where this node's evidence came from, which provider supplied it, and
+    whether it was really observed — see `domain/infrastructure/provenance.py`.
+    Required, with no default: a node whose origin cannot be stated is a node
+    that must not be built.
+    """
+
+    @property
+    def evidence_source(self) -> str:
+        """The evidence *category* ("dns", "rdap", ...), for callers that only
+        need to group by where evidence came from. Named `evidence_source`,
+        not `source`, to avoid colliding with `InfrastructureEdge.source`
+        (a node id) below — see that class's docstring."""
+        return self.provenance.source.value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade_legacy_record(cls, data: Any) -> Any:
+        """Accept records persisted before `provenance` existed.
+
+        Deliberately narrow: it fires only when the *old* key is present and
+        the new one is absent, which is true of stored documents and never of
+        anything this build constructs (`evidence_source` is now a read-only
+        property, so it is not serialized). New code therefore still cannot
+        omit `provenance` — the field stays required, and this is a migration
+        path rather than a default.
+        """
+        if isinstance(data, dict) and "provenance" not in data and "evidence_source" in data:
+            legacy_source = data.get("evidence_source")
+            data = {**data, "provenance": EvidenceProvenance.legacy(str(legacy_source or "dns"))}
+        return data
+
 
 
 class InfrastructureEdge(BaseModel):
@@ -54,13 +80,34 @@ class InfrastructureEdge(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     first_seen: datetime | None = None
     last_seen: datetime | None = None
-    # "dns", "rdap", "certificate_transparency", "asn" for a relationship
-    # observed directly from that provider; "derived-from-observation" for
-    # a relationship computed by comparing separately-observed evidence
-    # (STRUCTURALLY_IDENTICAL_TO — see graph/builder.py) rather than
-    # reported by any single provider. Never fabricated: `None` when a
-    # relationship genuinely has no attributable source.
-    evidence_source: str | None = None
+    provenance: EvidenceProvenance
+    """Where the evidence for this *relationship* came from. Required for the
+    same reason it is on nodes: an unattributable edge is an assertion the
+    data does not support. A relationship computed by comparing separately-
+    observed facts (`STRUCTURALLY_IDENTICAL_TO`) carries the `derived` source
+    and status rather than borrowing the provider's."""
+
+    @property
+    def evidence_source(self) -> str:
+        return self.provenance.source.value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade_legacy_record(cls, data: Any) -> Any:
+        """Accept records persisted before `provenance` existed.
+
+        Deliberately narrow: it fires only when the *old* key is present and
+        the new one is absent, which is true of stored documents and never of
+        anything this build constructs (`evidence_source` is now a read-only
+        property, so it is not serialized). New code therefore still cannot
+        omit `provenance` — the field stays required, and this is a migration
+        path rather than a default.
+        """
+        if isinstance(data, dict) and "provenance" not in data and "evidence_source" in data:
+            legacy_source = data.get("evidence_source")
+            data = {**data, "provenance": EvidenceProvenance.legacy(str(legacy_source or "dns"))}
+        return data
+
 
 
 class InfrastructureGraph(BaseModel):

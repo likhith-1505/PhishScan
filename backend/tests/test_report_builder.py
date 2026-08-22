@@ -12,7 +12,7 @@ from domain.investigation.models import InvestigationResult
 from domain.report.models import ModelStatus
 from services.investigation.orchestrator import InvestigationService
 from services.report.builder import ReportBuilder
-from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
+from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME, TEST_PROVENANCE
 from utils.clock import FixedClock
 
 
@@ -176,7 +176,7 @@ class TestMissingEvidence:
 
 def _single_node_graph(domain: str) -> InfrastructureGraph:
     return InfrastructureGraph(
-        nodes=[InfrastructureNode(id="n1", type=NodeType.DOMAIN, label=domain, is_subject=True)],
+        nodes=[InfrastructureNode(provenance=TEST_PROVENANCE, id="n1", type=NodeType.DOMAIN, label=domain, is_subject=True)],
         edges=[],
     )
 
@@ -231,10 +231,10 @@ class TestGraphRenderingData:
     def test_graph_with_a_non_subject_first_node_still_resolves_a_subject(self) -> None:
         graph = InfrastructureGraph(
             nodes=[
-                InfrastructureNode(id="ip1", type=NodeType.IP, label="1.2.3.4"),
-                InfrastructureNode(id="dom1", type=NodeType.DOMAIN, label="example.com", is_subject=True),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="ip1", type=NodeType.IP, label="1.2.3.4"),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="dom1", type=NodeType.DOMAIN, label="example.com", is_subject=True),
             ],
-            edges=[InfrastructureEdge(id="e1", source="dom1", target="ip1", type=EdgeType.RESOLVES_TO)],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="dom1", target="ip1", type=EdgeType.RESOLVES_TO)],
         )
         result = InvestigationResult(
             id="inv_test",

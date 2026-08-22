@@ -45,5 +45,13 @@ class EdgeType(StrEnum):
     REGISTERED_WITH = "registered_with"
     DELEGATED_TO = "delegated_to"
     PRESENTS_CERT = "presents_cert"
+    """The target is serving this certificate *now* — only ever emitted from
+    a live TLS observation. A certificate-transparency entry never earns this
+    edge; it gets `OBSERVED_IN_CT` instead. See `services/graph/builder.py`."""
+
+    OBSERVED_IN_CT = "observed_in_ct"
+    """A public CT log recorded this certificate for the target at some point.
+    Evidence about the past, not a claim about what is being served."""
+
     SHARES_SAN = "shares_san"
     STRUCTURALLY_IDENTICAL_TO = "structurally_identical_to"

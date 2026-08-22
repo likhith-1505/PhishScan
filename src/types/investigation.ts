@@ -128,9 +128,37 @@ export type EvidenceSource =
   | "dns"
   | "rdap"
   | "certificate_transparency"
+  | "live_tls"
   | "asn"
   | "target"
   | "derived-from-observation";
+
+/**
+ * Whether a piece of graph evidence was genuinely observed. Distinct from
+ * `EvidenceSource`, which only says *what kind* of evidence it is: DNS
+ * evidence reads identically whether a resolver returned it or a simulator
+ * invented it, and telling those apart is the entire purpose of this field.
+ *
+ * - `observed` — a real provider saw this, and it describes the present.
+ * - `historical` — really observed, but by a log describing the past. A
+ *   certificate-transparency entry proves a certificate was *issued*; it is
+ *   not evidence of what the target is serving now.
+ * - `simulated` — fabricated by a mock provider. Never a real-world fact,
+ *   however plausible it looks.
+ * - `derived` — computed by comparing other evidence, not reported by any
+ *   single provider.
+ * - `unavailable` — a provider was consulted and could not supply it.
+ */
+export type EvidenceStatus = "observed" | "historical" | "simulated" | "derived" | "unavailable";
+
+/** Attached to every graph node and edge; never absent, never inferred client-side. */
+export interface EvidenceProvenance {
+  source: EvidenceSource;
+  status: EvidenceStatus;
+  /** The provider identity that supplied it — `"dns_resolver"`, `"crt_sh"`, `"live_tls"`, `"mock_dns"`. Absent only where no provider was involved: the submitted target, and derived facts. */
+  provider?: string;
+  observedAt?: string;
+}
 
 export interface InfrastructureNode {
   id: string;
@@ -145,12 +173,20 @@ export interface InfrastructureNode {
   firstSeen?: string;
   /** When this entity was last (re-)observed. `undefined` when genuinely not available. */
   lastSeen?: string;
-  /** Which provider category this node's evidence came from; see `EvidenceSource`. */
+  /** Where this node's evidence came from and whether it was really observed. */
+  provenance: EvidenceProvenance;
+  /** The evidence category alone — exactly `provenance.source`, kept flat because grouping by it is common. */
   evidenceSource?: EvidenceSource;
   /** `type === "tls_certificate"` only: the certificate's crt.sh identifier, when crt.sh returned one. */
   certificateId?: string;
   /** `type === "tls_certificate"` only: how many SAN entries the certificate actually carried. */
   sanCount?: number;
+  /** Live-TLS certificate nodes only: the leaf's SHA-256 fingerprint — its exact cryptographic identity. */
+  fingerprintSha256?: string;
+  /** Live-TLS certificate nodes only: the endpoint that served it. A hostname can resolve to many addresses, and they need not agree. */
+  peerAddress?: string;
+  /** Live-TLS certificate nodes only: the protocol actually negotiated, e.g. `"TLSv1.3"`. */
+  negotiatedProtocol?: string;
 }
 
 /**
@@ -168,6 +204,7 @@ export type InfrastructureRelation =
   | "registered_with"
   | "delegated_to"
   | "presents_cert"
+  | "observed_in_ct"
   | "shares_san"
   | "structurally_identical_to";
 
@@ -181,7 +218,9 @@ export interface InfrastructureEdge {
   firstSeen?: string;
   /** When this relationship was last (re-)observed. `undefined` when genuinely not available. */
   lastSeen?: string;
-  /** Which provider observed this relationship directly, or `"derived-from-observation"` if computed from separately-observed facts; see `EvidenceSource`. */
+  /** Where the evidence for this relationship came from and whether it was really observed. */
+  provenance: EvidenceProvenance;
+  /** The evidence category alone — exactly `provenance.source`. */
   evidenceSource?: EvidenceSource;
 }
 
@@ -279,7 +318,19 @@ export interface InvestigationResult {
   infrastructureSignals: EvidenceSignal[];
   reasons: StructuredReason[];
   infrastructureGraph: InfrastructureGraph;
+  /**
+   * The certificate the target was observed *serving*, from a live TLS
+   * handshake. Absent when the handshake did not happen or yielded nothing —
+   * never filled in from `certificateTransparencyCertificate`, which is a
+   * record of issuance history rather than of what is being served.
+   */
   certificate?: CertificateInfo;
+  /**
+   * The most recent certificate a public CT log recorded for this domain.
+   * Related to, and routinely different from, `certificate`: a domain that
+   * has rotated CAs still has CT entries naming the previous issuer.
+   */
+  certificateTransparencyCertificate?: CertificateInfo;
   dnsRecords: DnsRecord[];
   /** A sample of related domains for display; see `relatedDomainsTotal` for the full count. */
   relatedDomains: RelatedDomain[];

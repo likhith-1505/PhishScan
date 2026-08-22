@@ -10,6 +10,22 @@ layer described in `backend/README.md`: node/edge identity is deterministic
 underlying domain/IP/ASN/registrar/nameserver/certificate always produces
 the same node whenever it's observed.
 
+Provenance semantics: every node and edge carries an `EvidenceProvenance`
+derived from the `EnrichmentSource` of the provider that actually produced
+the data — never a category string chosen by whichever branch of this
+builder happened to run. That distinction is not cosmetic: it is the only
+thing that keeps a fabricated `MockDnsProvider` address from serializing
+identically to a resolved one. `EvidenceProvenance` is a required field with
+no default, so a branch that cannot say where its data came from cannot
+construct a node at all.
+
+Certificate semantics: a live TLS observation and a certificate-transparency
+entry are different evidence and are never interchangeable here. The target
+only gets a `PRESENTS_CERT` edge to a certificate an actual TLS handshake
+observed it serving; a CT log entry gets `OBSERVED_IN_CT`, which claims only
+that the certificate was logged. When live TLS is unavailable there is no
+`PRESENTS_CERT` edge at all — a CT entry is never promoted to fill the gap.
+
 Timestamp semantics (see also `backend/README.md`): every node/edge's
 `first_seen` is the relevant provider's own `EnrichmentSource.retrieved_at`
 — when *we* fetched that piece of evidence — never the graph-build instant.
@@ -38,6 +54,7 @@ from domain.infrastructure.identity import (
     registrar_node_id,
 )
 from domain.infrastructure.models import InfrastructureEdge, InfrastructureGraph, InfrastructureNode
+from domain.infrastructure.provenance import EvidenceProvenance, EvidenceSource
 from domain.investigation.enums import SignalSeverity
 from services.enrichment.models import EnrichmentResult
 from utils.clock import Clock, SystemClock
@@ -91,8 +108,8 @@ class _GraphAccumulator:
         label: str,
         *,
         first_seen: datetime | None,
+        provenance: EvidenceProvenance,
         last_seen: datetime | None = None,
-        evidence_source: str | None = None,
     ) -> None:
         eid = edge_id(source, edge_type, target)
         if eid in self.edges:
@@ -105,7 +122,7 @@ class _GraphAccumulator:
             metadata={"label": label},
             first_seen=first_seen,
             last_seen=last_seen,
-            evidence_source=evidence_source,
+            provenance=provenance,
         )
 
     def graph(self) -> InfrastructureGraph:
@@ -162,7 +179,7 @@ class GraphBuilder:
                 is_subject=True,
                 first_seen=now,
                 last_seen=None,
-                evidence_source="target",
+                provenance=EvidenceProvenance.target(now),
             )
         )
 
@@ -170,7 +187,12 @@ class GraphBuilder:
         self._add_asn_node(acc, ip_nodes_by_address, enrichment)
         self._add_registrar_node(acc, subject_id, enrichment)
         self._add_nameserver_nodes(acc, subject_id, enrichment)
-        self._add_certificate_and_san_nodes(acc, subject_id, hostname, enrichment)
+        # Live TLS first, so that when the same certificate is both served
+        # now and present in CT, the single merged node keeps the stronger
+        # (directly-observed) provenance. Both edges are still emitted, so
+        # "serving it now" and "CT logged it" both remain visible.
+        self._add_live_tls_nodes(acc, subject_id, hostname, enrichment)
+        self._add_certificate_transparency_nodes(acc, subject_id, hostname, enrichment)
 
         return acc.graph()
 
@@ -186,7 +208,8 @@ class GraphBuilder:
         if not dns:
             return ip_nodes_by_address
 
-        observed_at = dns.source.retrieved_at if dns.source else None
+        provenance = EvidenceProvenance.from_source(EvidenceSource.DNS, dns.source)
+        observed_at = provenance.observed_at
         for raw_address in dns.ip_addresses:
             try:
                 address = canonical_ip(raw_address)
@@ -211,7 +234,7 @@ class GraphBuilder:
                     },
                     first_seen=observed_at,
                     last_seen=None,
-                    evidence_source="dns",
+                    provenance=provenance,
                 )
             )
             acc.add_edge(
@@ -220,7 +243,7 @@ class GraphBuilder:
                 EdgeType.RESOLVES_TO,
                 "resolves to",
                 first_seen=observed_at,
-                evidence_source="dns",
+                provenance=provenance,
             )
 
         return ip_nodes_by_address
@@ -240,7 +263,8 @@ class GraphBuilder:
             logger.warning("skipping malformed ASN value", extra={"value": asn.asn})
             return
 
-        observed_at = asn.source.retrieved_at if asn.source else None
+        provenance = EvidenceProvenance.from_source(EvidenceSource.ASN, asn.source)
+        observed_at = provenance.observed_at
         acc.add_node(
             InfrastructureNode(
                 id=node_id,
@@ -254,7 +278,7 @@ class GraphBuilder:
                 },
                 first_seen=observed_at,
                 last_seen=None,
-                evidence_source="asn",
+                provenance=provenance,
             )
         )
 
@@ -272,7 +296,7 @@ class GraphBuilder:
                 EdgeType.ANNOUNCED_BY,
                 "announced by",
                 first_seen=observed_at,
-                evidence_source="asn",
+                provenance=provenance,
             )
 
     def _add_registrar_node(
@@ -282,7 +306,8 @@ class GraphBuilder:
         if not rdap or not rdap.registrar:
             return
         node_id = registrar_node_id(name=rdap.registrar, registrar_id=rdap.registrar_id)
-        observed_at = rdap.source.retrieved_at if rdap.source else None
+        provenance = EvidenceProvenance.from_source(EvidenceSource.RDAP, rdap.source)
+        observed_at = provenance.observed_at
         acc.add_node(
             InfrastructureNode(
                 id=node_id,
@@ -294,7 +319,7 @@ class GraphBuilder:
                 },
                 first_seen=observed_at,
                 last_seen=None,
-                evidence_source="rdap",
+                provenance=provenance,
             )
         )
         acc.add_edge(
@@ -303,7 +328,7 @@ class GraphBuilder:
             EdgeType.REGISTERED_WITH,
             "registered with",
             first_seen=observed_at,
-            evidence_source="rdap",
+            provenance=provenance,
         )
 
     def _add_nameserver_nodes(
@@ -314,14 +339,13 @@ class GraphBuilder:
 
         if dns and dns.nameservers:
             hostnames = dns.nameservers
-            observed_at = dns.source.retrieved_at if dns.source else None
-            evidence_source = "dns"
+            provenance = EvidenceProvenance.from_source(EvidenceSource.DNS, dns.source)
         elif rdap and rdap.nameservers:
             hostnames = rdap.nameservers
-            observed_at = rdap.source.retrieved_at if rdap.source else None
-            evidence_source = "rdap"
+            provenance = EvidenceProvenance.from_source(EvidenceSource.RDAP, rdap.source)
         else:
             return
+        observed_at = provenance.observed_at
 
         seen: set[str] = set()
         for raw_hostname in hostnames:
@@ -338,7 +362,7 @@ class GraphBuilder:
                     metadata={"description": "Nameserver"},
                     first_seen=observed_at,
                     last_seen=None,
-                    evidence_source=evidence_source,
+                    provenance=provenance,
                 )
             )
             acc.add_edge(
@@ -347,88 +371,190 @@ class GraphBuilder:
                 EdgeType.DELEGATED_TO,
                 "delegated to",
                 first_seen=observed_at,
-                evidence_source=evidence_source,
+                provenance=provenance,
             )
 
-    def _add_certificate_and_san_nodes(
+    def _add_live_tls_nodes(
         self, acc: _GraphAccumulator, subject_id: str, hostname: str, enrichment: EnrichmentResult
     ) -> None:
+        """The certificate the target is actually serving, if a handshake saw one.
+
+        This is the *only* producer of a `PRESENTS_CERT` edge. When live TLS
+        is unavailable the graph simply has no such edge, and the absence is
+        the honest answer — the investigation's diagnostics record why the
+        handshake did not happen (see `providers/tls/live.py`'s error codes).
+        """
+        tls = enrichment.live_tls
+        if not tls or not tls.certificate:
+            return
+
+        cert = tls.certificate
+        provenance = EvidenceProvenance.from_source(EvidenceSource.LIVE_TLS, tls.source)
+        observed_at = provenance.observed_at
+        # The SHA-256 fingerprint is a certificate's exact cryptographic
+        # identity, so it is preferred over the issuer/serial fallback when
+        # the handshake gave us one.
+        cert_id = certificate_node_id(
+            certificate_id=tls.fingerprint_sha256,
+            issuer=cert.issuer,
+            serial_number=cert.serial_number,
+        )
+        wildcard_sans = [name for name in tls.san_names if is_wildcard_san(name)]
+        acc.add_node(
+            InfrastructureNode(
+                id=cert_id,
+                type=NodeType.TLS_CERTIFICATE,
+                label=cert.issuer,
+                metadata={
+                    "description": "Live TLS certificate",
+                    "issuer": cert.issuer,
+                    "subject": cert.subject,
+                    "san_names": tls.san_names,
+                    "issued_at": cert.valid_from.isoformat(),
+                    "expires_at": cert.valid_to.isoformat(),
+                    "serial_number": cert.serial_number,
+                    "is_self_signed": cert.is_self_signed,
+                    **({"fingerprint_sha256": tls.fingerprint_sha256} if tls.fingerprint_sha256 else {}),
+                    **({"negotiated_protocol": tls.negotiated_protocol} if tls.negotiated_protocol else {}),
+                    # Which endpoint served it: a hostname can resolve to many
+                    # addresses and they need not agree on the certificate.
+                    **({"peer_address": tls.peer_address} if tls.peer_address else {}),
+                    **({"wildcard_sans": wildcard_sans} if wildcard_sans else {}),
+                },
+                severity=SignalSeverity.HIGH_RISK if cert.is_self_signed else SignalSeverity.INFO,
+                first_seen=observed_at,
+                last_seen=None,
+                provenance=provenance,
+            )
+        )
+        acc.add_edge(
+            subject_id,
+            cert_id,
+            EdgeType.PRESENTS_CERT,
+            "presents cert",
+            first_seen=observed_at,
+            provenance=provenance,
+        )
+        self._add_san_siblings(
+            acc,
+            subject_id=subject_id,
+            hostname=hostname,
+            cert_id=cert_id,
+            san_names=tls.san_names,
+            observed_at=observed_at,
+            provenance=provenance,
+        )
+
+    def _add_certificate_transparency_nodes(
+        self, acc: _GraphAccumulator, subject_id: str, hostname: str, enrichment: EnrichmentResult
+    ) -> None:
+        """Certificates a public CT log recorded for this domain.
+
+        Attached with `OBSERVED_IN_CT`, never `PRESENTS_CERT`: a CT entry is
+        proof a certificate was *issued*, and says nothing about what is being
+        served today. The two genuinely disagree in practice — a domain that
+        has since rotated CAs will have a recent CT entry naming the old
+        issuer — which is exactly why promoting one to the other produced
+        confidently wrong answers before this split existed.
+        """
         ct = enrichment.certificate_transparency
-        if not ct:
+        if not ct or not ct.certificate:
             return
 
-        cert_id: str | None = None
-        cert_first_seen: datetime | None = None
-        cert_last_seen: datetime | None = None
+        cert = ct.certificate
+        provenance = EvidenceProvenance.from_source(
+            EvidenceSource.CERTIFICATE_TRANSPARENCY, ct.source, historical_at=ct.observed_at
+        )
+        retrieved_at = ct.source.retrieved_at if ct.source else None
+        if ct.observed_at is not None:
+            # Two genuinely distinct instants: when the log recorded it, and
+            # when we read the log.
+            cert_first_seen: datetime | None = ct.observed_at
+            cert_last_seen: datetime | None = retrieved_at
+        else:
+            cert_first_seen = retrieved_at
+            cert_last_seen = None
 
-        if ct.certificate:
-            cert = ct.certificate
-            cert_id = certificate_node_id(
-                certificate_id=ct.certificate_id,
-                issuer=cert.issuer,
-                serial_number=cert.serial_number,
-            )
-            retrieved_at = ct.source.retrieved_at if ct.source else None
-            if ct.observed_at is not None:
-                cert_first_seen = ct.observed_at
-                cert_last_seen = retrieved_at
-            else:
-                cert_first_seen = retrieved_at
-
-            wildcard_sans = [name for name in ct.san_names if is_wildcard_san(name)]
-            acc.add_node(
-                InfrastructureNode(
-                    id=cert_id,
-                    type=NodeType.TLS_CERTIFICATE,
-                    label=cert.issuer,
-                    metadata={
-                        "description": "TLS Certificate",
-                        "issuer": cert.issuer,
-                        "san_names": ct.san_names,
-                        "issued_at": cert.valid_from.isoformat(),
-                        "expires_at": cert.valid_to.isoformat(),
-                        # A raw, directly-observed cryptographic property of
-                        # the certificate itself — not a judgment call, not
-                        # derived from any label. Stored explicitly so a
-                        # feature encoder (see ml/graphsage/) never needs to
-                        # read `severity` (which, on the *subject* node,
-                        # reflects the fusion verdict and would be leakage).
-                        "is_self_signed": cert.is_self_signed,
-                        **({"certificate_id": ct.certificate_id} if ct.certificate_id else {}),
-                        **({"wildcard_sans": wildcard_sans} if wildcard_sans else {}),
-                    },
-                    severity=SignalSeverity.HIGH_RISK
-                    if cert.is_self_signed
-                    else SignalSeverity.INFO,
-                    first_seen=cert_first_seen,
-                    last_seen=cert_last_seen,
-                    evidence_source="certificate_transparency",
-                )
-            )
-            acc.add_edge(
-                subject_id,
-                cert_id,
-                EdgeType.PRESENTS_CERT,
-                "presents cert",
+        cert_id = certificate_node_id(
+            certificate_id=ct.certificate_id,
+            issuer=cert.issuer,
+            serial_number=cert.serial_number,
+        )
+        wildcard_sans = [name for name in ct.san_names if is_wildcard_san(name)]
+        acc.add_node(
+            InfrastructureNode(
+                id=cert_id,
+                type=NodeType.TLS_CERTIFICATE,
+                label=cert.issuer,
+                metadata={
+                    "description": "Certificate transparency record",
+                    "issuer": cert.issuer,
+                    "subject": cert.subject,
+                    "san_names": ct.san_names,
+                    "issued_at": cert.valid_from.isoformat(),
+                    "expires_at": cert.valid_to.isoformat(),
+                    "serial_number": cert.serial_number,
+                    # A raw, directly-observed cryptographic property of the
+                    # certificate itself — not a judgment call, not derived
+                    # from any label. Stored explicitly so a feature encoder
+                    # (see ml/graphsage/) never needs to read `severity`
+                    # (which, on the *subject* node, reflects the fusion
+                    # verdict and would be leakage).
+                    "is_self_signed": cert.is_self_signed,
+                    **({"certificate_id": ct.certificate_id} if ct.certificate_id else {}),
+                    **({"wildcard_sans": wildcard_sans} if wildcard_sans else {}),
+                },
+                severity=SignalSeverity.HIGH_RISK if cert.is_self_signed else SignalSeverity.INFO,
                 first_seen=cert_first_seen,
-                evidence_source="certificate_transparency",
+                last_seen=cert_last_seen,
+                provenance=provenance,
             )
+        )
+        acc.add_edge(
+            subject_id,
+            cert_id,
+            EdgeType.OBSERVED_IN_CT,
+            "observed in CT",
+            first_seen=cert_first_seen,
+            last_seen=cert_last_seen,
+            provenance=provenance,
+        )
+        self._add_san_siblings(
+            acc,
+            subject_id=subject_id,
+            hostname=hostname,
+            cert_id=cert_id,
+            san_names=ct.san_names,
+            observed_at=cert_first_seen,
+            provenance=provenance,
+        )
 
-        if cert_id is None:
-            # No certificate node to be the source of a SHARES_SAN edge —
-            # san_names can still be non-empty here (crt.sh returned log
-            # entries but none had parseable validity dates), but without a
-            # certificate entity there's nothing evidence-backed to hang a
-            # relationship off. See services/ct/crt_sh.py's edge cases.
-            return
+    def _add_san_siblings(
+        self,
+        acc: _GraphAccumulator,
+        *,
+        subject_id: str,
+        hostname: str,
+        cert_id: str,
+        san_names: list[str],
+        observed_at: datetime | None,
+        provenance: EvidenceProvenance,
+    ) -> None:
+        """Other domains covered by `cert_id`'s SAN list.
 
+        Shared by the live-TLS and CT paths — the relationship "this
+        certificate also covers that domain" is the same fact either way, and
+        each sibling inherits the provenance of whichever observation
+        actually reported it, so a SAN read off a simulated certificate stays
+        marked simulated.
+        """
         target_variants = {
             canonical_domain(hostname),
             canonical_domain(f"www.{hostname}"),
             canonical_domain(hostname.removeprefix("www.")),
         }
         seen_siblings: set[str] = set()
-        for raw_name in ct.san_names:
+        for raw_name in san_names:
             if is_wildcard_san(raw_name):
                 continue  # never a literal Domain node — see canonicalize.is_wildcard_san
             name = canonical_domain(raw_name)
@@ -447,9 +573,9 @@ class GraphBuilder:
                         "canonical_domain": name,
                     },
                     severity=SignalSeverity.SUSPICIOUS,
-                    first_seen=cert_first_seen,
+                    first_seen=observed_at,
                     last_seen=None,
-                    evidence_source="certificate_transparency",
+                    provenance=provenance,
                 )
             )
             acc.add_edge(
@@ -457,8 +583,8 @@ class GraphBuilder:
                 sibling_id,
                 EdgeType.SHARES_SAN,
                 "shares SAN",
-                first_seen=cert_first_seen,
-                evidence_source="certificate_transparency",
+                first_seen=observed_at,
+                provenance=provenance,
             )
             # A derived, higher-level edge kept alongside the raw SHARES_SAN
             # evidence above: FindingEngine and the orchestrator's related-
@@ -466,18 +592,17 @@ class GraphBuilder:
             # (see services/findings/engine.py), so this isn't optional —
             # it's how "two domains present the same certificate" already
             # surfaces as a finding and in the API's relatedDomains field.
-            # Its evidence_source is "derived-from-observation", not
-            # "certificate_transparency": no single provider reports this
-            # relationship directly — it's computed by comparing two
-            # separately-observed SHARES_SAN facts (see the milestone's
-            # OBSERVED-vs-DERIVED product principle).
+            # Its provenance is `derived`, not the certificate's: no single
+            # provider reports this relationship — it is computed by
+            # comparing two separately-observed SHARES_SAN facts (see the
+            # milestone's OBSERVED-vs-DERIVED product principle).
             acc.add_edge(
                 subject_id,
                 sibling_id,
                 EdgeType.STRUCTURALLY_IDENTICAL_TO,
                 "structurally identical to",
-                first_seen=cert_first_seen,
-                evidence_source="derived-from-observation",
+                first_seen=observed_at,
+                provenance=EvidenceProvenance.derived(observed_at),
             )
 
     def apply_subject_severity(

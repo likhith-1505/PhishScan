@@ -89,10 +89,24 @@ const evidenceSourceSchema = z.enum([
   "dns",
   "rdap",
   "certificate_transparency",
+  "live_tls",
   "asn",
   "target",
   "derived-from-observation",
 ]);
+
+/**
+ * Present on every node and edge. `.catch()` on the status specifically:
+ * an unrecognised status from a newer backend must degrade to "we cannot
+ * vouch for this", never to "observed" — failing open here would be the
+ * exact bug this field exists to prevent.
+ */
+const evidenceProvenanceSchema = z.object({
+  source: evidenceSourceSchema,
+  status: z.enum(["observed", "historical", "simulated", "derived", "unavailable"]).catch("unavailable"),
+  provider: z.string().nullish().transform((v) => v ?? undefined),
+  observedAt: z.string().nullish().transform((v) => v ?? undefined),
+});
 
 const infrastructureNodeSchema = z.object({
   id: z.string(),
@@ -103,9 +117,13 @@ const infrastructureNodeSchema = z.object({
   severity: z.enum(SignalSeverity).optional(),
   firstSeen: z.string().optional(),
   lastSeen: z.string().optional(),
+  provenance: evidenceProvenanceSchema,
   evidenceSource: evidenceSourceSchema.optional(),
   certificateId: z.string().optional(),
   sanCount: z.number().nonnegative().optional(),
+  fingerprintSha256: z.string().optional(),
+  peerAddress: z.string().optional(),
+  negotiatedProtocol: z.string().optional(),
 });
 
 const infrastructureEdgeSchema = z.object({
@@ -118,12 +136,14 @@ const infrastructureEdgeSchema = z.object({
     "registered_with",
     "delegated_to",
     "presents_cert",
+    "observed_in_ct",
     "shares_san",
     "structurally_identical_to",
   ]),
   label: z.string().optional(),
   firstSeen: z.string().optional(),
   lastSeen: z.string().optional(),
+  provenance: evidenceProvenanceSchema,
   evidenceSource: evidenceSourceSchema.optional(),
 });
 
@@ -204,6 +224,7 @@ export const investigationResultSchema = z.object({
   reasons: z.array(structuredReasonSchema),
   infrastructureGraph: infrastructureGraphSchema,
   certificate: certificateInfoSchema.optional(),
+  certificateTransparencyCertificate: certificateInfoSchema.optional(),
   dnsRecords: z.array(dnsRecordSchema),
   relatedDomains: z.array(relatedDomainSchema),
   relatedDomainsTotal: z.number().nonnegative(),

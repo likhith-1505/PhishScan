@@ -12,10 +12,11 @@ from domain.infrastructure.models import (
 )
 from domain.investigation.url import NormalizedUrl
 from domain.models.detection import SemanticSignal, SignalFeature
-from providers.ct.interface import CertificateTransparencyResult
 from providers.rdap.interface import RdapResult
+from providers.tls.interface import TlsInspectionResult
 from services.enrichment.models import EnrichmentResult
 from services.findings.engine import FindingEngine
+from tests.conftest import TEST_PROVENANCE
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _URL = NormalizedUrl(
@@ -31,7 +32,7 @@ _URL = NormalizedUrl(
 
 def _bare_graph() -> InfrastructureGraph:
     return InfrastructureGraph(
-        nodes=[InfrastructureNode(id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True)],
+        nodes=[InfrastructureNode(provenance=TEST_PROVENANCE, id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True)],
         edges=[],
     )
 
@@ -94,10 +95,10 @@ class TestFindingEngine:
     def test_structurally_similar_siblings_produce_a_cluster_finding(self) -> None:
         graph = InfrastructureGraph(
             nodes=[
-                InfrastructureNode(id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True),
-                InfrastructureNode(id="sibling_0", type=NodeType.DOMAIN, label="secure-paypal-verify-portal.xyz"),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="domain", type=NodeType.DOMAIN, label=_URL.hostname, is_subject=True),
+                InfrastructureNode(provenance=TEST_PROVENANCE, id="sibling_0", type=NodeType.DOMAIN, label="secure-paypal-verify-portal.xyz"),
             ],
-            edges=[InfrastructureEdge(id="e1", source="domain", target="sibling_0", type=EdgeType.STRUCTURALLY_IDENTICAL_TO)],
+            edges=[InfrastructureEdge(provenance=TEST_PROVENANCE, id="e1", source="domain", target="sibling_0", type=EdgeType.STRUCTURALLY_IDENTICAL_TO)],
         )
 
         findings = FindingEngine().generate(_URL, _empty_enrichment(), graph, _semantic())
@@ -116,10 +117,14 @@ class TestFindingEngine:
             is_self_signed=True,
             days_until_expiry=4,
         )
+        # A *live* observation, not a CT entry: crt.sh only ever contains
+        # CA-issued certificates, so a self-signed one can only be seen by
+        # actually connecting. Supplying this via `certificate_transparency`
+        # (as this test used to) asserted a situation that cannot occur.
         enrichment = _empty_enrichment().model_copy(
             update={
-                "certificate_transparency": CertificateTransparencyResult(
-                    hostname=_URL.hostname, certificate=certificate, related_domains=[]
+                "live_tls": TlsInspectionResult(
+                    hostname=_URL.hostname, certificate=certificate, san_names=[_URL.hostname]
                 )
             }
         )

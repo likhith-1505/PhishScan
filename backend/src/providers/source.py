@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 # simulator without registering it here is a visible omission rather than a
 # silent one that lets fabricated infrastructure be reported as observed.
 SIMULATED_PROVIDERS: frozenset[str] = frozenset(
-    {"mock_dns", "mock_rdap", "mock_ct", "mock_asn"}
+    {"mock_dns", "mock_rdap", "mock_ct", "mock_asn", "mock_tls"}
 )
 
 

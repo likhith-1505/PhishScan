@@ -8,10 +8,12 @@ import { Divider } from "@/components/common/divider";
 import { ProviderStatus } from "@/components/common/provider-status";
 import { cn } from "@/lib/utils";
 import { sourceLabel } from "@/lib/evidence-source";
-import { InvestigationDiagnostics } from "@/types/investigation";
+import { EnrichmentProvenance, InvestigationDiagnostics } from "@/types/investigation";
 
 interface DiagnosticsPanelProps {
   diagnostics: InvestigationDiagnostics;
+  /** Whether this investigation's enrichment was fabricated — see `InvestigationResult.enrichmentProvenance`. */
+  enrichmentProvenance: EnrichmentProvenance;
 }
 
 /**
@@ -22,9 +24,10 @@ interface DiagnosticsPanelProps {
  * total investigation latency, so nothing here implies the current total
  * represents a future, fused detector's latency.
  */
-export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
+export function DiagnosticsPanel({ diagnostics, enrichmentProvenance }: DiagnosticsPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
+  const simulated = enrichmentProvenance === EnrichmentProvenance.Simulated;
 
   return (
     <div className="rounded-lg border border-border bg-surface-1 p-6">
@@ -37,7 +40,18 @@ export function DiagnosticsPanel({ diagnostics }: DiagnosticsPanelProps) {
       >
         <SectionHeader
           title="Diagnostics"
-          description="Real, measured timing and provider status for this investigation."
+          description={
+            // The timings below are genuinely measured either way — they are
+            // what `EnrichmentService` recorded for this run. What changes is
+            // what those calls *were*: in simulated mode nothing left the
+            // process, so sub-millisecond figures describe a function call,
+            // not a provider round-trip. Describing them as provider latency
+            // regardless was the one place this panel implied live collection
+            // that had not happened.
+            simulated
+              ? "Measured timing for this run. No provider was contacted — these are simulated lookups."
+              : "Real, measured timing and provider status for this investigation."
+          }
           icon={<Cpu className="size-4" aria-hidden />}
         />
         <ChevronsUpDown

@@ -64,6 +64,9 @@ from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
 from providers.rdap.interface import RdapProvider
 from providers.rdap.mock import MockRdapProvider
+from providers.tls.interface import TlsCertificateProvider
+from providers.tls.live import RealTlsCertificateProvider
+from providers.tls.mock import MockTlsCertificateProvider
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder
 from services.graph.live_graph_provider import LiveEnrichmentGraphProvider
@@ -99,11 +102,16 @@ def _build_graph_provider(enrichment_mode: str) -> GraphProvider:
     rdap: RdapProvider
     ct: CertificateTransparencyProvider
     asn: AsnProvider
+    tls: TlsCertificateProvider
     if enrichment_mode == "real":
         dns, rdap, ct, asn = RealDnsProvider(), RealRdapProvider(), RealCertificateTransparencyProvider(), RealAsnProvider()
+        tls = RealTlsCertificateProvider()
     else:
         dns, rdap, ct, asn = MockDnsProvider(), MockRdapProvider(), MockCertificateTransparencyProvider(), MockAsnProvider()
-    enrichment_service = EnrichmentService(dns_provider=dns, rdap_provider=rdap, certificate_provider=ct, asn_provider=asn)
+        tls = MockTlsCertificateProvider()
+    enrichment_service = EnrichmentService(
+        dns_provider=dns, rdap_provider=rdap, certificate_provider=ct, asn_provider=asn, tls_provider=tls
+    )
     return LiveEnrichmentGraphProvider(enrichment_service, GraphBuilder())
 
 
