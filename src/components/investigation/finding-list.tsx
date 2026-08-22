@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { ShieldHalf } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { FindingCard } from "@/components/investigation/finding-card";
@@ -62,13 +61,17 @@ export function FindingList({ findings, graph, onNavigateToEntity, focusRequest,
   }, [focusRequest?.requestId]);
 
   return (
-    <Card className="p-6">
+    // Deliberately not wrapped in a Card: every finding is already its own
+    // bordered, severity-accented surface, so an outer card produced a
+    // box-inside-a-box with two competing borders and 24px of dead padding
+    // around the list. The section header carries the framing instead.
+    <section>
       <SectionHeader
         title="Key findings"
         description="The most important, individually-inspectable findings from this investigation."
         icon={<ShieldHalf className="size-4" aria-hidden />}
       />
-      <div className="mt-5 space-y-3">
+      <div className="mt-4 space-y-2.5">
         {sorted.length === 0 ? (
           <EmptyState variant="inline" title="No findings" description="The investigation did not surface any findings to review." />
         ) : (
@@ -87,6 +90,6 @@ export function FindingList({ findings, graph, onNavigateToEntity, focusRequest,
           ))
         )}
       </div>
-    </Card>
+    </section>
   );
 }

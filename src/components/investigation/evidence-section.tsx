@@ -17,14 +17,19 @@ export function EvidenceSection({ investigation }: EvidenceSectionProps) {
   return (
     <div className="border-b border-border py-4">
       <p className="text-metadata">Observed evidence</p>
-      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+      {/* Same divided-cell rhythm as the snapshot band above it — these were
+          two different dense-metadata treatments stacked on one screen, and
+          the 5-item set left a lone orphan cell in a rigid 4-column grid. */}
+      <div className="mt-2.5 flex flex-wrap divide-x divide-border">
         {items.map((item, index) => (
-          <div key={`${item.type}-${index}`}>
+          <div key={`${item.type}-${index}`} className="min-w-[10rem] flex-1 px-4 py-1.5 first:pl-0">
             <p className="text-metadata">{item.label}</p>
-            <p className="mt-0.5 truncate text-sm font-medium text-foreground" title={item.value}>
+            <p className="mt-1 truncate text-sm font-medium text-foreground" title={item.value}>
               {item.value}
             </p>
-            {item.source ? <p className="mt-0.5 text-[11px] text-muted-foreground">{sourceLabel(item.source)}</p> : null}
+            {item.source ? (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{sourceLabel(item.source)}</p>
+            ) : null}
           </div>
         ))}
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Fingerprint, Network, Search, ShieldCheck, Waypoints } from "lucide-react";
@@ -183,26 +184,26 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search investigations"
                   aria-label="Search investigations by domain, URL, or investigation ID"
-                  className="h-8 w-48 rounded-sm border border-border bg-card pr-2 pl-8 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
+                  className="h-8 w-48 rounded-md border border-input bg-transparent pr-2 pl-8 text-xs text-foreground shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
                 />
               </div>
-              <select
+              <Select
                 ref={riskFilterRef}
                 value={riskFilter}
                 onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
-                className="h-8 rounded-sm border border-border bg-card px-2 text-xs text-foreground"
+                className="h-8 text-xs"
                 aria-label="Filter by verdict"
               >
                 {RISK_FILTERS.map((f) => (
                   <option key={f.value} value={f.value}>
-                    {f.label}
+                    {f.value === "all" ? "All verdicts" : f.label}
                   </option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                className="h-8 rounded-sm border border-border bg-card px-2 text-xs text-foreground"
+                className="h-8 text-xs"
                 aria-label="Sort investigations"
               >
                 {SORT_OPTIONS.map((s) => (
@@ -210,7 +211,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
                     {s.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           ) : null}
         </div>

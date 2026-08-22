@@ -1626,12 +1626,27 @@ export function InfrastructureGraph({
 
   return (
     <Card size="sm" className={cn("gap-0 p-0", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b border-border px-5 py-3.5">
-        <div>
-          <h2 className="text-section-title text-foreground">{heading}</h2>
-          <p className="text-technical mt-1 text-xs text-muted-foreground">{metrics.join(" · ")}</p>
+      {/* Instrument-panel chrome: title on the left, the graph's real counts
+          as discrete metric cells rather than one run-on sentence, and the
+          interaction hint reduced to a quiet caption. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border px-5 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+          <h2 className="text-section-title shrink-0 text-foreground">{heading}</h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {metrics.map((metric) => {
+              const [value, ...rest] = metric.split(" ");
+              return (
+                <span key={metric} className="flex items-baseline gap-1.5">
+                  <span className="text-technical text-sm tabular-nums text-foreground">{value}</span>
+                  <span className="text-[11px] text-muted-foreground">{rest.join(" ")}</span>
+                </span>
+              );
+            })}
+          </div>
         </div>
-        <p className="max-w-xs text-right text-xs text-muted-foreground">Click a node or relationship for detail.</p>
+        <p className="hidden shrink-0 text-[11px] text-muted-foreground sm:block">
+          Click a node or relationship for detail
+        </p>
       </div>
       <InfrastructureGraphCanvas
         graph={graph}

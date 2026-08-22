@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, Search, Eye, Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -115,52 +117,63 @@ export function ReportsLibrary() {
 
   return (
     <>
-      <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
+      {/* One bordered toolbar rather than three controls floating on the
+          page — search, verdict filter and sort read as a single filtering
+          surface, and the result count on the right tells the analyst what
+          the filters actually did. */}
+      <div className="mt-5 flex flex-col gap-2 rounded-md border border-border bg-card/40 p-2 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/70" aria-hidden />
           <input
             ref={searchRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search reports by domain or ID"
+            placeholder="Search by domain, URL, or report ID"
             aria-label="Search reports by domain or report ID"
-            className="h-9 w-full rounded-sm border border-border bg-card pr-3 pl-8 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-brand/40 focus-visible:outline-none"
+            className="h-9 w-full rounded-md border border-input bg-transparent pr-3 pl-8 text-sm text-foreground shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
           />
         </div>
-        <select
-          value={riskFilter}
-          onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
-          className="h-9 rounded-sm border border-border bg-card px-2.5 text-sm text-foreground"
-          aria-label="Filter by verdict"
-        >
-          {RISK_FILTERS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={sortOrder}
-          onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-          className="h-9 rounded-sm border border-border bg-card px-2.5 text-sm text-foreground"
-          aria-label="Sort reports"
-        >
-          {SORT_OPTIONS.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <Select
+            value={riskFilter}
+            onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
+            aria-label="Filter by verdict"
+            className="sm:w-36"
+          >
+            {RISK_FILTERS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.value === "all" ? "All verdicts" : f.label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={sortOrder}
+            onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+            aria-label="Sort reports"
+            className="sm:w-40"
+          >
+            {SORT_OPTIONS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+          {reports && reports.length > 0 ? (
+            <span className="text-metadata ml-auto shrink-0 tabular-nums sm:ml-1">
+              {filtered.length}/{reports.length}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <div className="mt-4 overflow-hidden rounded-md border border-border">
-        <div className="hidden grid-cols-[1fr_auto_auto_auto_auto] items-center gap-4 border-b border-border bg-muted/30 px-4 py-2 sm:grid">
+        <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_5rem_11rem_9rem] items-center gap-4 border-b border-border bg-muted/40 px-4 py-2.5 sm:grid">
           <span className="text-metadata">Target</span>
           <span className="text-metadata">Verdict</span>
-          <span className="text-metadata">Findings</span>
+          <span className="text-metadata text-right">Findings</span>
           <span className="text-metadata">Generated</span>
-          <span className="text-metadata">Report</span>
+          <span className="text-metadata text-right">Actions</span>
         </div>
 
         {isPending ? (
@@ -197,35 +210,46 @@ export function ReportsLibrary() {
                   ref={roving.registerItem(index)}
                   tabIndex={index === roving.activeIndex ? 0 : -1}
                   onKeyDown={(e) => roving.handleKeyDown(e, index)}
-                  className="grid grid-cols-2 items-center gap-2 px-4 py-3 outline-none transition-colors focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
+                  className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 outline-none transition-colors hover:bg-muted/25 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_7.5rem_5rem_11rem_9rem] sm:gap-y-0"
                 >
-                  <div className="min-w-0 sm:col-span-1">
-                    <p className="text-technical truncate text-sm">{report.domain}</p>
-                    <p className="flex items-center gap-1 text-technical text-xs text-muted-foreground">
-                      {report.reportId}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">{report.domain}</p>
+                    <p className="text-technical mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <span className="truncate">{report.reportId}</span>
                       <CopyButton value={report.reportId} label="report ID" />
                     </p>
                   </div>
-                  <StatusBadge display={risk} size="sm" />
-                  <span className="text-sm text-foreground">{report.findingsCount}</span>
-                  <span className="text-xs text-muted-foreground">{formatDateTime(report.generatedAt)}</span>
-                  <div className="col-span-2 flex items-center gap-3 sm:col-span-1">
-                    <Link
-                      href={`/reports/${report.reportId}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
-                    >
-                      <Eye className="size-3.5" aria-hidden />
-                      View
-                    </Link>
-                    <button
+                  <div className="justify-self-end sm:justify-self-start">
+                    <StatusBadge display={risk} size="sm" />
+                  </div>
+                  <span className="text-technical hidden text-right text-sm tabular-nums text-foreground sm:block">
+                    {report.findingsCount}
+                  </span>
+                  <span className="text-technical hidden text-xs text-muted-foreground sm:block">
+                    {formatDateTime(report.generatedAt)}
+                  </span>
+                  <div className="col-span-2 flex items-center gap-1 sm:col-span-1 sm:justify-end">
+                    <Button asChild variant="ghost" size="xs" className="text-muted-foreground hover:text-foreground">
+                      <Link href={`/reports/${report.reportId}`}>
+                        <Eye className="size-3.5" aria-hidden />
+                        View
+                      </Link>
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="xs"
                       onClick={() => download(report.reportId)}
                       disabled={isDownloading && downloadingId === report.reportId}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                      className="text-muted-foreground hover:text-foreground"
                     >
-                      <Download className="size-3.5" aria-hidden />
-                      {isDownloading && downloadingId === report.reportId ? "…" : "Download"}
-                    </button>
+                      {isDownloading && downloadingId === report.reportId ? (
+                        <InlineSpinner />
+                      ) : (
+                        <Download className="size-3.5" aria-hidden />
+                      )}
+                      PDF
+                    </Button>
                   </div>
                 </div>
               );

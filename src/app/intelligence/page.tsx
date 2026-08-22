@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/container";
+import { PageHeader } from "@/components/layout/page-header";
 import { InfrastructureGraphCanvas } from "@/components/investigation/infrastructure-graph";
 import { RELATION_LABEL } from "@/lib/graph-labels";
 import { HERO_GRAPH } from "@/mocks/hero-graph";
@@ -29,23 +30,26 @@ const EVIDENCE_SOURCES = [
 export default function IntelligencePage() {
   return (
     <Container className="py-10">
-      <div className="max-w-2xl border-b border-border pb-8">
-        <p className="text-eyebrow">Intelligence</p>
-        <h1 className="text-page-title mt-2 text-foreground">Infrastructure intelligence, not just a URL string</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          PhishScan treats a URL as an entry point into a chain of infrastructure that can be inspected. Every
-          investigation gathers evidence across domain, IP, ASN, certificate, registrar, and nameserver data, then
-          surfaces it as a graph of real relationships — not an inferred or fabricated one.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Intelligence"
+        title="Infrastructure intelligence, not just a URL string"
+        description="PhishScan treats a URL as an entry point into a chain of infrastructure that can be inspected. Every investigation gathers evidence across domain, IP, ASN, certificate, registrar and nameserver data, then surfaces it as a graph of real relationships — never an inferred or fabricated one."
+      />
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div>
-          <p className="text-metadata">Threat graph — illustrative structure</p>
-          <InfrastructureGraphCanvas graph={HERO_GRAPH} className="mt-2.5 h-[26rem]" />
-          <p className="mt-2 text-xs text-muted-foreground">
-            Demonstration data illustrating the graph shape a real investigation produces — see{" "}
-            <span className="text-technical text-xs">/investigate</span> for a live result.
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+              <p className="text-metadata">Threat graph</p>
+              <span className="text-metadata rounded-sm border border-border px-1.5 py-0.5 normal-case">
+                Demonstration data
+              </span>
+            </div>
+            <InfrastructureGraphCanvas graph={HERO_GRAPH} className="h-[24rem] !rounded-none !border-0" />
+          </div>
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            The graph shape a real investigation produces — see{" "}
+            <span className="text-technical text-[11px]">/investigate</span> for a live result.
           </p>
         </div>
 

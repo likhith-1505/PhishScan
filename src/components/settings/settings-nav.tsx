@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 export const SETTINGS_SECTIONS = [
@@ -30,22 +31,22 @@ interface SettingsNavProps {
 export function SettingsNav({ active, onChange }: SettingsNavProps) {
   return (
     <>
-      <div className="sm:hidden">
+      <div className="[&>div]:w-full sm:hidden">
         <label htmlFor="settings-section" className="sr-only">
           Settings section
         </label>
-        <select
+        <Select
           id="settings-section"
           value={active}
           onChange={(e) => onChange(e.target.value as SettingsSection)}
-          className="h-9 w-full rounded-sm border border-border bg-card px-2.5 text-sm text-foreground"
+          className="w-full"
         >
           {SETTINGS_SECTIONS.map((section) => (
             <option key={section.id} value={section.id}>
               {section.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <nav aria-label="Settings sections" className="hidden w-44 shrink-0 flex-col gap-0.5 sm:flex">

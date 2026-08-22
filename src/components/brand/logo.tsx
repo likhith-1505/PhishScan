@@ -40,9 +40,13 @@ export function Logo({ className, showLockup = false }: LogoProps) {
         <Mark className="size-4" />
       </span>
       <span className="flex flex-col leading-none">
-        <span className="text-[15px] font-semibold tracking-tight text-foreground">PhishScan</span>
+        <span className="text-[15px] font-semibold tracking-tight whitespace-nowrap text-foreground">PhishScan</span>
+        {/* The lockup is hidden on the narrowest screens rather than
+            wrapped: the letter-spaced line cannot fit beside the nav at
+            375px, and forcing it onto one line put every page into
+            horizontal overflow. */}
         {showLockup ? (
-          <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+          <span className="hidden text-[10px] font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase min-[400px]:block">
             by Lukstack
           </span>
         ) : null}

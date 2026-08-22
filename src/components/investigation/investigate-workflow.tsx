@@ -368,7 +368,14 @@ export function InvestigateWorkflow() {
 
   return (
     <Container className="py-8">
-      {!idParam ? (
+      {/* Only while a submission is actually in flight or has failed. Once a
+          result is on screen the target is already the headline of
+          `InvestigationHeader`, and "Investigate another URL" plus the
+          global "New Investigation" both start a new one — a third URL box
+          above the result was pure duplication, and it also made the same
+          workspace look different depending on whether it was reached via
+          `?url=` or `?id=`. */}
+      {!idParam && !investigation ? (
         <UrlInputForm
           onSubmit={handleSubmit}
           isLoading={isPending}
@@ -436,7 +443,7 @@ export function InvestigateWorkflow() {
               ) : activeTab === "infrastructure" ? (
                 <InfrastructureGraph
                   graph={investigation.infrastructureGraph}
-                  canvasHeightClassName="h-[28rem] sm:h-[34rem] lg:h-[46rem]"
+                  canvasHeightClassName="h-[70vh] min-h-[24rem] sm:h-[34rem] lg:h-[calc(100vh-13rem)] lg:min-h-[38rem] lg:max-h-[54rem]"
                   relatedDomainsTotal={investigation.relatedDomainsTotal}
                   suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
                   focusRequest={focusRequest}

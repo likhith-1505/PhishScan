@@ -9,17 +9,18 @@ import { InfrastructureGraphCanvas } from "@/components/investigation/infrastruc
 import { HERO_GRAPH } from "@/mocks/hero-graph";
 import { EXAMPLE_URLS } from "@/mocks/investigations";
 
-const DOT_GRID_STYLE = {
-  backgroundImage: "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.06) 1px, transparent 0)",
-  backgroundSize: "24px 24px",
-};
-
 /**
- * The homepage hero: the primary investigation entry point on the left, a
- * live product preview of the infrastructure graph on the right — the graph
- * gets the larger share of the composition and sits directly on the hero
- * surface rather than nested inside its own framed card, so it reads as the
- * product itself rather than a screenshot of it.
+ * The product entry point: submit a URL on the left, the real graph canvas
+ * on the right.
+ *
+ * The right-hand panel runs the *actual* `InfrastructureGraphCanvas` on
+ * demonstration data — the same component the investigation workspace uses,
+ * clearly labelled as demonstration data — so the landing page shows the
+ * product rather than a picture of it.
+ *
+ * Deliberately built from the design tokens rather than a hardcoded
+ * near-black plus a decorative dot grid: the hero now renders correctly in
+ * both themes and reads as the same surface as the rest of the application.
  */
 export function HeroSection() {
   const router = useRouter();
@@ -29,33 +30,32 @@ export function HeroSection() {
   }
 
   return (
-    <section className="relative overflow-hidden border-b border-border bg-zinc-950">
-      <div className="pointer-events-none absolute inset-0" style={DOT_GRID_STYLE} aria-hidden />
-      <Container className="relative grid grid-cols-1 gap-10 py-14 sm:py-16 lg:grid-cols-[minmax(0,0.62fr)_minmax(0,0.98fr)] lg:items-stretch lg:gap-6 lg:py-0">
+    <section className="border-b border-border">
+      <Container className="grid grid-cols-1 gap-x-10 gap-y-10 py-12 sm:py-14 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)] lg:items-center lg:py-16">
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: "easeOut" }}
-          className="flex flex-col justify-center lg:py-20"
+          transition={{ duration: 0.35, ease: "easeOut" }}
+          className="min-w-0"
         >
-          <p className="text-xs font-semibold tracking-[0.2em] text-brand uppercase">Threat intelligence</p>
-          <h1 className="mt-4 text-[2.5rem] leading-[1.05] font-semibold tracking-tight text-zinc-50 sm:text-[2.75rem] lg:text-5xl">
-            See what&rsquo;s behind a suspicious URL.
+          <p className="text-eyebrow">URL investigation</p>
+          <h1 className="text-display mt-4 max-w-[19ch] text-foreground text-balance">
+            Investigate the infrastructure behind a URL.
           </h1>
-          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-zinc-400">
-            Investigate URL semantics, infrastructure relationships, certificates, and threat evidence before
-            trusting a domain.
+          <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-muted-foreground">
+            PhishScan resolves a domain into the DNS records, hosting network, TLS certificates and registrar
+            behind it, then shows the evidence for every finding — with the source it came from.
           </p>
 
-          <div className="mt-8 max-w-xl">
-            <UrlInputForm onSubmit={handleInvestigate} variant="hero" tone="dark" />
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-zinc-500">Try:</span>
+          <div className="mt-8">
+            <UrlInputForm onSubmit={handleInvestigate} variant="hero" />
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="text-metadata">Try</span>
               {EXAMPLE_URLS.slice(0, 3).map((url) => (
                 <Link
                   key={url}
                   href={`/investigate?url=${encodeURIComponent(url)}`}
-                  className="rounded-sm border border-white/10 px-2.5 py-1 font-mono text-xs text-zinc-400 transition-colors hover:border-white/25 hover:text-zinc-200"
+                  className="text-technical rounded-sm border border-border px-2 py-1 text-xs text-muted-foreground transition-colors outline-none hover:border-foreground/25 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {new URL(url).hostname}
                 </Link>
@@ -63,35 +63,45 @@ export function HeroSection() {
             </div>
           </div>
 
-          <dl className="mt-9 grid max-w-md grid-cols-3 gap-4 border-t border-white/10 pt-5">
-            <div>
-              <dt className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">No account</dt>
-              <dd className="mt-0.5 text-xs text-zinc-400">required to start</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Infrastructure</dt>
-              <dd className="mt-0.5 text-xs text-zinc-400">DNS, IP, ASN, TLS</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Evidence-based</dt>
-              <dd className="mt-0.5 text-xs text-zinc-400">not a black-box score</dd>
-            </div>
+          {/* The four evidence sources the pipeline actually queries — named
+              honestly, not as marketing claims. */}
+          <dl className="mt-9 grid max-w-lg grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-6 sm:grid-cols-4">
+            {[
+              { term: "DNS", detail: "A, AAAA, NS, MX" },
+              { term: "RDAP", detail: "Registration" },
+              { term: "CT logs", detail: "Certificates" },
+              { term: "ASN", detail: "Hosting network" },
+            ].map(({ term, detail }) => (
+              <div key={term}>
+                <dt className="text-technical text-sm text-foreground">{term}</dt>
+                <dd className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{detail}</dd>
+              </div>
+            ))}
           </dl>
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: "easeOut" }}
-          className="relative flex flex-col border-white/10 py-6 lg:border-l lg:py-10 lg:pl-6"
+          transition={{ duration: 0.35, delay: 0.08, ease: "easeOut" }}
+          className="min-w-0"
         >
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Infrastructure graph</p>
-            <span className="rounded-sm border border-white/10 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
-              Demonstration data
-            </span>
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+              <p className="text-metadata">Infrastructure graph</p>
+              <span className="text-metadata rounded-sm border border-border px-1.5 py-0.5 normal-case">
+                Demonstration data
+              </span>
+            </div>
+            <InfrastructureGraphCanvas
+              graph={HERO_GRAPH}
+              className="h-[19rem] !rounded-none !border-0 sm:h-[23rem] lg:h-[25rem]"
+            />
           </div>
-          <InfrastructureGraphCanvas graph={HERO_GRAPH} className="min-h-[22rem] flex-1 !border-white/10 !bg-white/[0.02] sm:min-h-[30rem]" />
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            A real investigation graph: the target domain, the addresses it resolves to, the network announcing
+            them, and the domains sharing its certificate.
+          </p>
         </motion.div>
       </Container>
     </section>
