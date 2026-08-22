@@ -186,6 +186,7 @@ class InvestigationService:
                 related_domains_total=len(related_domains),
                 suspicious_neighbors_count=sum(1 for d in related_domains if d.risk_category != RiskCategory.LOW),
                 is_mock=True,
+                enrichment_provenance=enrichment.provenance,
                 diagnostics=diagnostics,
             )
 

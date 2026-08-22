@@ -109,6 +109,27 @@ class GraphContextStrength(StrEnum):
     RICH = "rich"
 
 
+class EnrichmentProvenance(StrEnum):
+    """Whether an investigation's infrastructure evidence was really observed.
+
+    Distinct from `InvestigationResult.is_mock`, which is about the
+    *detectors* (no trained model is deployed, so that is always true).
+    This is about the *evidence*: in `PHISHSCAN_ENRICHMENT_MODE=mock` the
+    DNS records, registrar, certificate and ASN are fabricated by
+    deterministic simulators, and a fabricated IP must never be presented
+    as a resolved one.
+    """
+
+    OBSERVED = "observed"
+    """Every provider that returned data was a real one."""
+
+    SIMULATED = "simulated"
+    """At least one provider that returned data fabricated it."""
+
+    UNKNOWN = "unknown"
+    """No provider returned data, or the record predates this field."""
+
+
 class SignalCategory(StrEnum):
     """What kind of check produced an `EvidenceSignal`."""
 

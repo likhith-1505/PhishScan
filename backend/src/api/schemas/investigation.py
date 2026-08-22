@@ -200,6 +200,10 @@ class InvestigationResultSchema(_CamelModel):
     related_domains_total: int
     suspicious_neighbors_count: int
     is_mock: Literal[True] = True
+    # "observed" | "simulated" | "unknown" — whether the infrastructure
+    # evidence in this result was really observed. See
+    # `domain/investigation/enums.py`'s `EnrichmentProvenance`.
+    enrichment_provenance: str
     diagnostics: InvestigationDiagnosticsSchema
 
 
@@ -395,6 +399,7 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         related_domains_total=result.related_domains_total,
         suspicious_neighbors_count=result.suspicious_neighbors_count,
         is_mock=True,
+        enrichment_provenance=result.enrichment_provenance.value,
         diagnostics=_diagnostics(result.diagnostics),
     )
 

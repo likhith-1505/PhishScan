@@ -5,6 +5,7 @@ import { z } from "zod";
 // first evaluated. See `investigation-enums.ts` for the failure this avoids.
 import {
   Classification,
+  EnrichmentProvenance,
   GraphContextStrength,
   InvestigationStatus,
   InvestigationTrackingStatus,
@@ -208,6 +209,10 @@ export const investigationResultSchema = z.object({
   relatedDomainsTotal: z.number().nonnegative(),
   suspiciousNeighborsCount: z.number().nonnegative(),
   isMock: z.literal(true),
+  // Absent on records persisted before this field existed — those genuinely
+  // cannot be characterized either way, so they read as Unknown rather than
+  // being assumed observed.
+  enrichmentProvenance: z.enum(EnrichmentProvenance).catch(EnrichmentProvenance.Unknown).default(EnrichmentProvenance.Unknown),
   diagnostics: investigationDiagnosticsSchema,
 });
 

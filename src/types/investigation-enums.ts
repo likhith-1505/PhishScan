@@ -121,6 +121,26 @@ export enum InvestigationTrackingStatus {
 }
 
 /**
+ * Whether an investigation's infrastructure evidence was really observed.
+ *
+ * Distinct from `InvestigationResult.isMock`, which is about the
+ * *detectors* (no trained model is deployed, so that is always true). This
+ * is about the *evidence*: with the backend in `PHISHSCAN_ENRICHMENT_MODE=mock`,
+ * or on the frontend's own built-in demo engine, the DNS records,
+ * registrar, certificate and ASN are fabricated by deterministic
+ * simulators — and a fabricated IP must never be presented as a resolved
+ * one.
+ */
+export enum EnrichmentProvenance {
+  /** Every provider that returned data was a real one. */
+  Observed = "observed",
+  /** At least one provider that returned data fabricated it. */
+  Simulated = "simulated",
+  /** Nothing returned, or the record predates this field. */
+  Unknown = "unknown",
+}
+
+/**
  * Whether the assessment behind a report came from a validated production
  * model. Today this is always `Experimental` — see `InvestigationResult.isMock`.
  */

@@ -23,6 +23,7 @@ from domain.infrastructure.models import (
 from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import (
     Classification,
+    EnrichmentProvenance,
     GraphContextStrength,
     InvestigationStatus,
     ResultStatus,
@@ -79,6 +80,11 @@ class InvestigationResult(BaseModel):
     related_domains_total: int = 0
     suspicious_neighbors_count: int = 0
     is_mock: bool = True
+    # Whether the infrastructure evidence above was really observed or was
+    # fabricated by the mock providers. Distinct from `is_mock`, which is
+    # about the detectors. Defaults to UNKNOWN so records persisted before
+    # this field existed load without claiming either.
+    enrichment_provenance: EnrichmentProvenance = EnrichmentProvenance.UNKNOWN
     diagnostics: InvestigationDiagnostics
 
 

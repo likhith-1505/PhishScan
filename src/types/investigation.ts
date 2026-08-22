@@ -14,6 +14,7 @@
 
 import {
   Classification,
+  EnrichmentProvenance,
   GraphContextStrength,
   InvestigationStatus,
   InvestigationTrackingStatus,
@@ -26,6 +27,7 @@ import {
 
 export {
   Classification,
+  EnrichmentProvenance,
   GraphContextStrength,
   InvestigationStatus,
   InvestigationTrackingStatus,
@@ -287,6 +289,8 @@ export interface InvestigationResult {
   suspiciousNeighborsCount: number;
   /** True when this record was produced by mock data, not a real backend. */
   isMock: true;
+  /** Whether the infrastructure evidence in this result was really observed or fabricated — see `EnrichmentProvenance`. */
+  enrichmentProvenance: EnrichmentProvenance;
   diagnostics: InvestigationDiagnostics;
 }
 

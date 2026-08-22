@@ -8,6 +8,7 @@ import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskGauge } from "@/components/investigation/risk-gauge";
 import { ConfidenceMeter } from "@/components/investigation/confidence-meter";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
+import { EnrichmentProvenanceBadge } from "@/components/investigation/enrichment-provenance-badge";
 import { QuickActionsMenu } from "@/components/investigation/investigation-quick-actions";
 import { DEMO_INVESTIGATION_ID } from "@/mocks/demo-investigation";
 import { formatDateTime, truncateMiddle } from "@/lib/format";
@@ -121,6 +122,7 @@ export function InvestigationHeader({
               Analyzed {formatDateTime(investigation.completedAt ?? investigation.submittedAt)}
             </span>
             <ModelStatusBadge isMock={investigation.isMock} />
+            <EnrichmentProvenanceBadge provenance={investigation.enrichmentProvenance} />
           </div>
 
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">{investigation.summary}</p>

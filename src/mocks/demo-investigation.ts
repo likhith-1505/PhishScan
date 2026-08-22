@@ -7,6 +7,7 @@ import {
   SignalCategory,
   SignalSeverity,
   Severity,
+  EnrichmentProvenance,
 } from "@/types/investigation";
 import { investigationResultSchema } from "@/types/schemas";
 
@@ -454,6 +455,9 @@ const demoInvestigationDraft: InvestigationResult = {
   relatedDomainsTotal: 2,
   suspiciousNeighborsCount: 2,
   isMock: true,
+  // Every field in this generator is fabricated, so the evidence can
+  // never be reported as observed — see `EnrichmentProvenance`.
+  enrichmentProvenance: EnrichmentProvenance.Simulated,
   diagnostics: {
     providers: [
       { provider: "dns", success: true, durationMs: 62.4 },

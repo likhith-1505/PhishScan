@@ -18,6 +18,7 @@ import {
   SignalCategory,
   SignalSeverity,
   StructuredReason,
+  EnrichmentProvenance,
 } from "@/types/investigation";
 import { riskCategoryFromScore } from "@/lib/risk";
 import { investigationResultSchema } from "@/types/schemas";
@@ -691,6 +692,9 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
     relatedDomainsTotal,
     suspiciousNeighborsCount,
     isMock: true,
+    // Every field in this generator is fabricated, so the evidence can
+    // never be reported as observed — see `EnrichmentProvenance`.
+    enrichmentProvenance: EnrichmentProvenance.Simulated,
     diagnostics: buildDiagnostics(seed, infrastructureGraph),
   };
 

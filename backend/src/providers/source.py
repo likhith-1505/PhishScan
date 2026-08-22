@@ -17,6 +17,19 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+# Every provider identity that fabricates its data instead of observing it.
+# Kept as an explicit set rather than a "mock_" prefix rule so that adding a
+# simulator without registering it here is a visible omission rather than a
+# silent one that lets fabricated infrastructure be reported as observed.
+SIMULATED_PROVIDERS: frozenset[str] = frozenset(
+    {"mock_dns", "mock_rdap", "mock_ct", "mock_asn"}
+)
+
+
+def is_simulated_provider(provider: str) -> bool:
+    """True when `provider` fabricates its results (see `SIMULATED_PROVIDERS`)."""
+    return provider in SIMULATED_PROVIDERS
+
 
 class EnrichmentSource(BaseModel):
     model_config = ConfigDict(frozen=True)
