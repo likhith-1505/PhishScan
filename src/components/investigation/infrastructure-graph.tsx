@@ -35,7 +35,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { RISK_CATEGORY_DISPLAY, SIGNAL_SEVERITY_DISPLAY } from "@/lib/risk";
+import { FINDING_SEVERITY_DISPLAY, RISK_CATEGORY_DISPLAY, SIGNAL_SEVERITY_DISPLAY } from "@/lib/risk";
 import { RELATION_LABEL } from "@/lib/graph-labels";
 import {
   EDGE_CATEGORY,
@@ -57,10 +57,14 @@ import {
 } from "@/lib/graph-relationships";
 import { formatDateTime } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
+import { findingsForNode, evidenceForRelationship } from "@/lib/evidence-view";
 import { CopyButton } from "@/components/common/copy-button";
+import { StatusBadge } from "@/components/common/status-badge";
+import { EvidenceList } from "@/components/investigation/evidence-list";
 import { usePreferences } from "@/hooks/use-preferences";
 import { useCommandRegistry, useRegisterCommands } from "@/hooks/use-command-registry";
 import {
+  Finding,
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
   RiskCategory,
@@ -405,6 +409,8 @@ interface EdgeDetailPanelProps {
   graph: InfrastructureGraphData;
   edgeId: string;
   onClose: () => void;
+  /** Supplied only when the caller has the investigation's findings on hand (see `InfrastructureGraph`'s own `findings` prop) — enables the "related evidence" section below. Omitted, the panel still renders fully; that section simply doesn't appear. */
+  findings?: Finding[];
 }
 
 /** A single labeled row — "Not available" (never blank, never a fabricated placeholder) when the field is genuinely absent. */
@@ -427,7 +433,7 @@ function InspectorRow({ label, value }: { label: string; value: React.ReactNode 
  * actually carries any. No AI-generated explanation text anywhere here —
  * every value is either a real field or "Not available".
  */
-function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
+function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   // Opening this panel (by any means — click or keyboard "E") moves focus
   // to it, and re-focuses whenever which edge it's showing changes, so the
@@ -448,6 +454,14 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
   // for relationship types where a certificate is genuinely involved.
   const certificateNode = [source, target].find((n) => n.type === "tls_certificate");
   const certificateRelation = edge.relation === "presents_cert" || edge.relation === "shares_san";
+
+  // §5 Evidence Navigation: evidence whose `relationshipId` cites this exact
+  // edge (the wire contract's own cross-reference — nothing inferred). Only
+  // computed when the caller actually supplied `findings`; the section
+  // renders "Not available" rather than disappearing outright, so its
+  // absence always reads as "checked, none found" rather than "not looked
+  // for".
+  const relatedEvidence = findings ? evidenceForRelationship(findings, edge.id) : [];
 
   return (
     <div
@@ -529,6 +543,17 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
           </dl>
         </div>
       ) : null}
+
+      {findings ? (
+        <div className="border-t border-border px-3.5 py-3">
+          <p className="text-metadata">Related evidence</p>
+          {relatedEvidence.length > 0 ? (
+            <EvidenceList items={relatedEvidence} variant="rows" className="mt-1.5" />
+          ) : (
+            <p className="mt-1.5 text-xs text-muted-foreground italic">Not available</p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -548,6 +573,10 @@ interface NodeDetailPanelExtraProps {
   showPathToTarget: boolean;
   onTogglePathToTarget: () => void;
   pathExists: boolean;
+  /** See `EdgeDetailPanelProps.findings` — enables the "related findings" section below. */
+  findings?: Finding[];
+  /** Switches to Findings and focuses/expands the given finding — see investigate-workflow.tsx's `FindingFocusRequest`. Omitted (no `findings` either) hides the section's jump action, though the section's mere presence already depends on `findings`. */
+  onFocusFinding?: (findingId: string) => void;
 }
 
 const VIEW_MODE_OPTIONS: { value: ViewMode; label: string }[] = [
@@ -580,6 +609,8 @@ function NodeDetailPanel({
   showPathToTarget,
   onTogglePathToTarget,
   pathExists,
+  findings,
+  onFocusFinding,
 }: NodeDetailPanelProps & NodeDetailPanelExtraProps) {
   const { fitView } = useReactFlow();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -592,6 +623,11 @@ function NodeDetailPanel({
   const { incoming, outgoing } = useMemo(() => nodeConnections(graph, nodeId), [graph, nodeId]);
   const sources = useMemo(() => relationshipSources(graph, nodeId), [graph, nodeId]);
   const { neighborIds, total, suspicious } = useMemo(() => nodeRelationships(graph, nodeId), [graph, nodeId]);
+  // §5 Evidence Navigation: findings that cite this exact node as
+  // supporting evidence (via the wire contract's own `entityId`), only when
+  // the caller supplied `findings` — see `EdgeDetailPanel`'s identical
+  // "Not available" framing for the equivalent edge-side section.
+  const relatedFindings = useMemo(() => (findings ? findingsForNode(findings, nodeId) : []), [findings, nodeId]);
   if (!node) return null;
   const Icon = NODE_TYPE_ICON[node.type];
   const severityDisplay = severityDisplayFor(node.severity);
@@ -697,6 +733,34 @@ function NodeDetailPanel({
           </dd>
         </div>
       </dl>
+
+      {findings ? (
+        <div className="border-t border-border px-3.5 py-3">
+          <p className="text-metadata">Related findings</p>
+          {relatedFindings.length > 0 ? (
+            <ul className="mt-1.5 space-y-1">
+              {relatedFindings.map((finding) => {
+                const severity = FINDING_SEVERITY_DISPLAY[finding.severity];
+                return (
+                  <li key={finding.id}>
+                    <button
+                      type="button"
+                      onClick={() => onFocusFinding?.(finding.id)}
+                      disabled={!onFocusFinding}
+                      className="flex w-full items-center gap-2 rounded-sm py-1 text-left outline-none transition-colors enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default"
+                    >
+                      <StatusBadge display={severity} size="sm" />
+                      <span className="truncate text-xs text-foreground">{finding.title}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-1.5 text-xs text-muted-foreground italic">Not available</p>
+          )}
+        </div>
+      ) : null}
 
       <div className="space-y-2.5 border-t border-border px-3.5 py-3">
         {total > 0 ? (
@@ -954,6 +1018,10 @@ interface InfrastructureGraphCanvasProps {
   focusRequest?: GraphFocusRequest | null;
   /** Called once a `focusRequest` has been applied (or found not to exist), so the caller can clear it and never re-fire. */
   onFocusRequestHandled?: () => void;
+  /** §5 Evidence Navigation: the investigation's findings, so the node/edge detail panels can surface real "related findings"/"related evidence" — see `NodeDetailPanel`/`EdgeDetailPanel`. Omitted entirely (e.g. the homepage's example graph, the comparison view), those sections simply don't render. */
+  findings?: Finding[];
+  /** Switches to Findings and focuses/expands a finding by id — see investigate-workflow.tsx's `FindingFocusRequest`. */
+  onFocusFinding?: (findingId: string) => void;
 }
 
 function GraphCanvasInner({
@@ -963,6 +1031,8 @@ function GraphCanvasInner({
   comparisonMode,
   focusRequest,
   onFocusRequestHandled,
+  findings,
+  onFocusFinding,
 }: InfrastructureGraphCanvasProps) {
   const { preferences } = usePreferences();
   const graphPreferences = preferences.graph;
@@ -1206,6 +1276,12 @@ function GraphCanvasInner({
       // the mouse, and Tab reaching the canvas at all, are untouched either
       // way; this only gates the J/K/Enter/E/F/T/1-3/arrow layer.
       if (!preferences.general.keyboardShortcutsEnabled) return;
+      // These are unmodified single keys, never a modifier combo (Ctrl+E,
+      // Cmd+F, …) — without this guard `event.key.toLowerCase() === "e"`
+      // can't tell "E" apart from Ctrl+E, so a focused graph canvas would
+      // swallow a browser/OS shortcut instead of letting it through. Same
+      // fix as `use-roving-list.ts`'s identical guard.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key;
       const lower = key.toLowerCase();
 
@@ -1460,6 +1536,8 @@ function GraphCanvasInner({
           showPathToTarget={showPathToTarget}
           onTogglePathToTarget={() => setShowPathToTarget((prev) => !prev)}
           pathExists={Boolean(path)}
+          findings={findings}
+          onFocusFinding={onFocusFinding}
         />
       ) : showControls && selectedEdgeId ? (
         <EdgeDetailPanel
@@ -1469,6 +1547,7 @@ function GraphCanvasInner({
             setSelectedEdgeId(null);
             graphContainerRef.current?.focus();
           }}
+          findings={findings}
         />
       ) : null}
 
@@ -1512,6 +1591,9 @@ interface InfrastructureGraphProps {
   /** An external "select and focus this entity" request — see `GraphFocusRequest`. */
   focusRequest?: GraphFocusRequest | null;
   onFocusRequestHandled?: () => void;
+  /** See `InfrastructureGraphCanvasProps.findings`. */
+  findings?: Finding[];
+  onFocusFinding?: (findingId: string) => void;
 }
 
 /**
@@ -1530,6 +1612,8 @@ export function InfrastructureGraph({
   heading = "Infrastructure graph",
   focusRequest,
   onFocusRequestHandled,
+  findings,
+  onFocusFinding,
 }: InfrastructureGraphProps) {
   const sourceCount = useMemo(() => graphSourceCount(graph), [graph]);
   const metrics = [
@@ -1556,6 +1640,8 @@ export function InfrastructureGraph({
         comparisonMode={comparisonMode}
         focusRequest={focusRequest}
         onFocusRequestHandled={onFocusRequestHandled}
+        findings={findings}
+        onFocusFinding={onFocusFinding}
       />
     </Card>
   );

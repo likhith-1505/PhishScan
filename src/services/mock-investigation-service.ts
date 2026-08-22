@@ -1,4 +1,5 @@
 import { generateAndValidateMockInvestigation } from "@/mocks/investigations";
+import { DEMO_INVESTIGATION, DEMO_INVESTIGATION_ID, DEMO_INVESTIGATION_URL } from "@/mocks/demo-investigation";
 import { buildReportText, buildSecurityReport } from "@/lib/report-builder";
 import {
   InvestigationComparison,
@@ -34,6 +35,15 @@ export class MockInvestigationService implements InvestigationService {
   async investigate(url: string): Promise<InvestigationResult> {
     // Simulate realistic backend analysis latency — see lib/investigation-progress.ts.
     await this.delay(MOCK_INVESTIGATION_DURATION_MS);
+    // The one hand-crafted demo case (see mocks/demo-investigation.ts) —
+    // recognized by its fixed URL, returned as-is rather than run through
+    // the hash-seeded generator, and deliberately never added to
+    // `this.order`/`this.cache`'s normal flow below so it can never surface
+    // in `listInvestigations()` alongside real investigation history.
+    if (url === DEMO_INVESTIGATION_URL) {
+      this.cache.set(DEMO_INVESTIGATION.id, DEMO_INVESTIGATION);
+      return DEMO_INVESTIGATION;
+    }
     const result = generateAndValidateMockInvestigation(url);
     this.cache.set(result.id, result);
     this.order.push(result.id);
@@ -42,6 +52,13 @@ export class MockInvestigationService implements InvestigationService {
 
   async getInvestigation(id: string): Promise<InvestigationResult | null> {
     await this.delay(150);
+    if (id === DEMO_INVESTIGATION_ID) {
+      // Populate the cache too (not `order`, so it's still excluded from
+      // history) so report generation works regardless of whether the demo
+      // was reached via `?id=` directly or via `investigate()` first.
+      this.cache.set(DEMO_INVESTIGATION.id, DEMO_INVESTIGATION);
+      return DEMO_INVESTIGATION;
+    }
     return this.cache.get(id) ?? null;
   }
 

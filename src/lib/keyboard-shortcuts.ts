@@ -19,6 +19,11 @@ export interface NavigationShortcut {
 export const NAVIGATION_SHORTCUTS: NavigationShortcut[] = [
   { context: "Global", keys: "/", description: "Focus the nearest search or URL field on the current page" },
   { context: "Global", keys: "Esc", description: "Close the active dialog, popover, or palette" },
+  {
+    context: "Global",
+    keys: "Cmd/Ctrl+Shift+C",
+    description: "Copy the current investigation's ID (while one is open)",
+  },
   { context: "Findings", keys: "J K", description: "Next / previous finding" },
   { context: "Findings", keys: "Enter O", description: "Expand or collapse the selected finding" },
   { context: "Findings", keys: "Home End", description: "First / last finding" },

@@ -7,6 +7,8 @@ import { CopyButton } from "@/components/common/copy-button";
 import { VerdictBadge } from "@/components/investigation/verdict-badge";
 import { RiskScore } from "@/components/investigation/risk-score";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
+import { QuickActionsMenu } from "@/components/investigation/investigation-quick-actions";
+import { DEMO_INVESTIGATION_ID } from "@/mocks/demo-investigation";
 import { formatDateTime, truncateMiddle } from "@/lib/format";
 import { InvestigationResult, InvestigationStatus } from "@/types/investigation";
 
@@ -18,6 +20,8 @@ interface InvestigationHeaderProps {
   onReinvestigate?: () => void;
   /** Opens the comparison workflow for this investigation — see investigation-compare.tsx. */
   onCompare?: () => void;
+  /** Switches to Infrastructure and focuses the subject domain node, when the graph has one. */
+  onFocusTargetInGraph?: () => void;
 }
 
 const STATUS_LABEL: Record<InvestigationStatus, string> = {
@@ -35,7 +39,14 @@ const STATUS_LABEL: Record<InvestigationStatus, string> = {
  * Target URL / investigation ID / timestamp / status on the left, the
  * risk-score anchor on the right — asymmetric on purpose.
  */
-export function InvestigationHeader({ investigation, onGenerateReport, onReinvestigate, onCompare }: InvestigationHeaderProps) {
+export function InvestigationHeader({
+  investigation,
+  onGenerateReport,
+  onReinvestigate,
+  onCompare,
+  onFocusTargetInGraph,
+}: InvestigationHeaderProps) {
+  const isDemo = investigation.id === DEMO_INVESTIGATION_ID;
   return (
     <div className="border-b border-border pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -48,6 +59,13 @@ export function InvestigationHeader({ investigation, onGenerateReport, onReinves
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          <QuickActionsMenu
+            investigation={investigation}
+            onReinvestigate={onReinvestigate}
+            onGenerateReport={onGenerateReport}
+            onCompare={onCompare}
+            onFocusTargetInGraph={onFocusTargetInGraph}
+          />
           <Button asChild variant="outline" size="sm" className="gap-1.5">
             <Link href="/investigate">
               <SearchCheck className="size-3.5" aria-hidden />
@@ -80,6 +98,11 @@ export function InvestigationHeader({ investigation, onGenerateReport, onReinves
           <p className="text-eyebrow flex items-center gap-1.5">
             Investigation {investigation.id}
             <CopyButton value={investigation.id} label="investigation ID" />
+            {isDemo ? (
+              <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-amber-700 uppercase dark:text-amber-400">
+                Demo data
+              </span>
+            ) : null}
           </p>
           <div>
             <p className="flex items-center gap-1.5">

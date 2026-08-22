@@ -6,8 +6,10 @@ export interface Command {
   id: string;
   label: string;
   group: string;
-  /** Display hint only (e.g. "G", "⌘K") — actual key handling lives in `use-global-shortcuts.ts`, not here. */
+  /** Display badge AND, when it's a single character, the literal key the global dispatcher binds it to — see `global-shortcuts.tsx`. Multi-character strings (e.g. "G I") are display-only, resolved by the chord mechanism instead. */
   shortcut?: string;
+  /** An additional single-character binding beyond `shortcut` — e.g. the Infrastructure tab keeps its original digit ("3") as a fallback once "G" becomes its primary, more mnemonic shortcut. Display-only in the palette (only the primary `shortcut` is shown as a badge); the dispatcher matches either. */
+  altShortcut?: string;
   /** Extra terms the fuzzy filter should also match against. */
   keywords?: string[];
   run: () => void;

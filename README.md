@@ -149,7 +149,13 @@ src/components/investigation/  everything on the /investigate screen — graph, 
 input, and this session's real investigation history (`InvestigationService.listInvestigations`) —
 searchable by domain/URL/id, filterable by verdict, sortable by newest/oldest/highest risk/most
 findings, all client-side over the compact `InvestigationListItem` shape (never the full graph or
-findings payload — see `backend/README.md`'s "Investigation history and diagnostics").
+findings payload — see `backend/README.md`'s "Investigation history and diagnostics"). In mock mode
+(no `NEXT_PUBLIC_API_BASE_URL` configured), this entry state also links to one deterministic,
+hand-built **demo investigation** (`src/mocks/demo-investigation.ts`) — a realistic multi-node
+phishing infrastructure case (IPs, ASN, registrar, nameservers, a certificate with SAN
+relationships, sibling domains, several findings) for exploring the workspace without submitting a
+real URL. It never enters real investigation history and is always marked with a visible "Demo
+data" badge in the header — never silently indistinguishable from a real result.
 
 Submitting a URL routes to `/investigate?url=<url>` and runs a real (or mock) investigation.
 Clicking a history row routes to `/investigate?id=<id>` instead, which only ever *reads* a
@@ -160,15 +166,29 @@ takes the currently open investigation's target URL and submits it as a genuinel
 independent records, not an overwrite, which is what would let a future milestone compare
 infrastructure across two points in time for the same target.
 
+The persistent header above the tabs also carries a compact **Snapshot** row
+(`investigation-snapshot.tsx` — infrastructure node/relationship/finding/evidence-source counts and
+report status, every value read from already-fetched state, nothing estimated) and a **Quick
+actions** menu (`investigation-quick-actions.tsx`) collecting the workspace's common actions in one
+place — Copy target, Copy investigation ID, Copy investigation summary, Focus target in graph,
+Re-investigate, Compare, Generate report — each calling the exact same handler the rest of the
+workspace already uses, never a second implementation. `Cmd`/`Ctrl`+`Shift`+`C` copies the
+investigation ID from anywhere in the workspace, reusing the header's own `CopyButton` and its icon-
+swap feedback rather than a separate copy path.
+
 Once an investigation is loaded, its content is organized into tabs — switching tabs is local
 component state, never a refetch:
 
 - **Overview** — target/verdict/score (in the persistent header above the tabs), a partial-evidence
-  notice if applicable, observed-evidence strip, the top 1–2 findings with a link to the full list,
+  notice if applicable, observed-evidence strip, a **Risk factors** breakdown
+  (`risk-breakdown.tsx` — findings tallied by severity, evidence tallied by source, both reusing
+  `lib/evidence-view.ts`'s existing helpers), the top 1–2 findings with a link to the full list,
   a node/edge/related-domain count teaser linking to the full graph, an evidence-count-plus-provider-
   availability teaser linking to Evidence, a model-status-plus-coverage teaser linking to Assessment,
-  "why it was flagged", and the compact model-evidence metrics. Deliberately not a re-render of the
-  other tabs.
+  "why it was flagged", and the compact model-evidence metrics. Risk factors is explicitly *not* the
+  future ML fusion model's per-model contribution breakdown — that model isn't deployed yet (see
+  `InvestigationDiagnostics.modelLatencyStatus`) — it's a plain count over real, already-structured
+  data, labeled as such. Deliberately not a re-render of the other tabs.
 - **Findings** — the full ranked findings list. Each finding's **Supporting Evidence** section (see
   the Evidence & Assessment Center below) shows every evidence item's real source, observed/derived
   tag, and observation timestamp, plus a **View on graph** action wherever that evidence actually
@@ -181,7 +201,13 @@ component state, never a refetch:
   source → relation → target diagram, Type/Source/First observed/Last observed straight from the
   edge's real fields, and certificate evidence (issuer/certificate id/SAN count) when the
   relationship actually involves one. Both panels show "Not available" for a genuinely absent field
-  rather than inventing one. From the Node Inspector: **Focus** de-emphasizes everything except the
+  rather than inventing one, and each also surfaces the OTHER side of the same cross-reference
+  evidence already carries: the Node Inspector's **Related findings** lists findings whose evidence
+  cites this exact node (`entityId`) — clicking one switches to Findings and expands it — and the
+  Relationship Inspector's **Related evidence** lists evidence citing this exact edge
+  (`relationshipId`), rendered with the same rows the Findings tab uses. Both read only the wire
+  contract's existing cross-reference fields — never an inferred relationship — and show "Not
+  available" rather than disappearing when a node/edge genuinely has none. From the Node Inspector: **Focus** de-emphasizes everything except the
   target and the selected node while keeping their connecting edges visible; **1-hop** shows only
   the selected node's direct neighbourhood; **Show path to target** highlights the shortest
   *observed* path (a single breadth-first search over real edges — nothing more elaborate) from the
@@ -424,16 +450,36 @@ for the mouse. Two things make this one coherent system rather than a pile of on
   registered only by the component that actually owns it and only while it's genuinely executable.
   `src/components/command-palette/global-shortcuts.tsx` is the single keydown listener that
   resolves a keypress against that same registry — a `G` chord (`G` then `I`/`R`/`T`/`S`/`A` →
-  Investigate/Reports/Intelligence/Settings/About), `N` (new investigation), and every other
-  single-character shortcut a currently-mounted component has registered (the workspace's `1`–`6`
-  tab jump and `]`/`[`, the Report tab's `G`/`V`/`D`, `?` for the shortcuts overlay, …). A context
-  can claim a bare key for itself — the Report tab's `G` always wins over starting a new chord — so
-  the same key means one obvious thing at a time. The command palette (`Cmd`/`Ctrl`+`K`) reads from
-  the identical registry, so it can never show or run something that isn't currently available.
+  Investigate/Reports/Intelligence/Settings/About), `N` (new investigation — `/` deliberately keeps
+  its long-standing "focus the nearest search field" meaning instead of being repurposed, so an
+  existing behavior never regresses), an open investigation's own `G`/`F`/`E`/`R` (Infrastructure/Findings/
+  Evidence/Report — each also keeps its original digit as a display-only `altShortcut` fallback),
+  `C` (Compare), `Cmd`/`Ctrl`+`Shift`+`C` (copy the investigation id — the one recognized modifier
+  combo, checked before every other shortcut), `?` for the shortcuts overlay, and every other
+  single-character shortcut a currently-mounted component has registered. A context can claim a bare
+  key for itself — an open investigation's `G` always wins over starting a new chord — so the same
+  key means one obvious thing at a time; only one thing may claim a given bare letter at once (see
+  `report-panel.tsx`'s doc comment on why its own "Generate report" deliberately has no letter
+  shortcut of its own). The command palette (`Cmd`/`Ctrl`+`K`) reads from the identical registry, so
+  it can never show or run something that isn't currently available — grouped by command group, so
+  Workspace/Navigation/Reports and an open investigation's own search results (see below) each get
+  their own visible section rather than one long flat list.
+- **The Investigation Command Center is the same registry, not a second search system.** While an
+  investigation is open, `lib/investigation-search.ts` builds one plain `Command` per searchable
+  entity — the target/investigation id, every finding, every infrastructure node, every
+  relationship, and every evidence source actually present — registered the same way the tab-jump
+  commands are. Opening `Cmd`/`Ctrl`+`K` and typing therefore searches the *currently loaded*
+  investigation's real data, grouped by type (Findings/Infrastructure/Relationships/Evidence);
+  selecting a finding switches to Findings and expands it, a node/relationship switches to
+  Infrastructure and focuses it, and an evidence source switches to Evidence — nothing here is a
+  fabricated search result.
 - **One roving-list model for continuous navigation.** J/K/Home/End/Enter through Findings,
   Evidence, investigation history, the reports library, and the comparison picker all share
   `src/hooks/use-roving-list.ts` — the same roving-`tabindex` pattern `InvestigationTabBar` already
-  used for the workspace tab strip, generalized once rather than hand-rolled five times. The
+  used for the workspace tab strip, generalized once rather than hand-rolled five times. Every key
+  it (or a caller's own extra binding, like Evidence's `C` to copy) actually handles stops
+  propagation as well as calling `preventDefault`, so it can never also reach the window-level
+  dispatcher above and double-fire as an unrelated global command sharing the same letter. The
   infrastructure graph has its own keyboard model instead (J/K through every visible node in the
   graph's own deterministic order, arrow keys along real graph adjacency, `Enter`/`E` to inspect a
   node/relationship, `F`/`T`/`1`/`2`/`3` for fit/target/view — see `infrastructure-graph.tsx`),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, ClipboardList, Lightbulb } from "lucide-react";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -20,6 +20,8 @@ interface FindingCardProps {
   isActive?: boolean;
   registerRef?: (el: HTMLButtonElement | null) => void;
   onKeyDown?: (event: React.KeyboardEvent) => void;
+  /** Bumped (to a new number) only for the finding the Investigation Command Center's search just navigated to — see `FindingList`'s `FindingFocusRequest`. Forces this card open even if the analyst had collapsed it; `undefined` (every other card, always) never touches `expanded`. */
+  expandSignal?: number;
 }
 
 /** A single expandable finding: id, severity, summary, and — when expanded — rationale, recommendation, and evidence. */
@@ -31,8 +33,15 @@ export function FindingCard({
   isActive,
   registerRef,
   onKeyDown,
+  expandSignal,
 }: FindingCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const appliedSignalRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (expandSignal === undefined || expandSignal === appliedSignalRef.current) return;
+    appliedSignalRef.current = expandSignal;
+    setExpanded(true);
+  }, [expandSignal]);
   const panelId = useId();
   const evidenceCount = finding.evidence.length;
   const severity = FINDING_SEVERITY_DISPLAY[finding.severity];

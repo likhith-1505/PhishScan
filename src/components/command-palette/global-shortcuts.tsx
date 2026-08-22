@@ -23,25 +23,35 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * The single global keyboard dispatcher — every contextual/global shortcut
- * in the app (chords, N, ?, per-view single keys like the Report tab's
- * G/V/D) resolves through here, against the one command registry. Nothing
+ * in the app (chords, N, ?, per-view single keys like Report's V/D)
+ * resolves through here, against the one command registry. Nothing
  * about "what a shortcut does" lives in this file; it only decides *which*
  * currently-registered command a keypress means:
  *
- * 1. Typing in a field, or a modifier held → never intercepted (browser/
- *    OS shortcuts and normal typing are always left alone).
- * 2. A pending "g" chord resolves first — `G` then `I/R/T/S/A` navigates,
+ * 1. Cmd/Ctrl+Shift+C is the one modifier combo recognized at all (copy the
+ *    current investigation ID) — checked before the general "any modifier
+ *    held → ignore" guard below, so plain Cmd/Ctrl+C and every other OS/
+ *    browser shortcut stay untouched.
+ * 2. Typing in a field → never intercepted otherwise either.
+ * 3. A pending "g" chord resolves first — `G` then `I/R/T/S/A` navigates,
  *    matching whichever `go-*` command the chord key maps to.
- * 3. A context can claim bare "g" for itself (e.g. Report tab's "Generate
- *    report") by registering a command with `shortcut: "G"` — that always
- *    wins over starting a new chord, so the same key means one obvious
- *    thing at a time rather than a race between two systems.
- * 4. Otherwise, any single-character `shortcut` a currently-mounted scope
- *    has registered fires directly — covering N, the workspace's 1–6/[/]
- *    tab keys, Report's V/D, etc. A command that isn't registered right
- *    now (because it isn't genuinely executable) simply isn't found here,
- *    so a disabled/unavailable action can never fire — the same guarantee
- *    `runIfAvailable` already gives the command palette.
+ * 4. A context can claim bare "g" for itself — the investigation
+ *    workspace's own "Infrastructure" tab jump, registered whenever an
+ *    investigation is open — by registering a command with `shortcut: "G"`;
+ *    that always wins over starting a new chord, so the same key means one
+ *    obvious thing at a time rather than a race between two systems. Only
+ *    ONE thing may ever claim bare "G" at a time — a second registration
+ *    (e.g. the Report tab's own report-generation control) would silently
+ *    lose every time (`.find()` on the flattened, registration-ordered
+ *    command list), which is why `report-panel.tsx`'s "Generate report"
+ *    deliberately has no bare-letter shortcut of its own.
+ * 5. Otherwise, any single-character `shortcut` OR `altShortcut` a
+ *    currently-mounted scope has registered fires directly — covering N,
+ *    the workspace's G/F/E/R/C (and their 1–6/[/] digit fallbacks), Report's
+ *    V/D, etc. A command that isn't registered right now (because it isn't
+ *    genuinely executable) simply isn't found here, so a disabled/
+ *    unavailable action can never fire — the same guarantee `runIfAvailable`
+ *    already gives the command palette.
  *
  * Disabled entirely by Settings → General → "Keyboard shortcuts" — see
  * `preferences.general.keyboardShortcutsEnabled`. The command palette's own
@@ -75,11 +85,19 @@ export function GlobalShortcuts() {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-
       const lower = event.key.toLowerCase();
       const liveCommands = commandsRef.current;
+
+      // The one modifier combo this dispatcher recognizes at all —
+      // Cmd/Ctrl+Shift+C — checked before the general modifier guard below
+      // rejects everything else with a modifier held. Plain Cmd/Ctrl+C
+      // (copy) and every other OS/browser shortcut are untouched.
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && lower === "c") {
+        if (runIfAvailable("copy-investigation-id")) event.preventDefault();
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (pendingChordRef.current) {
         pendingChordRef.current = false;
@@ -89,6 +107,10 @@ export function GlobalShortcuts() {
         return;
       }
 
+      // A context can claim bare "g" for itself — the investigation
+      // workspace's own "Infrastructure" tab jump, or the Report tab's
+      // "Generate report" — and that always wins over starting a new
+      // global-navigation chord (see the module doc comment).
       const contextClaimsG = liveCommands.some((c) => c.shortcut?.toLowerCase() === "g");
       if (lower === "g" && !contextClaimsG) {
         pendingChordRef.current = true;
@@ -100,7 +122,11 @@ export function GlobalShortcuts() {
         return;
       }
 
-      const command = liveCommands.find((c) => c.shortcut && c.shortcut.length === 1 && c.shortcut.toLowerCase() === lower);
+      const command = liveCommands.find(
+        (c) =>
+          (c.shortcut && c.shortcut.length === 1 && c.shortcut.toLowerCase() === lower) ||
+          (c.altShortcut && c.altShortcut.length === 1 && c.altShortcut.toLowerCase() === lower),
+      );
       if (command) {
         event.preventDefault();
         command.run();

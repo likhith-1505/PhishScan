@@ -64,21 +64,46 @@ export function useRovingList({ itemCount, onActivate, onKey }: UseRovingListOpt
       // Enter/Space still activate a focused `<button>`/`<a>` on their own;
       // this only turns off the *extra* J/K/Home/End/onKey layer on top.
       if (!shortcutsEnabled) return;
-      if (onKey?.(event, index)) return;
+      // Every binding here (J/K/Home/End/Enter, and a caller's own `onKey`
+      // letters like Evidence's "C") is an UNMODIFIED single key — never
+      // meant to capture a modifier combo. Without this guard, a plain
+      // `event.key.toLowerCase() === "k"` check can't tell "k" apart from
+      // Cmd/Ctrl+K, so a focused list item would swallow the command
+      // palette's own shortcut (or the browser's native Ctrl+C, Ctrl+F, …)
+      // instead of letting it through. Mirrors `global-shortcuts.tsx`'s own
+      // "any modifier held → not one of ours" guard.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // Every key this hook (or a caller's `onKey`) actually handles also
+      // gets `stopPropagation` — not just `preventDefault` — so it can never
+      // ALSO reach `global-shortcuts.tsx`'s window-level dispatcher and
+      // double-fire as some unrelated global command that happens to share
+      // the same letter (e.g. Evidence's row-level "C" to copy a value vs.
+      // the workspace's global "C" to compare investigations). Mirrors
+      // `infrastructure-graph.tsx`'s own hand-rolled keydown handler, which
+      // already does this on every branch it handles.
+      if (onKey?.(event, index)) {
+        event.stopPropagation();
+        return;
+      }
       const lower = event.key.toLowerCase();
       if (lower === "j") {
         event.preventDefault();
+        event.stopPropagation();
         focusIndex(index + 1);
       } else if (lower === "k") {
         event.preventDefault();
+        event.stopPropagation();
         focusIndex(index - 1);
       } else if (event.key === "Home") {
         event.preventDefault();
+        event.stopPropagation();
         focusIndex(0);
       } else if (event.key === "End") {
         event.preventDefault();
+        event.stopPropagation();
         focusIndex(itemCount - 1);
       } else if (event.key === "Enter") {
+        event.stopPropagation();
         onActivate?.(index);
       }
     },

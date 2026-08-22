@@ -9,7 +9,7 @@ import { InvestigationWorkspace } from "@/components/investigation/investigation
 import { InvestigationHeader } from "@/components/investigation/investigation-header";
 import { INVESTIGATION_TABS, InvestigationTabBar, InvestigationTab, TAB_LABEL } from "@/components/investigation/investigation-tabs";
 import { OverviewTab } from "@/components/investigation/overview-tab";
-import { FindingList } from "@/components/investigation/finding-list";
+import { FindingList, FindingFocusRequest } from "@/components/investigation/finding-list";
 import { InfrastructureGraph, GraphFocusRequest } from "@/components/investigation/infrastructure-graph";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { EvidenceTab } from "@/components/investigation/evidence-tab";
@@ -17,11 +17,13 @@ import { AssessmentTab } from "@/components/investigation/assessment-tab";
 import { ReportTab } from "@/components/investigation/report-tab";
 import { InvestigationLoading } from "@/components/investigation/investigation-loading";
 import { InvestigationError } from "@/components/investigation/investigation-error";
+import { InvestigationSnapshot } from "@/components/investigation/investigation-snapshot";
 import { LoadingState } from "@/components/common/loading-state";
 import { ConfirmDialog, useConfirmDialog } from "@/components/common/confirm-dialog";
 import { useInvestigateUrl, useInvestigation } from "@/hooks/use-investigation";
 import { usePreferences } from "@/hooks/use-preferences";
 import { useRegisterCommands } from "@/hooks/use-command-registry";
+import { buildInvestigationSearchItems } from "@/lib/investigation-search";
 import { extractHostnameGuess } from "@/lib/url";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -46,6 +48,30 @@ function isInvestigationTab(value: string | null): value is InvestigationTab {
   return value !== null && (INVESTIGATION_TABS as readonly string[]).includes(value);
 }
 
+/**
+ * Keyboard-first workflow milestone: four tabs get a mnemonic letter as
+ * their PRIMARY shortcut (shown as the palette badge) — G(o to)
+ * Infrastructure, F(indings), E(vidence), R(eport) — with their original
+ * digit demoted to `altShortcut` (still functional, just not displayed) so
+ * nothing that worked before stops working. Overview and Assessment keep
+ * their digit only; no mnemonic letter was assigned to either.
+ *
+ * Known, deliberate trade-off: "G" becoming Infrastructure's primary
+ * shortcut means the global "G then X" app-navigation chord (see
+ * `global-shortcuts.tsx`) is unreachable while an investigation is open,
+ * since a context claiming bare "G" always wins over starting a chord.
+ * Settings/About/Intelligence/Reports-library stay reachable via the header
+ * nav or the command palette regardless, so nothing is actually lost.
+ */
+const TAB_SHORTCUT: Record<InvestigationTab, { shortcut: string; altShortcut?: string }> = {
+  overview: { shortcut: "1" },
+  findings: { shortcut: "F", altShortcut: "2" },
+  infrastructure: { shortcut: "G", altShortcut: "3" },
+  evidence: { shortcut: "E", altShortcut: "4" },
+  assessment: { shortcut: "5" },
+  report: { shortcut: "R", altShortcut: "6" },
+};
+
 export function InvestigateWorkflow() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -58,6 +84,8 @@ export function InvestigateWorkflow() {
   );
   const [focusRequest, setFocusRequest] = useState<GraphFocusRequest | null>(null);
   const focusRequestSequence = useRef(0);
+  const [findingFocusRequest, setFindingFocusRequest] = useState<FindingFocusRequest | null>(null);
+  const findingFocusRequestSequence = useRef(0);
   const reinvestigateDialog = useConfirmDialog();
 
   const urlParam = searchParams.get("url");
@@ -155,24 +183,61 @@ export function InvestigateWorkflow() {
     handleSubmit(investigation.url);
   }
 
-  // One "go to tab N" command per workspace tab (digits 1–6, matching the
-  // tab strip's own left-to-right order) plus next/previous — only ever
-  // registered while an investigation is actually open, which is what
-  // makes those digits/[ ] silently do nothing everywhere else (see
-  // `global-shortcuts.tsx`). This is also the single place "jump to the
-  // graph"/"jump to the report tab" exist as commands now — no separate
-  // bespoke "focus-graph"/"generate-report" entries duplicating what a tab
-  // jump already does; the Report tab's own Generate/View/Download
-  // commands (see `report-tab.tsx`) are what actually generates a report.
+  /**
+   * §7 of the Evidence & Assessment Center: an evidence row's "View on
+   * graph" action switches to Infrastructure and selects+focuses the
+   * referenced entity — see infrastructure-graph.tsx's `GraphFocusRequest`.
+   * Also the Investigation Command Center's path for a searched
+   * node/relationship, and Quick Actions' "Focus target in graph".
+   */
+  function handleNavigateToEntity(target: EvidenceNavigationTarget) {
+    focusRequestSequence.current += 1;
+    setFocusRequest({ kind: target.kind, id: target.id, requestId: focusRequestSequence.current });
+    setActiveTab("infrastructure");
+  }
+
+  /** Quick Actions' "Focus target in graph" — the subject domain node, when the graph has one. */
+  function handleFocusTargetInGraph() {
+    const subjectId = investigation?.infrastructureGraph.nodes.find((n) => n.isSubject)?.id;
+    if (subjectId) handleNavigateToEntity({ kind: "node", id: subjectId });
+  }
+
+  /** Shared by the header's "Compare" button, Quick Actions, and the "C" shortcut/command. */
+  function handleCompare() {
+    if (!investigation) return;
+    router.push(`/investigate/compare?a=${encodeURIComponent(investigation.id)}`);
+  }
+
+  /**
+   * The Investigation Command Center's path for a searched finding —
+   * mirrors `handleNavigateToEntity`'s "switch tab + set a focus request"
+   * shape exactly, but against `FindingList`'s own `FindingFocusRequest`
+   * (see finding-list.tsx) rather than the graph's.
+   */
+  function handleFocusFinding(findingId: string) {
+    findingFocusRequestSequence.current += 1;
+    setFindingFocusRequest({ findingId, requestId: findingFocusRequestSequence.current });
+    setActiveTab("findings");
+  }
+
+  // One "go to tab" command per workspace tab (letter or digit — see
+  // `TAB_SHORTCUT`) plus next/previous — only ever registered while an
+  // investigation is actually open, which is what makes those keys/[ ]
+  // silently do nothing everywhere else (see `global-shortcuts.tsx`). This
+  // is also the single place "jump to the graph"/"jump to the report tab"
+  // exist as commands now — no separate bespoke "focus-graph"/
+  // "generate-report" entries duplicating what a tab jump already does; the
+  // Report tab's own Generate/View/Download commands (see `report-tab.tsx`)
+  // are what actually generates a report.
   const workflowCommands = useMemo(
     () =>
       investigation
         ? [
-            ...INVESTIGATION_TABS.map((tab, index) => ({
+            ...INVESTIGATION_TABS.map((tab) => ({
               id: `go-to-tab-${tab}`,
               label: `Go to ${TAB_LABEL[tab]}`,
               group: "Workspace",
-              shortcut: String(index + 1),
+              ...TAB_SHORTCUT[tab],
               keywords: ["tab", tab],
               run: () => setActiveTabWithFocus(tab),
             })),
@@ -196,6 +261,33 @@ export function InvestigateWorkflow() {
                 setActiveTabWithFocus(INVESTIGATION_TABS[(index - 1 + INVESTIGATION_TABS.length) % INVESTIGATION_TABS.length]);
               },
             },
+            {
+              id: "compare-investigation",
+              label: "Compare this investigation",
+              group: "Workspace",
+              shortcut: "C",
+              keywords: ["compare"],
+              run: handleCompare,
+            },
+            {
+              // No visible `shortcut` — it's dispatched only via
+              // `global-shortcuts.tsx`'s special-cased Cmd/Ctrl+Shift+C
+              // handling (`runIfAvailable("copy-investigation-id")`), not
+              // the single-character lookup, so it needs no badge here.
+              // Reuses the investigation-id `CopyButton` already rendered
+              // in the header — its own copy logic and icon-swap feedback,
+              // not a second copy implementation.
+              id: "copy-investigation-id",
+              label: "Copy investigation ID",
+              group: "Workspace",
+              keywords: ["copy", "investigation id"],
+              run: () => {
+                const button = document.querySelector<HTMLButtonElement>(
+                  '[aria-label="Copy investigation ID"], [aria-label="investigation ID copied"]',
+                );
+                button?.click();
+              },
+            },
           ]
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,16 +295,32 @@ export function InvestigateWorkflow() {
   );
   useRegisterCommands("investigate-workflow", workflowCommands);
 
-  /**
-   * §7 of the Evidence & Assessment Center: an evidence row's "View on
-   * graph" action switches to Infrastructure and selects+focuses the
-   * referenced entity — see infrastructure-graph.tsx's `GraphFocusRequest`.
-   */
-  function handleNavigateToEntity(target: EvidenceNavigationTarget) {
-    focusRequestSequence.current += 1;
-    setFocusRequest({ kind: target.kind, id: target.id, requestId: focusRequestSequence.current });
-    setActiveTab("infrastructure");
-  }
+  // The Investigation Command Center: every searchable entity in the
+  // currently-loaded investigation (target, findings, infrastructure nodes,
+  // relationships, evidence sources) registered as ordinary commands in the
+  // SAME registry the tab-jump commands above use — see
+  // `lib/investigation-search.ts`'s module doc comment for why this is
+  // deliberately not a second search system.
+  // `handleFocusFinding`/`handleNavigateToEntity` only dereference their ref
+  // (the focus-request sequence counters) once a built command's `run()` is
+  // later invoked from an event handler, never synchronously here;
+  // `buildInvestigationSearchItems` just stores them on `Command` objects,
+  // exactly like `workflowCommands`' own `run: handleCompare` above.
+  const searchCommands = useMemo(
+    () =>
+      investigation
+        ? // eslint-disable-next-line react-hooks/refs
+          buildInvestigationSearchItems(investigation, {
+            goToOverview: () => setActiveTabWithFocus("overview"),
+            focusFinding: handleFocusFinding,
+            navigateToEntity: handleNavigateToEntity,
+            goToEvidence: () => setActiveTabWithFocus("evidence"),
+          })
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [investigation],
+  );
+  useRegisterCommands("investigate-workflow-search", searchCommands);
 
   if (idParam && isReopening) {
     return (
@@ -272,8 +380,13 @@ export function InvestigateWorkflow() {
             // not a new feature.
             onGenerateReport={activeTab === "report" ? undefined : () => setActiveTab("report")}
             onReinvestigate={handleReinvestigate}
-            onCompare={() => router.push(`/investigate/compare?a=${encodeURIComponent(investigation.id)}`)}
+            onCompare={handleCompare}
+            onFocusTargetInGraph={handleFocusTargetInGraph}
           />
+
+          <div className="mt-4">
+            <InvestigationSnapshot investigation={investigation} />
+          </div>
 
           <div className="mt-5">
             <InvestigationTabBar
@@ -297,6 +410,8 @@ export function InvestigateWorkflow() {
                   findings={investigation.findings}
                   graph={investigation.infrastructureGraph}
                   onNavigateToEntity={handleNavigateToEntity}
+                  focusRequest={findingFocusRequest}
+                  onFocusRequestHandled={() => setFindingFocusRequest(null)}
                 />
               ) : activeTab === "infrastructure" ? (
                 <InfrastructureGraph
@@ -306,6 +421,8 @@ export function InvestigateWorkflow() {
                   suspiciousNeighborsCount={investigation.suspiciousNeighborsCount}
                   focusRequest={focusRequest}
                   onFocusRequestHandled={() => setFocusRequest(null)}
+                  findings={investigation.findings}
+                  onFocusFinding={handleFocusFinding}
                 />
               ) : activeTab === "evidence" ? (
                 <EvidenceTab investigation={investigation} onNavigateToEntity={handleNavigateToEntity} />

@@ -120,3 +120,25 @@ export function resolveGraphReference(
   }
   return undefined;
 }
+
+/**
+ * §5 (Evidence Navigation): findings that cite a given graph node as
+ * supporting evidence — the exact inverse of `resolveGraphReference`'s
+ * evidence-\>node direction, so `NodeDetailPanel` can offer "related
+ * findings" using the same `entityId` cross-reference already in the wire
+ * contract, never an inferred relationship. A finding qualifies if *any* of
+ * its evidence items' `entityId` matches this node's id.
+ */
+export function findingsForNode(findings: Finding[], nodeId: string): Finding[] {
+  return findings.filter((finding) => finding.evidence.some((e) => e.entityId === nodeId));
+}
+
+/**
+ * §5: evidence items that cite a given graph relationship — the inverse of
+ * `resolveGraphReference`'s edge direction, so `EdgeDetailPanel` can offer
+ * "related evidence" from the same `relationshipId` cross-reference, never
+ * an inferred one.
+ */
+export function evidenceForRelationship(findings: Finding[], edgeId: string): Evidence[] {
+  return findings.flatMap((finding) => finding.evidence.filter((e) => e.relationshipId === edgeId));
+}

@@ -51,13 +51,21 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
     });
   }
 
-  // "G" generates (never while one's already in flight — no accidental
-  // double-generation) and "V" views the just-generated report once the
-  // "stay in investigation" preference actually left one to view. Once
-  // ReportTab's own reports-list query catches up (see
-  // `use-investigation.ts`'s `useGenerateReport`), it switches to its
-  // "already generated" branch and takes over View/Download itself — see
-  // that file's own registered commands.
+  // Findable via the command palette (and the header/Quick Actions'
+  // "Generate report" button) but deliberately no bare-letter shortcut of
+  // its own: this milestone's keyboard workflow makes "G" the investigation
+  // workspace's global "Go to Infrastructure" — always registered whenever
+  // an investigation is open (see `investigate-workflow.tsx`'s
+  // `TAB_SHORTCUT`) — and a second "G" command here would silently lose
+  // every time (`useCommandRegistry`'s flattened list is matched in
+  // registration order), a genuinely misleading state to leave a shortcut
+  // in. "V" views the just-generated report once the "stay in
+  // investigation" preference actually left one to view (no collision:
+  // nothing else in an open investigation binds "V"). Once ReportTab's own
+  // reports-list query catches up (see `use-investigation.ts`'s
+  // `useGenerateReport`), it switches to its "already generated" branch and
+  // takes over View/Download itself — see that file's own registered
+  // commands.
   const commands = useMemo(
     () => [
       ...(isPending
@@ -67,7 +75,6 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
               id: "generate-report",
               label: generated ? "Regenerate report" : "Generate report",
               group: "Reports",
-              shortcut: "G",
               keywords: ["pdf", "generate"],
               run: handleGenerate,
             },

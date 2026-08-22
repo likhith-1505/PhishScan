@@ -14,6 +14,9 @@ import { MockInvestigationService } from "./mock-investigation-service";
  */
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
 
+/** Whether the app is running on the client-side mock generator (no backend configured) — the one condition the demo investigation entry point (see `demo-investigation.ts`) is gated on, since it exists purely inside the mock service. */
+export const isMockMode = !apiBaseUrl;
+
 export const investigationService: InvestigationService = apiBaseUrl
   ? new HttpInvestigationService(apiBaseUrl.replace(/\/+$/, ""))
   : new MockInvestigationService();

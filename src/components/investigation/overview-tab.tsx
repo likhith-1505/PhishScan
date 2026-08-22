@@ -8,6 +8,7 @@ import { EvidenceSection } from "@/components/investigation/evidence-section";
 import { FindingCard } from "@/components/investigation/finding-card";
 import { ReasonsList } from "@/components/investigation/reasons-list";
 import { ModelEvidence } from "@/components/investigation/signal-comparison";
+import { RiskBreakdown } from "@/components/investigation/risk-breakdown";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { ProviderStatus } from "@/components/common/provider-status";
 import { allEvidence, providerAvailability } from "@/lib/evidence-view";
@@ -49,6 +50,7 @@ export function OverviewTab({
     <div className="space-y-5">
       <PartialEvidenceNotice evidenceCoverage={investigation.evidenceCoverage} />
       <EvidenceSection investigation={investigation} />
+      <RiskBreakdown investigation={investigation} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Card className="p-6">
