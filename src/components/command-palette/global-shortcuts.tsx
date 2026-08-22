@@ -1,44 +1,115 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useCommandRegistry } from "@/hooks/use-command-registry";
+import { usePreferences } from "@/hooks/use-preferences";
 
-const SHORTCUT_COMMAND_ID: Record<string, string> = {
-  n: "new-investigation",
-  g: "focus-graph",
-  r: "generate-report",
+const CHORD_TIMEOUT_MS = 900;
+
+/** Second key of the "G then X" global-navigation chord -> the command id it runs. */
+const CHORD_TARGETS: Record<string, string> = {
+  i: "go-investigate",
+  r: "go-reports",
+  t: "go-intelligence",
+  s: "go-settings",
+  a: "go-about",
 };
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  const tag = el?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el?.isContentEditable);
+}
+
 /**
- * The N/G/R single-key shortcuts. Each one runs whatever the command
- * registry currently has registered under that id — `focus-graph` and
- * `generate-report` are only ever registered by `investigate-workflow.tsx`
- * while an investigation is actually open (see its doc comment), so `g`/`r`
- * are silent no-ops everywhere else rather than needing their own
- * route/state checks here. Never fires while typing in a field, with a
- * modifier held, or with the command palette's own input focused (which is
- * itself just a field, so the same guard already covers it).
+ * The single global keyboard dispatcher — every contextual/global shortcut
+ * in the app (chords, N, ?, per-view single keys like the Report tab's
+ * G/V/D) resolves through here, against the one command registry. Nothing
+ * about "what a shortcut does" lives in this file; it only decides *which*
+ * currently-registered command a keypress means:
+ *
+ * 1. Typing in a field, or a modifier held → never intercepted (browser/
+ *    OS shortcuts and normal typing are always left alone).
+ * 2. A pending "g" chord resolves first — `G` then `I/R/T/S/A` navigates,
+ *    matching whichever `go-*` command the chord key maps to.
+ * 3. A context can claim bare "g" for itself (e.g. Report tab's "Generate
+ *    report") by registering a command with `shortcut: "G"` — that always
+ *    wins over starting a new chord, so the same key means one obvious
+ *    thing at a time rather than a race between two systems.
+ * 4. Otherwise, any single-character `shortcut` a currently-mounted scope
+ *    has registered fires directly — covering N, the workspace's 1–6/[/]
+ *    tab keys, Report's V/D, etc. A command that isn't registered right
+ *    now (because it isn't genuinely executable) simply isn't found here,
+ *    so a disabled/unavailable action can never fire — the same guarantee
+ *    `runIfAvailable` already gives the command palette.
+ *
+ * Disabled entirely by Settings → General → "Keyboard shortcuts" — see
+ * `preferences.general.keyboardShortcutsEnabled`. The command palette's own
+ * ⌘/Ctrl+K listener (`command-palette.tsx`) is intentionally separate and
+ * keeps working either way — opening it is an explicit UI action, not a
+ * contextual shortcut.
  */
 export function GlobalShortcuts() {
-  const { runIfAvailable } = useCommandRegistry();
+  const { commands, runIfAvailable } = useCommandRegistry();
+  const { preferences } = usePreferences();
+  const enabled = preferences.general.keyboardShortcutsEnabled;
+  const pendingChordRef = useRef(false);
+  const chordTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commandsRef = useRef(commands);
+  useEffect(() => {
+    commandsRef.current = commands;
+  });
 
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return;
+    if (!enabled) {
+      pendingChordRef.current = false;
+      if (chordTimeoutRef.current) clearTimeout(chordTimeoutRef.current);
+      return;
+    }
 
-      const commandId = SHORTCUT_COMMAND_ID[event.key.toLowerCase()];
-      if (!commandId) return;
-
-      if (runIfAvailable(commandId)) {
-        event.preventDefault();
+    function clearChordTimer() {
+      if (chordTimeoutRef.current) {
+        clearTimeout(chordTimeoutRef.current);
+        chordTimeoutRef.current = null;
       }
     }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+
+      const lower = event.key.toLowerCase();
+      const liveCommands = commandsRef.current;
+
+      if (pendingChordRef.current) {
+        pendingChordRef.current = false;
+        clearChordTimer();
+        const commandId = CHORD_TARGETS[lower];
+        if (commandId && runIfAvailable(commandId)) event.preventDefault();
+        return;
+      }
+
+      const contextClaimsG = liveCommands.some((c) => c.shortcut?.toLowerCase() === "g");
+      if (lower === "g" && !contextClaimsG) {
+        pendingChordRef.current = true;
+        clearChordTimer();
+        chordTimeoutRef.current = setTimeout(() => {
+          pendingChordRef.current = false;
+        }, CHORD_TIMEOUT_MS);
+        event.preventDefault();
+        return;
+      }
+
+      const command = liveCommands.find((c) => c.shortcut && c.shortcut.length === 1 && c.shortcut.toLowerCase() === lower);
+      if (command) {
+        event.preventDefault();
+        command.run();
+      }
+    }
+
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [runIfAvailable]);
+  }, [enabled, runIfAvailable]);
 
   return null;
 }

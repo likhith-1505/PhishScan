@@ -13,7 +13,7 @@ export const INVESTIGATION_TABS = [
 ] as const;
 export type InvestigationTab = (typeof INVESTIGATION_TABS)[number];
 
-const TAB_LABEL: Record<InvestigationTab, string> = {
+export const TAB_LABEL: Record<InvestigationTab, string> = {
   overview: "Overview",
   findings: "Findings",
   infrastructure: "Infrastructure",
@@ -72,6 +72,7 @@ export function InvestigationTabBar({ active, onChange, findingsCount }: Investi
         return (
           <button
             key={tab}
+            id={`workspace-tab-${tab}`}
             ref={(el) => {
               buttonRefs.current[tab] = el;
             }}

@@ -7,6 +7,7 @@ import { SegmentedControl } from "@/components/common/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, useConfirmDialog } from "@/components/common/confirm-dialog";
+import { ShortcutsList } from "@/components/command-palette/shortcuts-list";
 import { useMounted } from "@/hooks/use-mounted";
 import { usePreferences } from "@/hooks/use-preferences";
 import { SettingRow } from "@/components/settings/setting-row";
@@ -26,15 +27,6 @@ const DENSITY_OPTIONS = [
   { value: "comfortable", label: "Comfortable" },
   { value: "compact", label: "Compact" },
 ] as const;
-
-const SHORTCUTS: { keys: string; description: string }[] = [
-  { keys: "⌘/Ctrl K", description: "Open the command palette" },
-  { keys: "N", description: "Start a new investigation" },
-  { keys: "G", description: "Jump to the infrastructure graph (in an open investigation)" },
-  { keys: "R", description: "Go to the report tab (in an open investigation)" },
-  { keys: "/", description: "Focus the nearest search field" },
-  { keys: "Esc", description: "Close the open dialog, popover, or palette" },
-];
 
 export function GeneralSection() {
   const mounted = useMounted();
@@ -111,6 +103,17 @@ export function GeneralSection() {
             />
           }
         />
+        <SettingRow
+          label="Keyboard shortcuts"
+          description="Global and contextual shortcuts (chords, tab/list navigation, graph keys). Disabling leaves ordinary typing, browser, and OS shortcuts untouched — only affects this."
+          control={
+            <Switch
+              checked={preferences.general.keyboardShortcutsEnabled}
+              onCheckedChange={(checked) => updateGeneral({ keyboardShortcutsEnabled: checked })}
+              aria-label="Keyboard shortcuts enabled"
+            />
+          }
+        />
       </div>
 
       <div className="mt-8 border-t border-border pt-6">
@@ -129,17 +132,10 @@ export function GeneralSection() {
 
       <div className="mt-8 border-t border-border pt-6">
         <details className="group">
-          <summary className="cursor-pointer text-sm font-medium text-foreground select-none">Keyboard shortcuts</summary>
-          <dl className="mt-3 space-y-2">
-            {SHORTCUTS.map((shortcut) => (
-              <div key={shortcut.keys} className="flex items-center gap-3 text-sm">
-                <dt className="text-technical shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 text-xs">
-                  {shortcut.keys}
-                </dt>
-                <dd className="text-muted-foreground">{shortcut.description}</dd>
-              </div>
-            ))}
-          </dl>
+          <summary className="cursor-pointer text-sm font-medium text-foreground select-none">Keyboard shortcuts reference</summary>
+          <div className="mt-3">
+            <ShortcutsList />
+          </div>
         </details>
       </div>
 

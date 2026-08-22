@@ -56,7 +56,13 @@ export function UrlInputForm({
       {
         id: "focus-url-input",
         label: "Focus URL input",
-        group: "Investigate",
+        group: "Investigation",
+        // Deliberately no `shortcut` here — "/" is already handled per-page
+        // by `useSlashToFocus` (it may need to focus a *different* field,
+        // e.g. the history search box on the same page as this form — see
+        // `investigation-workspace.tsx`), and giving this command its own
+        // single-character binding would make two systems race for the
+        // same key. This stays command-palette-only.
         run: () => inputRef.current?.focus(),
       },
     ],

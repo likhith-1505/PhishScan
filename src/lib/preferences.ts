@@ -35,6 +35,16 @@ export interface GeneralPreferences {
   /** The remembered value itself — empty string when there is none, or when `rememberLastUrlInput` is off. */
   lastUrlInput: string;
   density: Density;
+  /**
+   * Master switch for every contextual/global keyboard shortcut (chords,
+   * single-key navigation, list/graph cursor movement). When `false`,
+   * normal browser and application behavior is entirely untouched — only
+   * the shortcut *dispatchers* stop listening. The command palette itself
+   * (⌘/Ctrl+K) is an explicit, deliberate UI action rather than a
+   * contextual shortcut, so it keeps working either way — see
+   * `global-shortcuts.tsx`.
+   */
+  keyboardShortcutsEnabled: boolean;
 }
 
 export interface InvestigationPreferences {
@@ -75,6 +85,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     rememberLastUrlInput: false,
     lastUrlInput: "",
     density: "comfortable",
+    keyboardShortcutsEnabled: true,
   },
   investigation: {
     postInvestigationTab: "overview",
@@ -135,6 +146,7 @@ function sanitizePreferences(input: unknown): Preferences {
       rememberLastUrlInput: pickBool(general.rememberLastUrlInput, DEFAULT_PREFERENCES.general.rememberLastUrlInput),
       lastUrlInput: pickString(general.lastUrlInput, DEFAULT_PREFERENCES.general.lastUrlInput),
       density: pickEnum(general.density, ["comfortable", "compact"], DEFAULT_PREFERENCES.general.density),
+      keyboardShortcutsEnabled: pickBool(general.keyboardShortcutsEnabled, DEFAULT_PREFERENCES.general.keyboardShortcutsEnabled),
     },
     investigation: {
       postInvestigationTab: pickEnum(

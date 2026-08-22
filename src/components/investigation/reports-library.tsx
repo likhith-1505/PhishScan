@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FileText, Search, Eye, Download } from "lucide-react";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
@@ -10,6 +11,7 @@ import { InlineSpinner } from "@/components/common/loading-state";
 import { CopyButton } from "@/components/common/copy-button";
 import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
 import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
+import { useRovingList } from "@/hooks/use-roving-list";
 import { usePreferences } from "@/hooks/use-preferences";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
@@ -75,6 +77,7 @@ function sortItems(items: ReportSummary[], order: SortOrder): ReportSummary[] {
  * either works for real or doesn't exist.
  */
 export function ReportsLibrary() {
+  const router = useRouter();
   const { data: reports, isPending, isError } = useReportsList();
   const { mutate: download, isPending: isDownloading, variables: downloadingId } = useDownloadReport();
   const { preferences } = usePreferences();
@@ -90,6 +93,25 @@ export function ReportsLibrary() {
     const byRisk = riskFilter === "all" ? byQuery : byQuery.filter((item) => item.verdict === riskFilter);
     return sortItems(byRisk, sortOrder);
   }, [reports, query, riskFilter, sortOrder]);
+
+  // J/K/Home/End move through the (already filtered/sorted) rows; Enter
+  // opens the report's preview, same as clicking "View" — "D" downloads it,
+  // same as clicking "Download".
+  const roving = useRovingList({
+    itemCount: filtered.length,
+    onActivate: (index) => {
+      const report = filtered[index];
+      if (report) router.push(`/reports/${report.reportId}`);
+    },
+    onKey: (event) => {
+      if (event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('button[type="button"]')?.click();
+        return true;
+      }
+      return false;
+    },
+  });
 
   return (
     <>
@@ -167,12 +189,15 @@ export function ReportsLibrary() {
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {filtered.map((report) => {
+            {filtered.map((report, index) => {
               const risk = RISK_CATEGORY_DISPLAY[report.verdict];
               return (
                 <div
                   key={report.reportId}
-                  className="grid grid-cols-2 items-center gap-2 px-4 py-3 sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
+                  ref={roving.registerItem(index)}
+                  tabIndex={index === roving.activeIndex ? 0 : -1}
+                  onKeyDown={(e) => roving.handleKeyDown(e, index)}
+                  className="grid grid-cols-2 items-center gap-2 px-4 py-3 outline-none transition-colors focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
                 >
                   <div className="min-w-0 sm:col-span-1">
                     <p className="text-technical truncate text-sm">{report.domain}</p>

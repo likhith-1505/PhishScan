@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Eye, FileText } from "lucide-react";
@@ -11,6 +11,7 @@ import { InlineSpinner } from "@/components/common/loading-state";
 import { ErrorState } from "@/components/common/error-state";
 import { useGenerateReport } from "@/hooks/use-investigation";
 import { usePreferences } from "@/hooks/use-preferences";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 import { SecurityReport } from "@/types/investigation";
 
 interface ReportPanelProps {
@@ -49,6 +50,45 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
       },
     });
   }
+
+  // "G" generates (never while one's already in flight — no accidental
+  // double-generation) and "V" views the just-generated report once the
+  // "stay in investigation" preference actually left one to view. Once
+  // ReportTab's own reports-list query catches up (see
+  // `use-investigation.ts`'s `useGenerateReport`), it switches to its
+  // "already generated" branch and takes over View/Download itself — see
+  // that file's own registered commands.
+  const commands = useMemo(
+    () => [
+      ...(isPending
+        ? []
+        : [
+            {
+              id: "generate-report",
+              label: generated ? "Regenerate report" : "Generate report",
+              group: "Reports",
+              shortcut: "G",
+              keywords: ["pdf", "generate"],
+              run: handleGenerate,
+            },
+          ]),
+      ...(generated
+        ? [
+            {
+              id: "view-report",
+              label: "View report",
+              group: "Reports",
+              shortcut: "V",
+              keywords: ["preview", "open"],
+              run: () => router.push(`/reports/${generated.metadata.reportId}`),
+            },
+          ]
+        : []),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isPending, generated, investigationId],
+  );
+  useRegisterCommands("report-panel", commands);
 
   return (
     <Card className="p-6">
@@ -93,14 +133,14 @@ export function ReportPanel({ investigationId, domain }: ReportPanelProps) {
               </dl>
               <div className="flex items-center gap-2 sm:shrink-0">
                 {generated ? (
-                  <Button asChild variant="outline" size="default" className="gap-1.5">
+                  <Button asChild variant="outline" size="default" className="gap-1.5" title="View report (V)">
                     <Link href={`/reports/${generated.metadata.reportId}`}>
                       <Eye className="size-3.5" aria-hidden />
                       View report
                     </Link>
                   </Button>
                 ) : null}
-                <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5">
+                <Button onClick={handleGenerate} disabled={isPending} className="gap-1.5" title="Generate report (G)">
                   {isPending ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
                   {isPending ? "Generating report…" : generated ? "Regenerate report" : "Generate report"}
                 </Button>

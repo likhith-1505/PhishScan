@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronLeft, ChevronDown, Minus, Plus } from "lucide-react";
@@ -21,6 +21,8 @@ import { formatDateTime } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
 import { cn } from "@/lib/utils";
 import { useCompareInvestigations, useInvestigation, useInvestigationsList } from "@/hooks/use-investigation";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
+import { useRovingList } from "@/hooks/use-roving-list";
 import { InvestigationServiceError } from "@/services/investigation-service";
 import {
   InfrastructureEdge,
@@ -83,6 +85,16 @@ function DisclosureItem({ label, sublabel, children }: { label: string; sublabel
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          // Escape collapses this item and keeps focus right here — "return
+          // from the focused comparison detail to the result context"
+          // without leaving the keyboard cursor stranded.
+          if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
         className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="min-w-0">
@@ -193,6 +205,47 @@ function ComparisonResult({ comparison }: ComparisonResultProps) {
     [laterInvestigation, comparison],
   );
 
+  // "1"/"2"/"3"/"4" jump to (and expand nothing, just bring into view) each
+  // of the four change-quadrants below, in the same order they're laid out.
+  const addedNodesRef = useRef<HTMLDivElement>(null);
+  const removedNodesRef = useRef<HTMLDivElement>(null);
+  const addedEdgesRef = useRef<HTMLDivElement>(null);
+  const removedEdgesRef = useRef<HTMLDivElement>(null);
+  const sectionCommands = useMemo(
+    () => [
+      {
+        id: "compare-section-1",
+        label: "Jump to New infrastructure",
+        group: "Workspace",
+        shortcut: "1",
+        run: () => addedNodesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      },
+      {
+        id: "compare-section-2",
+        label: "Jump to Removed infrastructure",
+        group: "Workspace",
+        shortcut: "2",
+        run: () => removedNodesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      },
+      {
+        id: "compare-section-3",
+        label: "Jump to New relationships",
+        group: "Workspace",
+        shortcut: "3",
+        run: () => addedEdgesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      },
+      {
+        id: "compare-section-4",
+        label: "Jump to Removed relationships",
+        group: "Workspace",
+        shortcut: "4",
+        run: () => removedEdgesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      },
+    ],
+    [],
+  );
+  useRegisterCommands("comparison-result", sectionCommands);
+
   return (
     <div className="space-y-5">
       <div className="border-b border-border pb-6">
@@ -217,28 +270,28 @@ function ComparisonResult({ comparison }: ComparisonResultProps) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card size="sm" className="gap-0 overflow-hidden p-0">
+        <Card ref={addedNodesRef} size="sm" className="scroll-mt-4 gap-0 overflow-hidden p-0">
           <div className="flex items-center gap-1.5 border-b border-border px-3.5 py-2.5">
             <Plus className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
             <p className="text-metadata">New infrastructure</p>
           </div>
           <NodeChangeList nodes={comparison.addedNodes} emptyLabel="No new infrastructure observed." />
         </Card>
-        <Card size="sm" className="gap-0 overflow-hidden p-0">
+        <Card ref={removedNodesRef} size="sm" className="scroll-mt-4 gap-0 overflow-hidden p-0">
           <div className="flex items-center gap-1.5 border-b border-border px-3.5 py-2.5">
             <Minus className="size-3.5 text-rose-600 dark:text-rose-400" aria-hidden />
             <p className="text-metadata">Removed infrastructure</p>
           </div>
           <NodeChangeList nodes={comparison.removedNodes} emptyLabel="No infrastructure removed." />
         </Card>
-        <Card size="sm" className="gap-0 overflow-hidden p-0">
+        <Card ref={addedEdgesRef} size="sm" className="scroll-mt-4 gap-0 overflow-hidden p-0">
           <div className="flex items-center gap-1.5 border-b border-border px-3.5 py-2.5">
             <Plus className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
             <p className="text-metadata">New relationships</p>
           </div>
           <EdgeChangeList edges={comparison.addedEdges} emptyLabel="No new relationships observed." />
         </Card>
-        <Card size="sm" className="gap-0 overflow-hidden p-0">
+        <Card ref={removedEdgesRef} size="sm" className="scroll-mt-4 gap-0 overflow-hidden p-0">
           <div className="flex items-center gap-1.5 border-b border-border px-3.5 py-2.5">
             <Minus className="size-3.5 text-rose-600 dark:text-rose-400" aria-hidden />
             <p className="text-metadata">Removed relationships</p>
@@ -274,6 +327,16 @@ function ComparisonPicker({ investigationId }: { investigationId: string }) {
     return history.filter((item) => item.id !== investigationId && item.targetDomain === investigation.domain);
   }, [investigation, history, investigationId]);
 
+  // J/K/Home/End move through candidates; Enter confirms the highlighted
+  // one — the same "pick from a list" model History/Reports already use.
+  const roving = useRovingList({
+    itemCount: candidates.length,
+    onActivate: (index) => {
+      const item = candidates[index];
+      if (item) router.push(`/investigate/compare?a=${investigationId}&b=${item.id}`);
+    },
+  });
+
   if (isLoadingInvestigation || isLoadingHistory) {
     return <LoadingState label="Loading investigation history…" />;
   }
@@ -300,9 +363,12 @@ function ComparisonPicker({ investigationId }: { investigationId: string }) {
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {candidates.map((item) => (
+            {candidates.map((item, index) => (
               <button
                 key={item.id}
+                ref={roving.registerItem(index)}
+                tabIndex={index === roving.activeIndex ? 0 : -1}
+                onKeyDown={(e) => roving.handleKeyDown(e, index)}
                 type="button"
                 onClick={() => router.push(`/investigate/compare?a=${investigationId}&b=${item.id}`)}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"

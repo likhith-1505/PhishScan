@@ -6,9 +6,10 @@ import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { EvidenceList, EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
-import { allEvidence, EvidenceWithFinding } from "@/lib/evidence-view";
+import { allEvidence, EvidenceWithFinding, resolveGraphReference } from "@/lib/evidence-view";
 import { sourceLabel } from "@/lib/evidence-source";
 import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
+import { useRovingList } from "@/hooks/use-roving-list";
 import { cn } from "@/lib/utils";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -68,8 +69,44 @@ export function EvidenceExplorer({ investigation, onNavigateToEntity }: Evidence
       if (existing) existing.items.push(item);
       else groups.set(item.findingId, { findingId: item.findingId, findingTitle: item.findingTitle, items: [item] });
     }
-    return [...groups.values()];
+    // A running offset per group, so J/K moves through every row across
+    // every finding as one continuous list even though they're rendered as
+    // separate `EvidenceList` instances underneath each group heading.
+    let runningOffset = 0;
+    return [...groups.values()].map((group) => {
+      const baseIndex = runningOffset;
+      runningOffset += group.items.length;
+      return { ...group, baseIndex };
+    });
   }, [filtered]);
+
+  const roving = useRovingList({
+    itemCount: filtered.length,
+    // Enter: the same "View on graph" action the row's own link already
+    // offers when the evidence item genuinely references a current graph
+    // entity — never a fabricated "open" for evidence that has nowhere to
+    // go.
+    onActivate: (index) => {
+      const item = filtered[index];
+      if (!item || !onNavigateToEntity) return;
+      const reference = resolveGraphReference(item.evidence, investigation.infrastructureGraph);
+      if (reference?.found) onNavigateToEntity({ kind: reference.kind, id: reference.id });
+    },
+    onKey: (event) => {
+      const lower = event.key.toLowerCase();
+      if (lower === "c") {
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('button[aria-label^="Copy"]')?.click();
+        return true;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).focus();
+        return true;
+      }
+      return false;
+    },
+  });
 
   return (
     <Card className="p-6">
@@ -127,6 +164,14 @@ export function EvidenceExplorer({ investigation, onNavigateToEntity }: Evidence
                 className="mt-1.5"
                 graph={investigation.infrastructureGraph}
                 onNavigateToEntity={onNavigateToEntity}
+                getItemProps={(localIndex) => {
+                  const index = group.baseIndex + localIndex;
+                  return {
+                    isActive: index === roving.activeIndex,
+                    registerRef: roving.registerItem(index),
+                    onKeyDown: (e) => roving.handleKeyDown(e, index),
+                  };
+                }}
               />
             </div>
           ))

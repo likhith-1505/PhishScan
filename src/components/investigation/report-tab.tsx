@@ -1,6 +1,8 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,7 @@ import { InlineSpinner } from "@/components/common/loading-state";
 import { CopyButton } from "@/components/common/copy-button";
 import { ReportPanel } from "@/components/investigation/report-panel";
 import { useDownloadReport, useReportsList } from "@/hooks/use-investigation";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 import { formatDateTime } from "@/lib/format";
 
 interface ReportTabProps {
@@ -23,9 +26,40 @@ interface ReportTabProps {
  * only in `ReportPanel`/`ReportBuilder`, never duplicated here.
  */
 export function ReportTab({ investigationId, domain }: ReportTabProps) {
+  const router = useRouter();
   const { data: reports, isPending } = useReportsList();
   const { mutate: download, isPending: isDownloading } = useDownloadReport();
   const existing = reports?.find((r) => r.investigationId === investigationId);
+
+  // "V"/"D" — only once a report genuinely already exists for this
+  // investigation (see `ReportPanel` for the "just generated" version of
+  // these same two commands, before this list has caught up).
+  const commands = useMemo(
+    () =>
+      existing
+        ? [
+            {
+              id: "view-report",
+              label: "View report",
+              group: "Reports",
+              shortcut: "V",
+              keywords: ["preview", "open"],
+              run: () => router.push(`/reports/${existing.reportId}`),
+            },
+            {
+              id: "download-report",
+              label: "Download report",
+              group: "Reports",
+              shortcut: "D",
+              keywords: ["pdf", "save"],
+              run: () => download(existing.reportId),
+            },
+          ]
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [existing?.reportId],
+  );
+  useRegisterCommands("report-tab", commands);
 
   if (isPending) {
     return (
@@ -73,13 +107,19 @@ export function ReportTab({ investigationId, domain }: ReportTabProps) {
         </div>
       </dl>
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline" className="gap-1.5">
+        <Button asChild size="sm" variant="outline" className="gap-1.5" title="View report (V)">
           <Link href={`/reports/${existing.reportId}`}>
             <Eye className="size-3.5" aria-hidden />
             View report
           </Link>
         </Button>
-        <Button size="sm" onClick={() => download(existing.reportId)} disabled={isDownloading} className="gap-1.5">
+        <Button
+          size="sm"
+          onClick={() => download(existing.reportId)}
+          disabled={isDownloading}
+          className="gap-1.5"
+          title="Download report (D)"
+        >
           {isDownloading ? <InlineSpinner /> : <FileText className="size-3.5" aria-hidden />}
           {isDownloading ? "Preparing…" : "Download PDF"}
         </Button>

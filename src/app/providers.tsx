@@ -9,6 +9,7 @@ import { CommandRegistryProvider } from "@/hooks/use-command-registry";
 import { GlobalCommands } from "@/components/command-palette/global-commands";
 import { GlobalShortcuts } from "@/components/command-palette/global-shortcuts";
 import { CommandPalette } from "@/components/command-palette/command-palette";
+import { ShortcutsHelpDialog } from "@/components/command-palette/shortcuts-help-dialog";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -40,6 +41,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <GlobalCommands />
               <GlobalShortcuts />
               <CommandPalette />
+              <ShortcutsHelpDialog />
               {children}
             </CommandRegistryProvider>
           </PreferencesProvider>

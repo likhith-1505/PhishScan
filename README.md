@@ -410,14 +410,43 @@ Every setting genuinely changes behavior — nothing here is a decorative contro
   expose the former, and no such URLs are configured anywhere in this repo; inventing either would
   be worse than omitting them.
 
-**Command palette** (`Cmd`/`Ctrl`+`K`) and the **N / G / R** single-key shortcuts (new investigation
-/ focus graph / go to the report tab; ignored while typing in a field or with a modifier held) are
-both driven by one command registry (`src/hooks/use-command-registry.tsx`): the component that
-owns an action (the URL input, the graph canvas, the investigation workflow) registers it only
-while it's genuinely executable, so the palette and the shortcuts can never offer or run something
-that doesn't currently apply. `Escape` closes the palette, and — for dialogs and the graph's own
-node/edge inspector — was already handled before this (Radix's built-in dialog dismissal, and the
-graph's existing Escape handler); nothing new was needed there.
+**Keyboard shortcuts** (Settings → General) is the master switch for the whole keyboard-driven
+workflow described below — see "Keyboard-driven workflow".
+
+## Keyboard-driven workflow
+
+PhishScan is built to be run end-to-end from the keyboard — submitting a URL, moving through
+findings, exploring the infrastructure graph, generating and opening a report — without reaching
+for the mouse. Two things make this one coherent system rather than a pile of one-off handlers:
+
+- **One command registry, one dispatcher.** Every discrete action (navigate somewhere, generate a
+  report, fit the graph, focus target) is a command in `src/hooks/use-command-registry.tsx`,
+  registered only by the component that actually owns it and only while it's genuinely executable.
+  `src/components/command-palette/global-shortcuts.tsx` is the single keydown listener that
+  resolves a keypress against that same registry — a `G` chord (`G` then `I`/`R`/`T`/`S`/`A` →
+  Investigate/Reports/Intelligence/Settings/About), `N` (new investigation), and every other
+  single-character shortcut a currently-mounted component has registered (the workspace's `1`–`6`
+  tab jump and `]`/`[`, the Report tab's `G`/`V`/`D`, `?` for the shortcuts overlay, …). A context
+  can claim a bare key for itself — the Report tab's `G` always wins over starting a new chord — so
+  the same key means one obvious thing at a time. The command palette (`Cmd`/`Ctrl`+`K`) reads from
+  the identical registry, so it can never show or run something that isn't currently available.
+- **One roving-list model for continuous navigation.** J/K/Home/End/Enter through Findings,
+  Evidence, investigation history, the reports library, and the comparison picker all share
+  `src/hooks/use-roving-list.ts` — the same roving-`tabindex` pattern `InvestigationTabBar` already
+  used for the workspace tab strip, generalized once rather than hand-rolled five times. The
+  infrastructure graph has its own keyboard model instead (J/K through every visible node in the
+  graph's own deterministic order, arrow keys along real graph adjacency, `Enter`/`E` to inspect a
+  node/relationship, `F`/`T`/`1`/`2`/`3` for fit/target/view — see `infrastructure-graph.tsx`),
+  since graph traversal genuinely isn't a flat list; it never reruns the graph's dagre layout, and
+  selecting a node by keyboard produces exactly the same inspector state as clicking it.
+
+Everything above respects Settings → General → "Keyboard shortcuts" (default on) — disabling it
+turns off every contextual/global shortcut while leaving ordinary typing, the browser's own
+shortcuts, and the command palette itself untouched. Press `?` anywhere for the full, live list of
+what currently works, grouped by where it applies (the same list is also in Settings → General's
+"Keyboard shortcuts reference" disclosure) — both render from the registry plus one small static
+list of the continuous-navigation keys (`src/lib/keyboard-shortcuts.ts`), never a separately
+maintained copy.
 
 ## A couple of things worth knowing
 

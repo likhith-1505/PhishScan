@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -59,7 +59,7 @@ import { formatDateTime } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
 import { CopyButton } from "@/components/common/copy-button";
 import { usePreferences } from "@/hooks/use-preferences";
-import { useRegisterCommands } from "@/hooks/use-command-registry";
+import { useCommandRegistry, useRegisterCommands } from "@/hooks/use-command-registry";
 import {
   InfrastructureGraph as InfrastructureGraphData,
   InfrastructureNodeType,
@@ -140,6 +140,8 @@ type GraphNodeData = {
   onHighlightedPath?: boolean;
   /** Settings → Graph's "Show node labels" — defaults to `true`; see `GraphCanvasInner`. */
   showLabel?: boolean;
+  /** The keyboard cursor (J/K/arrows) is on this node, but it hasn't been "activated" (Enter) yet — a lighter, dashed treatment distinct from `selected`, never shown together with it. */
+  keyboardFocused?: boolean;
 };
 
 function severityDisplayFor(severity: SignalSeverity | RiskCategory | undefined) {
@@ -178,6 +180,7 @@ const InfraNode = memo(function InfraNode({ data, selected }: NodeProps<GraphNod
         !data.isSubject && isDomainFamily && "border-brand/25",
         selected && !data.isSubject && "border-brand ring-2 ring-brand/30",
         !selected && !data.isSubject && "hover:border-foreground/25",
+        data.keyboardFocused && !selected && "outline-2 outline-dashed outline-brand/70 outline-offset-1",
         changeStatus && `border-l-2 ${CHANGE_STATUS_CLASS[changeStatus].border}`,
         changeStatus === "removed" && "border-dashed",
         data.onHighlightedPath && "ring-2 ring-sky-400/70",
@@ -349,6 +352,41 @@ function buildEdges(graph: InfrastructureGraphData, options: EdgeVisualOptions):
   });
 }
 
+/**
+ * Deterministic keyboard-adjacency helpers — never DOM/render order, always
+ * the graph's own edges sorted by their stable id, so the same graph always
+ * offers the same "next" node regardless of layout or which node happens to
+ * be selected. Kept as plain, pure functions (not hooks) so they're
+ * trivially reusable from the container's key handler without their own
+ * memoization concerns.
+ */
+function sortedTouchingEdges(graph: InfrastructureGraphData, nodeId: string) {
+  return graph.edges.filter((e) => e.source === nodeId || e.target === nodeId).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** ArrowRight: the deterministically-first outgoing neighbour. */
+function firstOutgoingNeighbor(graph: InfrastructureGraphData, nodeId: string): string | null {
+  const candidates = graph.edges.filter((e) => e.source === nodeId).sort((a, b) => a.id.localeCompare(b.id));
+  return candidates[0]?.target ?? null;
+}
+
+/** ArrowLeft: the deterministically-first incoming neighbour. */
+function firstIncomingNeighbor(graph: InfrastructureGraphData, nodeId: string): string | null {
+  const candidates = graph.edges.filter((e) => e.target === nodeId).sort((a, b) => a.id.localeCompare(b.id));
+  return candidates[0]?.source ?? null;
+}
+
+/** ArrowUp/ArrowDown: every neighbour (either direction) in one deterministic, cycling order. */
+function allNeighborsSorted(graph: InfrastructureGraphData, nodeId: string): string[] {
+  const ids = sortedTouchingEdges(graph, nodeId).map((e) => (e.source === nodeId ? e.target : e.source));
+  return [...new Set(ids)];
+}
+
+/** "E": the node's own deterministically-first relationship, for jumping from a node to inspecting one of its edges. */
+function firstEdgeForNode(graph: InfrastructureGraphData, nodeId: string): string | null {
+  return sortedTouchingEdges(graph, nodeId)[0]?.id ?? null;
+}
+
 /** Neighbor count and suspicious-neighbor count for a node, used by the detail panel. */
 function nodeRelationships(graph: InfrastructureGraphData, nodeId: string) {
   const neighborIds = new Set<string>();
@@ -390,6 +428,15 @@ function InspectorRow({ label, value }: { label: string; value: React.ReactNode 
  * every value is either a real field or "Not available".
  */
 function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Opening this panel (by any means — click or keyboard "E") moves focus
+  // to it, and re-focuses whenever which edge it's showing changes, so the
+  // heading is always what a keyboard/screen-reader user lands on next —
+  // never left stranded on whatever was focused before it appeared.
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, [edgeId]);
+
   const edge = graph.edges.find((e) => e.id === edgeId);
   if (!edge) return null;
   const source = graph.nodes.find((n) => n.id === edge.source);
@@ -403,7 +450,11 @@ function EdgeDetailPanel({ graph, edgeId, onClose }: EdgeDetailPanelProps) {
   const certificateRelation = edge.relation === "presents_cert" || edge.relation === "shares_san";
 
   return (
-    <div className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg outline-none"
+    >
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Waypoints className="size-3.5 shrink-0 text-brand" aria-hidden />
@@ -531,6 +582,12 @@ function NodeDetailPanel({
   pathExists,
 }: NodeDetailPanelProps & NodeDetailPanelExtraProps) {
   const { fitView } = useReactFlow();
+  const panelRef = useRef<HTMLDivElement>(null);
+  // See EdgeDetailPanel's identical comment — focus follows to this panel
+  // whenever it opens or the node it's showing changes.
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, [nodeId]);
   const node = graph.nodes.find((n) => n.id === nodeId);
   const { incoming, outgoing } = useMemo(() => nodeConnections(graph, nodeId), [graph, nodeId]);
   const sources = useMemo(() => relationshipSources(graph, nodeId), [graph, nodeId]);
@@ -545,7 +602,11 @@ function NodeDetailPanel({
   }
 
   return (
-    <div className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      className="absolute top-3 right-3 bottom-3 w-72 overflow-y-auto rounded-sm border border-border bg-popover shadow-lg outline-none"
+    >
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Icon className={cn("size-3.5 shrink-0", NODE_TYPE_ICON_CLASS[node.type])} aria-hidden />
@@ -802,7 +863,7 @@ function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetN
       <button
         type="button"
         aria-label="Fit graph to view"
-        title="Fit graph to view"
+        title="Fit graph to view (F)"
         className={buttonClass}
         onClick={() => void fitView({ padding: 0.25, duration: 200 })}
       >
@@ -812,7 +873,7 @@ function GraphControls({ onReset, targetNodeId }: { onReset: () => void; targetN
         <button
           type="button"
           aria-label="Focus target domain"
-          title="Focus target domain"
+          title="Focus target domain (T)"
           className={buttonClass}
           onClick={() => void fitView({ nodes: [{ id: targetNodeId }], padding: 0.6, duration: 300, maxZoom: 1.1 })}
         >
@@ -917,7 +978,14 @@ function GraphCanvasInner({
   const [viewMode, setViewMode] = useState<ViewMode>(graphPreferences.defaultView);
   const [directionFilter, setDirectionFilter] = useState<EdgeDirection>(graphPreferences.defaultDirection);
   const [showPathToTarget, setShowPathToTarget] = useState(false);
+  // The keyboard cursor (J/K/arrows) — distinct from `selectedNodeId`
+  // (Enter/click), which actually opens the inspector. See the graph
+  // container's `handleGraphKeyDown` below.
+  const [keyboardFocusedNodeId, setKeyboardFocusedNodeId] = useState<string | null>(null);
+  const neighborCursorRef = useRef(0);
+  const graphContainerRef = useRef<HTMLDivElement>(null);
   const { fitView } = useReactFlow();
+  const { runIfAvailable } = useCommandRegistry();
 
   // Defends against malformed backend data (dangling edges, duplicate ids)
   // reaching dagre/React Flow — see lib/graph-layout.ts's sanitizeGraph doc.
@@ -1027,10 +1095,17 @@ function GraphCanvasInner({
   );
 
   const nodes = useMemo(
-    () => allNodes.filter((n) => !hiddenNodeTypes.has(n.data.nodeType)),
-    [allNodes, hiddenNodeTypes],
+    () =>
+      allNodes
+        .filter((n) => !hiddenNodeTypes.has(n.data.nodeType))
+        .map((n) => (n.id === keyboardFocusedNodeId ? { ...n, data: { ...n.data, keyboardFocused: true } } : n)),
+    [allNodes, hiddenNodeTypes, keyboardFocusedNodeId],
   );
   const visibleNodeIds = useMemo(() => new Set(nodes.map((n) => n.id)), [nodes]);
+  // The deterministic J/K traversal order — the graph's own node array
+  // (already filtered for hidden types), never React Flow's/the DOM's own
+  // rendering order, which isn't guaranteed stable.
+  const orderedNodeIds = useMemo(() => nodes.map((n) => n.id), [nodes]);
   const edges = useMemo(
     () =>
       allEdges.filter((e) => {
@@ -1061,11 +1136,18 @@ function GraphCanvasInner({
     });
   }, []);
 
+  // A mouse click keeps the keyboard cursor in sync with whatever was just
+  // clicked, and returns DOM focus to the canvas itself — so J/K/arrow
+  // navigation immediately continues from there without requiring a Tab
+  // press first. See the container's `handleGraphKeyDown` below.
   const handleNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
       if (showControls) {
         setSelectedNodeId(node.id);
         setSelectedEdgeId(null);
+        setKeyboardFocusedNodeId(node.id);
+        neighborCursorRef.current = 0;
+        graphContainerRef.current?.focus();
       }
     },
     [showControls],
@@ -1075,6 +1157,7 @@ function GraphCanvasInner({
       if (showControls) {
         setSelectedEdgeId(edge.id);
         setSelectedNodeId(null);
+        graphContainerRef.current?.focus();
       }
     },
     [showControls],
@@ -1088,17 +1171,149 @@ function GraphCanvasInner({
   // every panel/popover in the product already supports, just not
   // previously wired up for the graph's own node/edge inspector (a plain
   // positioned panel, not a Radix dialog, so it doesn't get this for free).
+  // Closing also restores focus to the canvas itself (never left stranded
+  // on a now-unmounted close button) with the keyboard cursor still on
+  // whichever node was just being inspected, so navigation can continue
+  // immediately.
   useEffect(() => {
     if (!showControls || (!selectedNodeId && !selectedEdgeId)) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        if (selectedNodeId) setKeyboardFocusedNodeId(selectedNodeId);
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
+        graphContainerRef.current?.focus();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [showControls, selectedNodeId, selectedEdgeId]);
+
+  // The full keyboard model for the canvas itself — only handled when the
+  // event's real target IS the canvas wrapper (not a nested, already-
+  // interactive control inside an open inspector panel, e.g. its own
+  // View/Direction buttons or "Show connected nodes" link, which keep their
+  // own native keyboard behavior instead of being reinterpreted as graph
+  // navigation). `stopPropagation` on every branch this handles is
+  // deliberate and singular — the one place the graph asserts "graph
+  // context takes priority when the graph has focus" over the global
+  // shortcut dispatcher's own single-key bindings (e.g. digits also used
+  // for workspace-tab jumps) — see `global-shortcuts.tsx`.
+  const handleGraphKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!showControls || event.target !== event.currentTarget) return;
+      // Settings → General → "Keyboard shortcuts" — panning/zooming with
+      // the mouse, and Tab reaching the canvas at all, are untouched either
+      // way; this only gates the J/K/Enter/E/F/T/1-3/arrow layer.
+      if (!preferences.general.keyboardShortcutsEnabled) return;
+      const key = event.key;
+      const lower = key.toLowerCase();
+
+      if (lower === "j" || lower === "k") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (orderedNodeIds.length === 0) return;
+        const currentId = keyboardFocusedNodeId ?? selectedNodeId;
+        const currentIndex = currentId ? orderedNodeIds.indexOf(currentId) : -1;
+        const delta = lower === "j" ? 1 : -1;
+        const nextIndex = currentIndex === -1 ? 0 : (currentIndex + delta + orderedNodeIds.length) % orderedNodeIds.length;
+        neighborCursorRef.current = 0;
+        setKeyboardFocusedNodeId(orderedNodeIds[nextIndex]);
+        return;
+      }
+
+      if (key === "Home" || key === "End") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (orderedNodeIds.length === 0) return;
+        neighborCursorRef.current = 0;
+        setKeyboardFocusedNodeId(key === "Home" ? orderedNodeIds[0] : orderedNodeIds[orderedNodeIds.length - 1]);
+        return;
+      }
+
+      if (key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        const target = keyboardFocusedNodeId ?? orderedNodeIds[0];
+        if (target) {
+          setSelectedNodeId(target);
+          setSelectedEdgeId(null);
+        }
+        return;
+      }
+
+      if (lower === "e") {
+        event.preventDefault();
+        event.stopPropagation();
+        const nodeId = selectedNodeId ?? keyboardFocusedNodeId;
+        if (!nodeId) return;
+        const edgeId = firstEdgeForNode(cleanGraph, nodeId);
+        if (edgeId) {
+          setSelectedEdgeId(edgeId);
+          setSelectedNodeId(null);
+        }
+        return;
+      }
+
+      if (lower === "f") {
+        event.preventDefault();
+        event.stopPropagation();
+        runIfAvailable("fit-graph");
+        return;
+      }
+
+      if (lower === "t") {
+        event.preventDefault();
+        event.stopPropagation();
+        runIfAvailable("target-focus");
+        return;
+      }
+
+      if (key === "1" || key === "2" || key === "3") {
+        event.preventDefault();
+        event.stopPropagation();
+        setViewMode(key === "1" ? "all" : key === "2" ? "focus" : "one-hop");
+        return;
+      }
+
+      if (key === "ArrowRight" || key === "ArrowLeft") {
+        event.preventDefault();
+        event.stopPropagation();
+        const currentId = keyboardFocusedNodeId ?? selectedNodeId ?? orderedNodeIds[0];
+        if (!currentId) return;
+        const next =
+          key === "ArrowRight" ? firstOutgoingNeighbor(cleanGraph, currentId) : firstIncomingNeighbor(cleanGraph, currentId);
+        if (next && visibleNodeIds.has(next)) {
+          neighborCursorRef.current = 0;
+          setKeyboardFocusedNodeId(next);
+        }
+        return;
+      }
+
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        const currentId = keyboardFocusedNodeId ?? selectedNodeId ?? orderedNodeIds[0];
+        if (!currentId) return;
+        const neighbors = allNeighborsSorted(cleanGraph, currentId).filter((id) => visibleNodeIds.has(id));
+        if (neighbors.length === 0) return;
+        const delta = key === "ArrowDown" ? 1 : -1;
+        neighborCursorRef.current = (neighborCursorRef.current + delta + neighbors.length) % neighbors.length;
+        setKeyboardFocusedNodeId(neighbors[neighborCursorRef.current]);
+        return;
+      }
+    },
+    [
+      showControls,
+      preferences.general.keyboardShortcutsEnabled,
+      orderedNodeIds,
+      keyboardFocusedNodeId,
+      selectedNodeId,
+      cleanGraph,
+      visibleNodeIds,
+      runIfAvailable,
+    ],
+  );
   // "Reset view": restores every node/edge, the default layout (already
   // untouched — see above), default camera, and default filters. Never
   // re-runs backend enrichment; purely local visualization state.
@@ -1147,7 +1362,18 @@ function GraphCanvasInner({
   useRegisterCommands(`graph-canvas:${commandScopeId}`, graphCanvasCommands);
 
   return (
-    <div className={cn("relative h-96 w-full overflow-hidden bg-muted/25", className)}>
+    <div
+      ref={graphContainerRef}
+      tabIndex={showControls ? 0 : undefined}
+      onKeyDown={handleGraphKeyDown}
+      aria-label={showControls ? "Infrastructure graph. Press J or K to move between nodes, Enter to inspect." : undefined}
+      role={showControls ? "application" : undefined}
+      className={cn(
+        "relative h-96 w-full overflow-hidden bg-muted/25 outline-none",
+        showControls && "focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-inset",
+        className,
+      )}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -1161,6 +1387,12 @@ function GraphCanvasInner({
         proOptions={{ hideAttribution: true }}
         nodesConnectable={false}
         nodesDraggable={showControls}
+        // This file owns the entire keyboard model for the canvas itself
+        // (see `handleGraphKeyDown`) — React Flow's own default per-node
+        // focus/arrow-key-move behavior would otherwise compete for the
+        // same keys and could reposition a node instead of navigating
+        // selection, so it's disabled here rather than left to collide.
+        nodesFocusable={false}
         edgesFocusable={showControls}
         zoomOnScroll={showControls}
         panOnDrag={showControls}
@@ -1215,7 +1447,11 @@ function GraphCanvasInner({
         <NodeDetailPanel
           graph={cleanGraph}
           nodeId={selectedNodeId}
-          onClose={() => setSelectedNodeId(null)}
+          onClose={() => {
+            setKeyboardFocusedNodeId(selectedNodeId);
+            setSelectedNodeId(null);
+            graphContainerRef.current?.focus();
+          }}
           hasTarget={Boolean(targetNode)}
           viewMode={viewMode}
           onSetViewMode={setViewMode}
@@ -1226,7 +1462,14 @@ function GraphCanvasInner({
           pathExists={Boolean(path)}
         />
       ) : showControls && selectedEdgeId ? (
-        <EdgeDetailPanel graph={cleanGraph} edgeId={selectedEdgeId} onClose={() => setSelectedEdgeId(null)} />
+        <EdgeDetailPanel
+          graph={cleanGraph}
+          edgeId={selectedEdgeId}
+          onClose={() => {
+            setSelectedEdgeId(null);
+            graphContainerRef.current?.focus();
+          }}
+        />
       ) : null}
 
       {showControls ? (

@@ -23,6 +23,18 @@ interface EvidenceListProps {
    */
   graph?: InfrastructureGraph;
   onNavigateToEntity?: (target: EvidenceNavigationTarget) => void;
+  /**
+   * Roving-tabindex wiring for the "rows" variant only — supplied by
+   * `EvidenceExplorer` (via `useRovingList`) so J/K/Home/End/C move through
+   * every evidence row across every finding group as one continuous list.
+   * Every other caller (a finding's own "Supporting evidence") renders
+   * plain, non-interactive rows.
+   */
+  getItemProps?: (index: number) => {
+    isActive: boolean;
+    registerRef: (el: HTMLDivElement | null) => void;
+    onKeyDown: (event: React.KeyboardEvent) => void;
+  };
 }
 
 /** §18: a small, deliberately quiet tag — never competes visually with severity styling. */
@@ -80,30 +92,42 @@ function GraphReferenceAction({
  * evidence's forensic form: source, observed/derived, timestamp, and a
  * graph-navigation action where one genuinely applies.
  */
-export function EvidenceList({ items, variant = "grid", className, graph, onNavigateToEntity }: EvidenceListProps) {
+export function EvidenceList({ items, variant = "grid", className, graph, onNavigateToEntity, getItemProps }: EvidenceListProps) {
   if (variant === "rows") {
     return (
       <dl className={cn("divide-y divide-border", className)}>
-        {items.map((item, index) => (
-          <div key={item.id ?? `${item.type}-${index}`} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-sm text-muted-foreground">{item.label}</dt>
-              <dd className="flex min-w-0 items-center gap-1 font-mono text-sm text-foreground">
-                <span className="truncate">{item.value}</span>
-                <CopyButton value={item.value} label={item.label.toLowerCase()} />
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <ProvenanceTag item={item} />
-                {item.observedAt ? (
-                  <span className="text-technical text-[11px] text-muted-foreground">{formatDateTime(item.observedAt)}</span>
-                ) : null}
+        {items.map((item, index) => {
+          const rovingProps = getItemProps?.(index);
+          return (
+            <div
+              key={item.id ?? `${item.type}-${index}`}
+              ref={rovingProps?.registerRef}
+              tabIndex={rovingProps ? (rovingProps.isActive ? 0 : -1) : undefined}
+              onKeyDown={rovingProps?.onKeyDown}
+              className={cn(
+                "space-y-1.5 rounded-sm py-2.5 outline-none first:pt-0 last:pb-0",
+                rovingProps && "px-2 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+              )}
+            >
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-sm text-muted-foreground">{item.label}</dt>
+                <dd className="flex min-w-0 items-center gap-1 font-mono text-sm text-foreground">
+                  <span className="truncate">{item.value}</span>
+                  <CopyButton value={item.value} label={item.label.toLowerCase()} />
+                </dd>
               </div>
-              <GraphReferenceAction item={item} graph={graph} onNavigateToEntity={onNavigateToEntity} />
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <ProvenanceTag item={item} />
+                  {item.observedAt ? (
+                    <span className="text-technical text-[11px] text-muted-foreground">{formatDateTime(item.observedAt)}</span>
+                  ) : null}
+                </div>
+                <GraphReferenceAction item={item} graph={graph} onNavigateToEntity={onNavigateToEntity} />
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </dl>
     );
   }

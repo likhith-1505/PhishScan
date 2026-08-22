@@ -7,7 +7,7 @@ import { Container } from "@/components/layout/container";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
 import { InvestigationWorkspace } from "@/components/investigation/investigation-workspace";
 import { InvestigationHeader } from "@/components/investigation/investigation-header";
-import { INVESTIGATION_TABS, InvestigationTabBar, InvestigationTab } from "@/components/investigation/investigation-tabs";
+import { INVESTIGATION_TABS, InvestigationTabBar, InvestigationTab, TAB_LABEL } from "@/components/investigation/investigation-tabs";
 import { OverviewTab } from "@/components/investigation/overview-tab";
 import { FindingList } from "@/components/investigation/finding-list";
 import { InfrastructureGraph, GraphFocusRequest } from "@/components/investigation/infrastructure-graph";
@@ -71,6 +71,22 @@ export function InvestigateWorkflow() {
     else params.set("tab", tab);
     const query = params.toString();
     router.replace(`/investigate${query ? `?${query}` : ""}`, { scroll: false });
+  }
+
+  /**
+   * The keyboard/command-palette path to switching tabs: same as
+   * `setActiveTab`, but also moves DOM focus to the newly-active tab
+   * button — clicking a tab (or arrowing within `InvestigationTabBar`)
+   * already keeps focus on the tab strip for free; a shortcut/command
+   * bypasses that button entirely, so this restores the same "focus
+   * follows the active tab" behavior instead of leaving focus stranded
+   * wherever the shortcut happened to fire from.
+   */
+  function setActiveTabWithFocus(tab: InvestigationTab) {
+    setActiveTab(tab);
+    requestAnimationFrame(() => {
+      document.getElementById(`workspace-tab-${tab}`)?.focus();
+    });
   }
 
   // Switching between investigations (a new URL, or opening a different
@@ -139,38 +155,51 @@ export function InvestigateWorkflow() {
     handleSubmit(investigation.url);
   }
 
-  // "Focus graph" and "Generate report" (Settings → General's keyboard
-  // shortcuts, and the command palette) are only ever available while an
-  // investigation is actually open — registering them here, gated on
-  // `investigation`, is what makes the `g`/`r` shortcuts silently do
-  // nothing everywhere else (see `global-shortcuts.tsx`) without a second,
-  // separate "is this route active" check. Both mirror exactly what the
-  // header's own buttons already do — switch tabs, never a hidden extra
-  // action — see `InvestigationHeader`'s `onGenerateReport`.
+  // One "go to tab N" command per workspace tab (digits 1–6, matching the
+  // tab strip's own left-to-right order) plus next/previous — only ever
+  // registered while an investigation is actually open, which is what
+  // makes those digits/[ ] silently do nothing everywhere else (see
+  // `global-shortcuts.tsx`). This is also the single place "jump to the
+  // graph"/"jump to the report tab" exist as commands now — no separate
+  // bespoke "focus-graph"/"generate-report" entries duplicating what a tab
+  // jump already does; the Report tab's own Generate/View/Download
+  // commands (see `report-tab.tsx`) are what actually generates a report.
   const workflowCommands = useMemo(
     () =>
       investigation
         ? [
+            ...INVESTIGATION_TABS.map((tab, index) => ({
+              id: `go-to-tab-${tab}`,
+              label: `Go to ${TAB_LABEL[tab]}`,
+              group: "Workspace",
+              shortcut: String(index + 1),
+              keywords: ["tab", tab],
+              run: () => setActiveTabWithFocus(tab),
+            })),
             {
-              id: "focus-graph",
-              label: "Focus graph",
-              group: "Investigate",
-              shortcut: "G",
-              keywords: ["infrastructure", "graph"],
-              run: () => setActiveTab("infrastructure"),
+              id: "next-tab",
+              label: "Next workspace tab",
+              group: "Workspace",
+              shortcut: "]",
+              run: () => {
+                const index = INVESTIGATION_TABS.indexOf(activeTab);
+                setActiveTabWithFocus(INVESTIGATION_TABS[(index + 1) % INVESTIGATION_TABS.length]);
+              },
             },
             {
-              id: "generate-report",
-              label: "Generate report",
-              group: "Investigate",
-              shortcut: "R",
-              keywords: ["report", "pdf"],
-              run: () => setActiveTab("report"),
+              id: "previous-tab",
+              label: "Previous workspace tab",
+              group: "Workspace",
+              shortcut: "[",
+              run: () => {
+                const index = INVESTIGATION_TABS.indexOf(activeTab);
+                setActiveTabWithFocus(INVESTIGATION_TABS[(index - 1 + INVESTIGATION_TABS.length) % INVESTIGATION_TABS.length]);
+              },
             },
           ]
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [investigation],
+    [investigation, activeTab],
   );
   useRegisterCommands("investigate-workflow", workflowCommands);
 

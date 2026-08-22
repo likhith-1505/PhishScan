@@ -12,6 +12,8 @@ import { CopyButton } from "@/components/common/copy-button";
 import { useInvestigationsList } from "@/hooks/use-investigation";
 import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
 import { usePreferences } from "@/hooks/use-preferences";
+import { useRovingList } from "@/hooks/use-roving-list";
+import { useRegisterCommands } from "@/hooks/use-command-registry";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -84,7 +86,23 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
   const [sortOrder, setSortOrder] = useState<SortOrder>(preferences.investigation.historySort);
   const searchRef = useRef<HTMLInputElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
+  const riskFilterRef = useRef<HTMLSelectElement>(null);
   useSlashToFocus(searchRef);
+
+  const focusFilterCommand = useMemo(
+    () => [
+      {
+        id: "focus-history-filter",
+        label: "Focus verdict filter",
+        group: "Investigation",
+        shortcut: "F",
+        keywords: ["filter", "verdict", "risk"],
+        run: () => riskFilterRef.current?.focus(),
+      },
+    ],
+    [],
+  );
+  useRegisterCommands("investigation-workspace", focusFilterCommand);
 
   // Settings → General's "Default landing behavior": the page itself is
   // unchanged (it always shows both the input and the history together —
@@ -105,6 +123,8 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
     const byRisk = riskFilter === "all" ? byQuery : byQuery.filter((item) => item.verdict === riskFilter);
     return sortItems(byRisk, sortOrder);
   }, [investigations, query, riskFilter, sortOrder]);
+
+  const roving = useRovingList({ itemCount: filtered.length });
 
   return (
     <div>
@@ -156,6 +176,7 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
                 />
               </div>
               <select
+                ref={riskFilterRef}
                 value={riskFilter}
                 onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
                 className="h-8 rounded-sm border border-border bg-card px-2 text-xs text-foreground"
@@ -217,13 +238,16 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
             </div>
           ) : (
             <div className="divide-y divide-border">
-              {filtered.map((item) => {
+              {filtered.map((item, index) => {
                 const risk = item.verdict ? RISK_CATEGORY_DISPLAY[item.verdict] : undefined;
                 return (
                   <Link
                     key={item.id}
+                    ref={roving.registerItem(index)}
+                    tabIndex={index === roving.activeIndex ? 0 : -1}
+                    onKeyDown={(e) => roving.handleKeyDown(e, index)}
                     href={`/investigate?id=${encodeURIComponent(item.id)}`}
-                    className="grid grid-cols-2 items-center gap-2 px-4 py-3 transition-colors hover:bg-muted/40 sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
+                    className="grid grid-cols-2 items-center gap-2 px-4 py-3 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:grid-cols-[1fr_auto_auto_auto_auto] sm:gap-4"
                   >
                     <div className="min-w-0 sm:col-span-1">
                       <p className="text-technical truncate text-sm">{item.targetDomain}</p>

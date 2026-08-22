@@ -16,23 +16,39 @@ interface FindingCardProps {
   /** Supplied when the caller wants each evidence item's "View on graph" action — see evidence-list.tsx. */
   graph?: InfrastructureGraph;
   onNavigateToEntity?: (target: EvidenceNavigationTarget) => void;
+  /** Roving-tabindex wiring from `useRovingList` — only passed by `FindingList`'s J/K/Home/End navigation; every other caller (Overview's teaser, the homepage's example investigation) renders a plain, independently-focusable card. */
+  isActive?: boolean;
+  registerRef?: (el: HTMLButtonElement | null) => void;
+  onKeyDown?: (event: React.KeyboardEvent) => void;
 }
 
 /** A single expandable finding: id, severity, summary, and — when expanded — rationale, recommendation, and evidence. */
-export function FindingCard({ finding, defaultExpanded = false, graph, onNavigateToEntity }: FindingCardProps) {
+export function FindingCard({
+  finding,
+  defaultExpanded = false,
+  graph,
+  onNavigateToEntity,
+  isActive,
+  registerRef,
+  onKeyDown,
+}: FindingCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
   const evidenceCount = finding.evidence.length;
   const severity = FINDING_SEVERITY_DISPLAY[finding.severity];
+  const roving = registerRef !== undefined;
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border">
+    <div className={cn("relative overflow-hidden rounded-md border transition-colors", roving && isActive ? "border-brand/50" : "border-border")}>
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", severity.dotClassName)} />
       <button
         type="button"
+        ref={registerRef}
         onClick={() => setExpanded((v) => !v)}
+        onKeyDown={onKeyDown}
         aria-expanded={expanded}
         aria-controls={panelId}
+        tabIndex={roving ? (isActive ? 0 : -1) : undefined}
         className="flex w-full items-start justify-between gap-4 py-3.5 pr-4 pl-5 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="min-w-0 flex-1 space-y-1.5">
