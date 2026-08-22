@@ -177,13 +177,70 @@ class TestRealCertificateTransparencyProvider:
 
         await client.aclose()
 
-    async def test_not_found_status_returns_empty_result_not_an_error(self) -> None:
-        client = _make_client(lambda request: httpx.Response(404))
+    async def test_a_404_carrying_an_empty_json_array_is_a_real_no_results_answer(self) -> None:
+        """crt.sh answers some query shapes with 404 and a JSON body meaning
+        "nothing logged". That is a successful lookup with a negative result,
+        and must stay distinguishable from an outage."""
+        client = _make_client(
+            lambda request: httpx.Response(404, json=[], headers={"content-type": "application/json"})
+        )
         provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
         assert result.certificate is None
+        assert result.san_names == []
+        assert result.source is not None and result.source.provider == "crt_sh"
+
+        await client.aclose()
+
+    async def test_a_404_carrying_an_html_error_page_is_a_failure(self) -> None:
+        """The case actually observed against the live service: the fronting
+        web server's own Apache 404, which says nothing whatsoever about the
+        domain's certificates. Accepting it as "no certificates found" reported
+        an unreachable provider as a negative finding."""
+        client = _make_client(
+            lambda request: httpx.Response(
+                404,
+                content=b"<!DOCTYPE HTML><html><head><title>404 Not Found</title></head></html>",
+                headers={"content-type": "text/html; charset=iso-8859-1"},
+            )
+        )
+        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+
+        with pytest.raises(ProviderError) as exc_info:
+            await provider.lookup("example.com")
+        assert exc_info.value.code == ProviderErrorCode.CT_UNAVAILABLE
+
+        await client.aclose()
+
+    async def test_a_bodyless_404_is_a_failure(self) -> None:
+        """No body means no evidence either way, so it cannot be reported as a
+        negative finding about the domain."""
+        client = _make_client(lambda request: httpx.Response(404))
+        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+
+        with pytest.raises(ProviderError) as exc_info:
+            await provider.lookup("example.com")
+        assert exc_info.value.code == ProviderErrorCode.CT_UNAVAILABLE
+
+        await client.aclose()
+
+    async def test_a_200_carrying_an_html_error_page_is_a_failure(self) -> None:
+        """Load balancers in front of crt.sh have been seen returning an error
+        page under a 200. Status alone is not evidence the body is usable."""
+        client = _make_client(
+            lambda request: httpx.Response(
+                200,
+                content=b"<html><body>502 Bad Gateway</body></html>",
+                headers={"content-type": "text/html"},
+            )
+        )
+        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+
+        with pytest.raises(ProviderError) as exc_info:
+            await provider.lookup("example.com")
+        assert exc_info.value.code == ProviderErrorCode.CT_INVALID_RESPONSE
 
         await client.aclose()
 

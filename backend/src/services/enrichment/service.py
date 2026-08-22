@@ -14,16 +14,47 @@ import time
 from collections.abc import Coroutine
 from typing import Any
 
-from domain.investigation.diagnostics import ProviderDiagnostic
+from domain.investigation.diagnostics import ProviderDiagnostic, ProviderStatus
 from providers.asn.interface import AsnProvider
 from providers.ct.interface import CertificateTransparencyProvider
 from providers.dns.interface import DnsProvider
 from providers.errors import ProviderError
 from providers.rdap.interface import RdapProvider
+from providers.source import is_simulated_provider
 from providers.tls.interface import TlsCertificateProvider
 from services.enrichment.models import EnrichmentResult
 
 logger = logging.getLogger("phishscan.enrichment")
+
+
+def _record_count(result: object) -> int | None:
+    """How many records a provider result carries, where that is meaningful.
+
+    "The CT log holds no certificate for this domain" and "the CT lookup
+    returned twelve" are both successful lookups, and the only thing that
+    separates them downstream is this number. `None` means the question does
+    not apply to this provider rather than "zero".
+    """
+    for attribute in ("records", "certificates", "san_names"):
+        value = getattr(result, attribute, None)
+        if isinstance(value, list):
+            return len(value)
+    certificate = getattr(result, "certificate", None)
+    if certificate is not None:
+        return 1
+    # A provider whose result is a single object with no list to count (RDAP,
+    # ASN) legitimately has no record count.
+    if hasattr(result, "certificate"):
+        return 0
+    return None
+
+
+def _is_simulated(result: object) -> bool:
+    """Whether a simulator produced this, read from the provider identity that
+    actually returned it — never from configuration."""
+    source = getattr(result, "source", None)
+    provider = getattr(source, "provider", None)
+    return isinstance(provider, str) and is_simulated_provider(provider)
 
 
 class EnrichmentService:
@@ -119,7 +150,7 @@ class EnrichmentService:
             log_extra["error_code"] = exc.code
             logger.warning("enrichment provider failed", extra=log_extra)
             return None, ProviderDiagnostic(
-                provider=provider_name, success=False, duration_ms=duration_ms, error_code=exc.code
+                provider=provider_name, status=ProviderStatus.FAILED, duration_ms=duration_ms, error_code=exc.code
             )
         except Exception:
             duration_ms = round((time.monotonic() - started) * 1000, 1)
@@ -128,11 +159,26 @@ class EnrichmentService:
             log_extra["error_code"] = "unclassified_error"
             logger.warning("enrichment provider failed", extra=log_extra, exc_info=True)
             return None, ProviderDiagnostic(
-                provider=provider_name, success=False, duration_ms=duration_ms, error_code="unclassified_error"
+                provider=provider_name,
+                status=ProviderStatus.FAILED,
+                duration_ms=duration_ms,
+                error_code="unclassified_error",
             )
         else:
             duration_ms = round((time.monotonic() - started) * 1000, 1)
             log_extra["duration_ms"] = duration_ms
             log_extra["success"] = True
+            record_count = _record_count(result)
+            simulated = _is_simulated(result)
+            if simulated:
+                status = ProviderStatus.SIMULATED
+            elif record_count == 0:
+                status = ProviderStatus.EMPTY
+            else:
+                status = ProviderStatus.OK
+            log_extra["provider_status"] = status.value
+            log_extra["record_count"] = record_count
             logger.info("enrichment provider completed", extra=log_extra)
-            return result, ProviderDiagnostic(provider=provider_name, success=True, duration_ms=duration_ms)
+            return result, ProviderDiagnostic(
+                provider=provider_name, status=status, duration_ms=duration_ms, record_count=record_count
+            )

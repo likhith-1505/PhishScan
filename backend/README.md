@@ -388,6 +388,63 @@ formats that string into a DNS query to Team Cymru — it never connects to it. 
 backend renders a page, executes JavaScript, downloads a file, or follows a redirect on the target
 site, in either mode. See "What this build deliberately does not do" below.
 
+### Where fabricated data is allowed to live
+
+There are exactly three places, and nothing else in `src/` may import from
+`mocks/` — `tests/test_no_fixture_leakage.py` walks the import graph and fails
+on the edit that adds a fourth:
+
+| Location | Status | Reachable from a real investigation? |
+| --- | --- | --- |
+| `providers/*/mock.py` | the mock providers themselves | only under `PHISHSCAN_ENRICHMENT_MODE=mock`, and everything they produce is marked `simulated` |
+| `mocks/` | the fixture registry those providers read | same |
+| `services/detection/{semantic,graph}.py` | the unimplemented detectors | yes, in every mode — reported as `isMock: true` on every investigation |
+
+The third is a known, labelled gap in the *assessment* layer, not in
+infrastructure evidence. It is listed in the leakage test explicitly so it
+stays an acknowledged exception rather than a tolerated one.
+
+There is no fallback between these and the real providers. A real provider
+that fails raises; `EnrichmentService` records the failure and the evidence is
+simply absent. No code path substitutes fabricated data for a failed lookup,
+and `test_no_fixture_leakage.py` asserts that no real provider module can even
+import its mock counterpart.
+
+### Provider status
+
+`ProviderDiagnostic.status` distinguishes four outcomes that a boolean could
+not:
+
+| status | meaning |
+| --- | --- |
+| `ok` | ran against the real service and returned data (`recordCount` says how much) |
+| `empty` | ran, and the service genuinely had nothing — a real answer about the domain |
+| `failed` | ran and failed; `errorCode` says how |
+| `simulated` | no provider was contacted, so the timing describes a function call |
+
+`empty` vs `failed` is the one that matters: "this domain has no logged
+certificate" and "the certificate lookup is broken" used to report
+identically, which meant a certificate-less investigation could not be read.
+
+### No conclusion without evidence
+
+Two places used to state a verdict without reference to what had been
+collected, and both now check first:
+
+- **The headline summary.** At zero evidence coverage it says the domain *has
+  not been assessed*, rather than the low-risk wording ("nothing points to
+  malicious intent") that reads as a clean bill of health nobody earned.
+- **The baseline finding.** `FindingEngine` emits `No Corroborating Findings`
+  only when checks actually completed, and names which ones. When no provider
+  returned usable data it emits `Insufficient Evidence` instead, listing the
+  providers that were unavailable.
+
+A domain whose DNS returns nothing and whose registration lookup fails has not
+been cleared of anything. Presenting absence of evidence as evidence of
+absence is the most consequential mistake this product could make, so it is
+tested (`tests/test_investigation_invariants.py::TestNoConclusionWithoutEvidence`)
+rather than left to review.
+
 ### Provenance
 
 Every graph node and edge carries an `EvidenceProvenance` (`domain/infrastructure/provenance.py`):

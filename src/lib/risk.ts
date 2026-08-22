@@ -188,15 +188,31 @@ export const GRAPH_CONTEXT_DISPLAY: Record<GraphContextStrength, GraphContextDis
  * (previously three separate hardcoded copies of the same emerald/red
  * dot+text treatment).
  */
-export const PROVIDER_STATE_DISPLAY: Record<"available" | "unavailable", { label: string; textClassName: string; dotClassName: string }> = {
+export const PROVIDER_STATE_DISPLAY: Record<
+  "available" | "empty" | "unavailable" | "simulated",
+  { label: string; textClassName: string; dotClassName: string }
+> = {
   available: {
     label: "Available",
     textClassName: "text-emerald-600 dark:text-emerald-400",
     dotClassName: "bg-emerald-500",
   },
+  // Deliberately neutral, not red: the provider worked and the honest answer
+  // about this domain is "nothing on record". Colouring it as a failure would
+  // make a normal state look like an outage.
+  empty: {
+    label: "No records",
+    textClassName: "text-muted-foreground",
+    dotClassName: "bg-muted-foreground/50",
+  },
   unavailable: {
     label: "Unavailable",
     textClassName: "text-red-600 dark:text-red-400",
     dotClassName: "bg-red-500",
+  },
+  simulated: {
+    label: "Simulated",
+    textClassName: "text-amber-600 dark:text-amber-400",
+    dotClassName: "bg-amber-500",
   },
 };

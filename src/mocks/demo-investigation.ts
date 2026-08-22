@@ -499,10 +499,13 @@ const demoInvestigationDraft: InvestigationResult = {
   enrichmentProvenance: EnrichmentProvenance.Simulated,
   diagnostics: {
     providers: [
-      { provider: "dns", success: true, durationMs: 62.4 },
-      { provider: "rdap", success: true, durationMs: 118.9 },
-      { provider: "certificate_transparency", success: true, durationMs: 241.3 },
-      { provider: "asn", success: true, durationMs: 54.1 },
+      // `simulated` throughout: this demo contacted nothing, and the timings
+      // beside it are illustrative rather than measured.
+      { provider: "dns", status: "simulated", success: true, durationMs: 62.4, recordCount: 5 },
+      { provider: "rdap", status: "simulated", success: true, durationMs: 118.9, recordCount: 1 },
+      { provider: "certificate_transparency", status: "simulated", success: true, durationMs: 241.3, recordCount: 1 },
+      { provider: "live_tls", status: "simulated", success: true, durationMs: 88.2, recordCount: 1 },
+      { provider: "asn", status: "simulated", success: true, durationMs: 54.1, recordCount: 1 },
     ],
     graphConstructionDurationMs: 18.6,
     totalDurationMs: 495.3,

@@ -43,6 +43,125 @@ def _with_ids(finding_id_value: str, items: list[Evidence]) -> list[Evidence]:
 
 
 class FindingEngine:
+    @staticmethod
+    def _completed_checks(enrichment: EnrichmentResult) -> list[str]:
+        """The checks that genuinely produced something to reason about.
+
+        Read from the provider results themselves, not from a fixed list — a
+        provider that failed contributed no check, however much the summary
+        would like to claim otherwise.
+        """
+        checks: list[str] = []
+        if enrichment.dns and enrichment.dns.records:
+            checks.append("DNS")
+        if enrichment.rdap and enrichment.rdap.registrar:
+            checks.append("registration")
+        if enrichment.live_tls and enrichment.live_tls.certificate:
+            checks.append("live TLS certificate")
+        if enrichment.certificate_transparency and enrichment.certificate_transparency.certificate:
+            checks.append("certificate transparency")
+        if enrichment.asn:
+            checks.append("network ownership")
+        return checks
+
+    def _baseline_finding(self, fid: str, enrichment: EnrichmentResult) -> Finding:
+        """The result when no specific rule fired.
+
+        Two genuinely different situations were previously reported with one
+        reassuring sentence: "checks did not surface a notable pattern". That
+        is a real conclusion when the checks ran and found nothing, and a
+        false one when they could not run at all — a domain whose DNS returns
+        nothing and whose registration lookup fails has not been cleared of
+        anything, and saying otherwise disguises absence of evidence as
+        evidence of absence. The two are now distinct findings, and which one
+        applies is decided by which providers actually returned data.
+        """
+        checks = self._completed_checks(enrichment)
+        failed = [d.provider for d in enrichment.diagnostics if not d.success]
+
+        if not checks:
+            evidence = [
+                Evidence(
+                    type="summary",
+                    label="Checks completed",
+                    value="None — no enrichment provider returned usable data",
+                    source="model",
+                )
+            ]
+            if failed:
+                evidence.append(
+                    Evidence(
+                        type="summary",
+                        label="Providers unavailable",
+                        value=", ".join(sorted(failed)),
+                        source="model",
+                    )
+                )
+            return Finding(
+                id=fid,
+                severity=Severity.LOW,
+                title="Insufficient Evidence",
+                description=(
+                    "No enrichment provider returned usable data for this domain, so no assessment "
+                    "could be made either way."
+                ),
+                evidence=_with_ids(fid, evidence),
+                why_it_matters=(
+                    "This is not a clean result. Nothing was observed about this domain, which is a "
+                    "different situation from having observed it and found nothing of concern."
+                ),
+                recommendation=(
+                    "Re-run the investigation once the unavailable providers recover, and treat the "
+                    "domain as unassessed until then."
+                ),
+            )
+
+        return Finding(
+            id=fid,
+            severity=Severity.LOW,
+            title="No Corroborating Findings",
+            description=(
+                f"{', '.join(checks).capitalize()} checks completed and did not surface a notable "
+                "pattern for this domain."
+            ),
+            evidence=_with_ids(
+                fid,
+                [
+                    Evidence(
+                        type="summary",
+                        label="Checks completed",
+                        # The checks that actually ran, listed by name — not a
+                        # fixed "Semantic, infrastructure, certificate" string
+                        # that stayed the same whether or not any of them did.
+                        value=", ".join(checks),
+                        source="model",
+                    ),
+                    *(
+                        [
+                            Evidence(
+                                type="summary",
+                                label="Providers unavailable",
+                                value=", ".join(sorted(failed)),
+                                source="model",
+                            )
+                        ]
+                        if failed
+                        else []
+                    ),
+                ],
+            ),
+            why_it_matters=(
+                "Absence of findings across the checks that completed reduces likelihood of malicious "
+                "intent, but is not a guarantee of safety"
+                + (
+                    ", and some providers did not respond for this domain."
+                    if failed
+                    else "."
+                )
+            ),
+            recommendation="Standard browsing caution still applies; re-check if the domain's behaviour changes.",
+        )
+
     def generate(
         self,
         url: NormalizedUrl,
@@ -258,27 +377,6 @@ class FindingEngine:
             )
 
         if not findings:
-            fid = next_id()
-            findings.append(
-                Finding(
-                    id=fid,
-                    severity=Severity.LOW,
-                    title="No Corroborating Findings",
-                    description="Semantic, infrastructure, and certificate checks did not surface a notable pattern for this domain.",
-                    evidence=_with_ids(
-                        fid,
-                        [
-                            Evidence(
-                                type="summary",
-                                label="Checks run",
-                                value="Semantic, infrastructure, certificate",
-                                source="model",
-                            )
-                        ],
-                    ),
-                    why_it_matters="Absence of findings reduces likelihood of malicious intent but is not a guarantee of safety.",
-                    recommendation="Standard browsing caution still applies; re-check if the domain's behaviour changes.",
-                )
-            )
+            findings.append(self._baseline_finding(next_id(), enrichment))
 
         return findings

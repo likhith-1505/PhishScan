@@ -190,9 +190,20 @@ class StructuredReasonSchema(_CamelModel):
 
 class ProviderDiagnosticSchema(_CamelModel):
     provider: str
+    # "ok" (ran and returned data) | "empty" (ran, genuinely nothing to
+    # report) | "failed" (`errorCode` says how) | "simulated" (no provider was
+    # contacted). `success` alone could not separate the first two, so a
+    # domain with no logged certificate and a broken certificate lookup
+    # reported identically.
+    status: str
     success: bool
+    """Retained alongside `status` because it is what most callers want, and
+    it is derived from it — never set independently. True for "empty": a
+    lookup that completed and found nothing did not fail."""
+
     duration_ms: float
     error_code: str | None = None
+    record_count: int | None = None
 
 
 class InvestigationDiagnosticsSchema(_CamelModel):
@@ -402,6 +413,8 @@ def _reason(reason: StructuredReason) -> StructuredReasonSchema:
 
 def _provider_diagnostic(diagnostic: ProviderDiagnostic) -> ProviderDiagnosticSchema:
     return ProviderDiagnosticSchema(
+        status=diagnostic.status.value,
+        record_count=diagnostic.record_count,
         provider=diagnostic.provider,
         success=diagnostic.success,
         duration_ms=diagnostic.duration_ms,

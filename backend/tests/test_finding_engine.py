@@ -6,13 +6,18 @@ from domain.findings.enums import Severity
 from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.models import (
     CertificateInfo,
+    DnsRecord,
     InfrastructureEdge,
     InfrastructureGraph,
     InfrastructureNode,
 )
+from domain.investigation.diagnostics import ProviderDiagnostic, ProviderStatus
 from domain.investigation.url import NormalizedUrl
 from domain.models.detection import SemanticSignal, SignalFeature
+from providers.asn.interface import AsnResult
+from providers.dns.interface import DnsLookupResult
 from providers.rdap.interface import RdapResult
+from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
 from services.enrichment.models import EnrichmentResult
 from services.findings.engine import FindingEngine
@@ -54,12 +59,70 @@ def _semantic(*feature_names: str) -> SemanticSignal:
 
 
 class TestFindingEngine:
-    def test_no_evidence_produces_the_fallback_finding(self) -> None:
+    def test_no_provider_data_at_all_reports_insufficient_evidence(self) -> None:
+        """The distinction this rule exists to draw. Nothing was observed, so
+        nothing has been cleared — reporting "checks did not surface a notable
+        pattern" here would present absence of evidence as evidence of
+        absence."""
         findings = FindingEngine().generate(_URL, _empty_enrichment(), _bare_graph(), _semantic())
 
         assert len(findings) == 1
+        assert findings[0].title == "Insufficient Evidence"
         assert findings[0].severity == Severity.LOW
+        checks = next(e for e in findings[0].evidence if e.label == "Checks completed")
+        assert "None" in checks.value
+
+    def test_completed_checks_with_nothing_notable_reports_no_corroborating_findings(self) -> None:
+        """The other branch: providers did return data, and none of the rules
+        fired. That is a real conclusion, and the evidence names the checks
+        that actually ran rather than a fixed list."""
+        enrichment = _empty_enrichment().model_copy(
+            update={
+                "dns": DnsLookupResult(
+                    hostname=_URL.hostname,
+                    records=[DnsRecord(type="A", value="203.0.113.5", ttl=300)],
+                    source=EnrichmentSource(provider="dns_resolver", retrieved_at=_NOW),
+                ),
+                "asn": AsnResult(
+                    ip_address="203.0.113.5",
+                    asn="AS64500",
+                    organization="Example Networks",
+                    source=EnrichmentSource(provider="team_cymru", retrieved_at=_NOW),
+                ),
+            }
+        )
+
+        findings = FindingEngine().generate(_URL, enrichment, _bare_graph(), _semantic())
+
+        assert len(findings) == 1
         assert findings[0].title == "No Corroborating Findings"
+        checks = next(e for e in findings[0].evidence if e.label == "Checks completed")
+        assert checks.value == "DNS, network ownership"
+
+    def test_a_failed_provider_is_named_rather_than_glossed_over(self) -> None:
+        enrichment = _empty_enrichment().model_copy(
+            update={
+                "dns": DnsLookupResult(
+                    hostname=_URL.hostname,
+                    records=[DnsRecord(type="A", value="203.0.113.5", ttl=300)],
+                    source=EnrichmentSource(provider="dns_resolver", retrieved_at=_NOW),
+                ),
+                "diagnostics": [
+                    ProviderDiagnostic(
+                        provider="certificate_transparency",
+                        status=ProviderStatus.FAILED,
+                        duration_ms=1200.0,
+                        error_code="ct_unavailable",
+                    )
+                ],
+            }
+        )
+
+        findings = FindingEngine().generate(_URL, enrichment, _bare_graph(), _semantic())
+
+        unavailable = next(e for e in findings[0].evidence if e.label == "Providers unavailable")
+        assert unavailable.value == "certificate_transparency"
+        assert "did not respond" in findings[0].why_it_matters
 
     def test_brand_lookalike_produces_a_critical_finding_with_evidence(self) -> None:
         findings = FindingEngine().generate(_URL, _empty_enrichment(), _bare_graph(), _semantic("brand_lookalike"))

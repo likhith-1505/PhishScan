@@ -187,10 +187,20 @@ const investigationSummarySchema = z.object({
 
 const providerDiagnosticSchema = z.object({
   provider: z.string(),
+  // `.catch()` so an unrecognised status from a newer backend degrades to
+  // "we cannot characterise this run" rather than to "ok" — failing open here
+  // would reassert exactly the ambiguity this field removes. Records
+  // persisted before the field existed have no status either, and `failed`
+  // would libel them, so the fallback is derived from `success` below.
+  status: z.enum(["ok", "empty", "failed", "simulated"]).optional(),
   success: z.boolean(),
   durationMs: z.number().nonnegative(),
   errorCode: z.string().optional(),
-});
+  recordCount: z.number().nonnegative().optional(),
+}).transform((p) => ({
+  ...p,
+  status: p.status ?? (p.success ? ("ok" as const) : ("failed" as const)),
+}));
 
 const investigationDiagnosticsSchema = z.object({
   providers: z.array(providerDiagnosticSchema),

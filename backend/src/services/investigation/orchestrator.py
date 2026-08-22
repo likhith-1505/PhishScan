@@ -157,6 +157,7 @@ class InvestigationService:
                 enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
             )
 
+            evidence_coverage = self._evidence_coverage(enrichment)
             completed_at = self._clock.now()
             total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
             diagnostics = InvestigationDiagnostics(
@@ -175,13 +176,13 @@ class InvestigationService:
                 risk_category=risk_category,
                 risk_score=fusion.risk_score,
                 model_confidence=fusion.confidence,
-                evidence_coverage=self._evidence_coverage(enrichment),
+                evidence_coverage=evidence_coverage,
                 semantic_score=semantic_signal.score,
                 graph_signal=graph_signal.score,
                 graph_context_strength=context.strength,
                 submitted_at=submitted_at,
                 completed_at=completed_at,
-                summary=self._summary_text(normalized.hostname, risk_category),
+                summary=self._summary_text(normalized.hostname, risk_category, evidence_coverage),
                 infrastructure=infrastructure_summary,
                 findings=findings,
                 semantic_signals=semantic_signals,
@@ -433,7 +434,23 @@ class InvestigationService:
             coverage += 20
         return coverage
 
-    def _summary_text(self, hostname: str, risk_category: RiskCategory) -> str:
+    def _summary_text(self, hostname: str, risk_category: RiskCategory, evidence_coverage: float) -> str:
+        """The one-line verdict shown at the top of an investigation.
+
+        Every branch below states a conclusion about the domain, and a
+        conclusion needs something to have been observed. With no evidence at
+        all, the low-risk wordings ("nothing points to malicious intent",
+        "was not associated with risk indicators") read as a clean bill of
+        health that was never actually earned — the providers simply did not
+        answer. That reassurance is the most consequential thing this product
+        can get wrong, so zero coverage short-circuits ahead of the risk
+        category entirely.
+        """
+        if evidence_coverage <= 0:
+            return (
+                f"No infrastructure evidence could be collected for {hostname}, so it has not been "
+                "assessed. This is not a clean result — see provider status for what was unavailable."
+            )
         if risk_category == RiskCategory.CRITICAL:
             return (
                 f"{hostname} exhibits strong, corroborated indicators of active phishing infrastructure, "

@@ -263,11 +263,26 @@ export interface InvestigationSummary {
 }
 
 /** One enrichment provider call's real, measured outcome — see backend/src/services/enrichment/service.py's `_safe_call`. */
+/**
+ * What actually happened on one provider call.
+ *
+ * `success` alone could not separate "ran and found nothing" from "ran and
+ * returned data", so a domain with no logged certificate and a broken
+ * certificate lookup reported identically. `simulated` means no provider was
+ * contacted at all, which makes the sub-millisecond timings alongside it
+ * describe a function call rather than a round-trip.
+ */
+export type ProviderRunStatus = "ok" | "empty" | "failed" | "simulated";
+
 export interface ProviderDiagnostic {
   provider: string;
+  status: ProviderRunStatus;
+  /** Derived from `status`, never set independently. True for `"empty"`: a lookup that completed and found nothing did not fail. */
   success: boolean;
   durationMs: number;
   errorCode?: string;
+  /** How many records the provider returned, where that is a meaningful question (certificates from a CT log, DNS records). Absent where it is not. */
+  recordCount?: number;
 }
 
 /**

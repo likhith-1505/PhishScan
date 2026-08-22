@@ -5,6 +5,7 @@ import {
   InvestigationDiagnostics,
   InvestigationResult,
   ProviderDiagnostic,
+  ProviderRunStatus,
 } from "@/types/investigation";
 import { sourceLabel } from "@/lib/evidence-source";
 
@@ -64,22 +65,61 @@ export function findingSupportMatrix(investigation: InvestigationResult): Findin
   }));
 }
 
-export type ProviderState = "available" | "unavailable";
+export type ProviderState = "available" | "empty" | "unavailable" | "simulated";
 
 export interface ProviderAvailability {
   provider: string;
   label: string;
   state: ProviderState;
+  /** A short, honest phrase for what happened — "12 certificates", "No certificates found", "Request timed out". Never a guess. */
+  detail?: string;
   durationMs?: number;
   errorCode?: string;
 }
 
-/** §12: real per-provider outcomes only — a provider is either `available` (it succeeded) or `unavailable` (it failed); never an invented "partial" state at the provider level. */
+const PROVIDER_STATE_BY_RUN_STATUS: Record<ProviderRunStatus, ProviderState> = {
+  ok: "available",
+  empty: "empty",
+  failed: "unavailable",
+  simulated: "simulated",
+};
+
+/** Turns an error code into something readable without inventing a cause it doesn't state. */
+function failureDetail(errorCode: string | undefined): string {
+  if (!errorCode) return "Request failed";
+  if (errorCode.endsWith("_timeout")) return "Request timed out";
+  if (errorCode.endsWith("_unavailable")) return "Service unavailable";
+  if (errorCode.endsWith("_invalid_response")) return "Unreadable response";
+  if (errorCode.endsWith("_not_found")) return "No record found";
+  if (errorCode === "tls_no_public_address") return "Refused: non-public address";
+  return "Request failed";
+}
+
+function providerDetail(p: ProviderDiagnostic): string | undefined {
+  switch (p.status) {
+    case "failed":
+      return failureDetail(p.errorCode);
+    case "empty":
+      return "No records returned";
+    case "simulated":
+      return "Simulated — no provider contacted";
+    case "ok":
+      return p.recordCount !== undefined ? `${p.recordCount} record${p.recordCount === 1 ? "" : "s"}` : undefined;
+  }
+}
+
+/**
+ * Real per-provider outcomes only, one row per call the backend actually
+ * made. Four states rather than two: "ran and found nothing" is a real
+ * answer about the domain and must not read as an outage, and a simulated
+ * run must not read as either.
+ */
 export function providerAvailability(diagnostics: InvestigationDiagnostics): ProviderAvailability[] {
   return diagnostics.providers.map((p: ProviderDiagnostic) => ({
     provider: p.provider,
     label: sourceLabel(p.provider),
-    state: p.success ? "available" : "unavailable",
+    state: PROVIDER_STATE_BY_RUN_STATUS[p.status],
+    detail: providerDetail(p),
     durationMs: p.durationMs,
     errorCode: p.errorCode,
   }));

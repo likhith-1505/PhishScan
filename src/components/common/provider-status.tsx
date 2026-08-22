@@ -2,7 +2,7 @@ import { PROVIDER_STATE_DISPLAY } from "@/lib/risk";
 import { cn } from "@/lib/utils";
 
 interface ProviderStatusProps {
-  state: "available" | "unavailable";
+  state: "available" | "empty" | "unavailable" | "simulated";
   label: string;
   /** "dot" — just the colored dot + label, for a dense inline list (Overview's teaser). "text" — the dot plus the Available/Unavailable word instead of the provider name (Assessment tab). */
   variant?: "dot" | "text";

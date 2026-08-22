@@ -26,12 +26,19 @@ services:
       # volume below, so they survive a container restart.
       PHISHSCAN_PERSISTENCE: sqlite
       PHISHSCAN_PERSISTENCE_PATH: /app/var/phishscan.db
-      # "mock" (the default) fabricates DNS/RDAP/certificate/ASN data. It is
-      # deterministic and offline, which makes it right for demos and CI —
-      # but the infrastructure it shows is NOT real. Set this to "real" to
-      # run live DNS, RDAP, crt.sh and Team Cymru lookups against the
-      # submitted domain. See backend/README.md's "Enrichment" section.
-      PHISHSCAN_ENRICHMENT_MODE: ${PHISHSCAN_ENRICHMENT_MODE:-mock}
+      # "real" is the default *here* even though the library default is
+      # "mock": bringing up the full stack is the act of running the product,
+      # and a running product should investigate real infrastructure. Under
+      # "mock" every DNS, registration, certificate and ASN fact is
+      # fabricated — deterministic and offline, which is right for CI and for
+      # a demo, and wrong for anything you intend to believe. Investigations
+      # label which one they came from (`enrichmentProvenance`), and
+      # GET /api/v1/health reports the active mode.
+      #
+      #   PHISHSCAN_ENRICHMENT_MODE=mock podman-compose up   # offline demo
+      #
+      # See backend/README.md's "Enrichment" section.
+      PHISHSCAN_ENRICHMENT_MODE: ${PHISHSCAN_ENRICHMENT_MODE:-real}
     volumes:
       - phishscan-data:/app/var
     healthcheck:

@@ -852,7 +852,7 @@ export function generateMockInvestigation(rawUrl: string): InvestigationResult {
     // Every field in this generator is fabricated, so the evidence can
     // never be reported as observed — see `EnrichmentProvenance`.
     enrichmentProvenance: EnrichmentProvenance.Simulated,
-    diagnostics: buildDiagnostics(seed, infrastructureGraph),
+    diagnostics: buildDiagnostics(seed, infrastructureGraph, profile),
   };
 
   return result;
@@ -882,13 +882,29 @@ function buildEvidenceCoverage(profile: DomainProfile): number {
  * equivalent. `modelLatencyStatus` stays honestly `"not_deployed"` even in
  * mock mode — no build of this product has a real detection model wired in.
  */
-function buildDiagnostics(seed: number, graph: InfrastructureGraph): InvestigationDiagnostics {
-  const providerNames = ["dns", "rdap", "certificate_transparency", "asn"] as const;
+function buildDiagnostics(seed: number, graph: InfrastructureGraph, profile: DomainProfile): InvestigationDiagnostics {
+  const { fixture } = profile;
+  // Counted from the fixture this investigation actually used, so the record
+  // counts the UI shows match the records it shows.
+  const recordCounts: Record<string, number> = {
+    dns: fixture.ipAddresses.length + fixture.nameservers.length + fixture.mailHosts.length + fixture.txtRecords.length,
+    rdap: 1,
+    certificate_transparency: 1,
+    live_tls: 1,
+    asn: fixture.ipAddresses.length > 0 ? 1 : 0,
+  };
+  const providerNames = ["dns", "rdap", "certificate_transparency", "live_tls", "asn"] as const;
   return {
     providers: providerNames.map((provider, index) => ({
       provider,
+      // `simulated`, never `ok`: nothing was contacted, so the timing beside
+      // it describes a function call rather than a provider round-trip.
+      // Claiming `ok` here is what made a client-side generator's output
+      // indistinguishable from a real enrichment run.
+      status: "simulated" as const,
       success: true,
       durationMs: 8 + ((seed >> (index * 3)) % 140),
+      recordCount: recordCounts[provider],
     })),
     graphConstructionDurationMs: 1 + (seed % 6),
     totalDurationMs: 60 + (seed % 220),

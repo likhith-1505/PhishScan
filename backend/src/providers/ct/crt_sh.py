@@ -140,26 +140,65 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
             },
         )
 
-        if response.status_code == 404:
-            # crt.sh's convention for "no certificates found" on some query shapes.
-            return CertificateTransparencyResult(
-                hostname=hostname,
-                certificate=None,
-                related_domains=[],
-                san_names=[],
-                source=EnrichmentSource(provider="crt_sh", retrieved_at=self._clock.now()),
+        content_type = response.headers.get("content-type", "")
+        logger.info(
+            "crt.sh response received",
+            extra={
+                "hostname": hostname,
+                "ct_status": response.status_code,
+                "ct_content_type": content_type,
+                "ct_response_bytes": len(response.content),
+                "ct_duration_ms": duration_ms,
+            },
+        )
+
+        # The decision is made on the *body*, not the status alone.
+        #
+        # This used to accept any 404 as crt.sh's "no certificates found"
+        # convention and return a successful empty result. crt.sh does answer
+        # some query shapes that way, so the intent was sound — but the 404s
+        # actually observed here come from the fronting web server and carry an
+        # Apache HTML error page, which was being reported as "we looked and
+        # this domain has no logged certificate". That is a materially
+        # different claim from "we never got an answer", and an analyst reading
+        # a certificate-less investigation needs to know which one it is.
+        #
+        # So a 404 is still accepted, but only when it carries a JSON array
+        # that genuinely says "nothing found". An HTML error page under any
+        # status is a failure.
+        is_json = "json" in content_type.lower() if content_type else False
+        parsed_body: Any = None
+        if is_json:
+            try:
+                parsed_body = response.json()
+            except ValueError as exc:
+                raise ProviderError(
+                    ProviderErrorCode.CT_INVALID_RESPONSE, "crt.sh returned a non-JSON response"
+                ) from exc
+
+        if not isinstance(parsed_body, list):
+            if response.status_code != 200:
+                raise ProviderError(
+                    ProviderErrorCode.CT_UNAVAILABLE, f"crt.sh returned HTTP {response.status_code}"
+                )
+            raise ProviderError(
+                ProviderErrorCode.CT_INVALID_RESPONSE,
+                f"crt.sh returned content-type '{content_type or "unset"}' rather than a JSON array",
             )
-        if response.status_code != 200:
-            raise ProviderError(ProviderErrorCode.CT_UNAVAILABLE, f"crt.sh returned HTTP {response.status_code}")
 
-        try:
-            records = response.json()
-        except ValueError as exc:
-            raise ProviderError(ProviderErrorCode.CT_INVALID_RESPONSE, "crt.sh returned a non-JSON response") from exc
-        if not isinstance(records, list):
-            raise ProviderError(ProviderErrorCode.CT_INVALID_RESPONSE, "crt.sh response was not a JSON array")
+        records = parsed_body
 
-        return self._parse(hostname, records)
+        result = self._parse(hostname, records)
+        logger.info(
+            "crt.sh response parsed",
+            extra={
+                "hostname": hostname,
+                "ct_raw_record_count": len(records),
+                "ct_san_count": len(result.san_names),
+                "ct_certificate_selected": result.certificate is not None,
+            },
+        )
+        return result
 
     async def _fetch(self, url: str) -> RetryOutcome:
         try:

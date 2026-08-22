@@ -6,8 +6,9 @@ import { ChevronsUpDown, Cpu } from "lucide-react";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
 import { ProviderStatus } from "@/components/common/provider-status";
+import { providerAvailability } from "@/lib/evidence-view";
+import { NOT_AVAILABLE } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { sourceLabel } from "@/lib/evidence-source";
 import { EnrichmentProvenance, InvestigationDiagnostics } from "@/types/investigation";
 
 interface DiagnosticsPanelProps {
@@ -28,6 +29,7 @@ export function DiagnosticsPanel({ diagnostics, enrichmentProvenance }: Diagnost
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const simulated = enrichmentProvenance === EnrichmentProvenance.Simulated;
+  const providers = providerAvailability(diagnostics);
 
   return (
     <div className="rounded-lg border border-border bg-surface-1 p-6">
@@ -77,16 +79,25 @@ export function DiagnosticsPanel({ diagnostics, enrichmentProvenance }: Diagnost
 
             <p className="text-metadata">Enrichment latency</p>
             <dl className="mt-2 divide-y divide-border">
-              {diagnostics.providers.map((provider) => (
+              {providers.map((provider) => (
                 <div key={provider.provider} className="flex items-center justify-between gap-4 py-2">
-                  <dt>
+                  <dt className="min-w-0">
                     <ProviderStatus
-                      state={provider.success ? "available" : "unavailable"}
-                      label={sourceLabel(provider.provider)}
+                      state={provider.state}
+                      label={provider.label}
                       labelClassName="text-sm text-foreground"
                     />
+                    {/* What happened, in the provider's own terms: "12 records",
+                        "No records returned", "Service unavailable". Latency
+                        alone cannot distinguish a lookup that found nothing
+                        from one that never completed. */}
+                    {provider.detail ? (
+                      <p className="mt-0.5 pl-3 text-[11px] text-muted-foreground">{provider.detail}</p>
+                    ) : null}
                   </dt>
-                  <dd className="text-technical text-sm text-foreground">{provider.durationMs.toFixed(1)} ms</dd>
+                  <dd className="text-technical shrink-0 text-sm text-foreground">
+                    {provider.durationMs?.toFixed(1) ?? NOT_AVAILABLE} ms
+                  </dd>
                 </div>
               ))}
               <div className="flex items-center justify-between gap-4 py-2">

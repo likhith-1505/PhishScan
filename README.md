@@ -63,14 +63,25 @@ Then open [http://localhost:3000](http://localhost:3000).
 - `npm run start` — serve that build
 - `npm run lint` — ESLint
 
-To run against the real backend instead of the built-in mock, start the backend (see
-[`backend/README.md`](backend/README.md)) and point the frontend at it via
-`NEXT_PUBLIC_API_BASE_URL` — copy `.env.example` to `.env.local`:
+The frontend needs a data source, and there are exactly two — chosen
+explicitly, never by default:
 
 ```bash
 cp .env.example .env.local   # sets NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 npm run dev
 ```
+
+| Configuration | Engine | Data |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` set | that backend | whatever the backend observed; failures surface as errors |
+| `NEXT_PUBLIC_DEMO_MODE=true` | client-side generator | simulated, and labelled as such throughout |
+| neither | none | the app reports that no backend is configured and produces nothing |
+
+The third row used to be the second: an unset API URL silently selected the
+generator, so a misconfigured deployment produced fabricated investigations
+indistinguishable from real ones. Demo data is now something you ask for,
+never something you fall into. The shell's engine readout shows which of the
+three is active.
 
 `NEXT_PUBLIC_API_BASE_URL` is read at **build time**, not at container/server start — it's inlined
 into the client bundle, since the investigation request is made from the browser. Rebuild after

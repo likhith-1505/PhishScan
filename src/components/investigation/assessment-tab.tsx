@@ -102,6 +102,7 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
             <div key={p.provider} className="rounded-md border border-border px-3 py-2.5">
               <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{p.label}</p>
               <ProviderStatus state={p.state} label={p.label} variant="text" className="mt-1" />
+              {p.detail ? <p className="mt-0.5 text-[11px] text-muted-foreground">{p.detail}</p> : null}
               {typeof p.durationMs === "number" ? (
                 <p className="text-technical mt-0.5 text-[11px] text-muted-foreground">{p.durationMs.toFixed(0)} ms</p>
               ) : null}
