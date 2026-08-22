@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/common/section-header";
 import { Divider } from "@/components/common/divider";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
+import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
 import { GraphContextStrength, InfrastructureGraph } from "@/types/investigation";
@@ -65,14 +66,14 @@ export function ModelEvidence({
       <div className="mt-5 grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="pb-4 sm:px-6 sm:pb-0 first:sm:pl-0">
           <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {Math.round(semanticScore)}%
+            {formatPercent(semanticScore)}
           </p>
           <p className="mt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Semantic signal</p>
           <SignalSegments value={semanticScore} />
         </div>
         <div className="py-4 sm:px-6 sm:py-0">
           <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {Math.round(graphSignal)}%
+            {formatPercent(graphSignal)}
           </p>
           <p className="mt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Infrastructure signal

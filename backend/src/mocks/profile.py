@@ -100,8 +100,3 @@ def build_domain_profile(hostname: str) -> DomainMockProfile:
 def mock_ip_for(hostname: str) -> str:
     rng = rng_for(f"ip:{hostname}")
     return f"{rng.randint(10, 209)}.{rng.randint(10, 99)}.{rng.randint(1, 250)}.{rng.randint(1, 254)}"
-
-
-def mock_asn_for(hostname: str) -> str:
-    seed = seed_for(f"asn:{hostname}")
-    return f"AS{20000 + (seed % 45000)}"

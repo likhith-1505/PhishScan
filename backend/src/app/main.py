@@ -1,7 +1,7 @@
 """FastAPI application factory — the composition root for the HTTP layer.
 
-Run locally with `uvicorn app.main:app --reload` (from `backend/src`, or
-`backend/run.py`, see the README). Nothing in this module knows how an
+Run locally with `uvicorn app.main:app --app-dir src --reload` from
+`backend/` (see the README). Nothing in this module knows how an
 investigation is actually carried out — see `app/dependencies.py` for
 where the pipeline is wired together, and
 `services/investigation/orchestrator.py` for the pipeline itself.

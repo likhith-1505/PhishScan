@@ -1,4 +1,5 @@
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
+import { NOT_AVAILABLE } from "@/lib/format";
 import { SEVERITY_ORDER } from "@/types/investigation";
 import {
   Classification,
@@ -308,7 +309,7 @@ export function buildReportText(report: SecurityReport): string {
     "TECHNICAL EVIDENCE",
     ...report.technicalEvidence.flatMap((section) => [
       section.heading.toUpperCase(),
-      ...section.rows.map((r) => `  ${r.label}: ${r.value ?? "Not available"}`),
+      ...section.rows.map((r) => `  ${r.label}: ${r.value ?? NOT_AVAILABLE}`),
       "",
     ]),
     "EVIDENCE SOURCES",

@@ -12,8 +12,6 @@ export const investigationUrlSchema = z
   .transform((value) => (/^[a-zA-Z]+:\/\//.test(value) ? value : `https://${value}`))
   .pipe(z.string().url("Enter a valid URL, e.g. https://example.com/login."));
 
-export type InvestigationUrlInput = z.infer<typeof investigationUrlSchema>;
-
 export function parseInvestigationUrl(value: string):
   | { success: true; url: string }
   | { success: false; error: string } {

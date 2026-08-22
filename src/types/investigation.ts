@@ -10,9 +10,6 @@
  * The overall risk category derived from a URL's risk score, ordered from
  * least to most severe. This is a UI presentation bucket, not a claim of a
  * scientifically validated threshold.
- *
- * Numeric severity ordering is derived from this array, not hard-coded
- * elsewhere, so keep the order authoritative.
  */
 export enum RiskCategory {
   Low = "low",
@@ -21,15 +18,6 @@ export enum RiskCategory {
   HighRisk = "high_risk",
   Critical = "critical",
 }
-
-/** Authoritative severity ordering, least to most severe. */
-export const RISK_CATEGORY_ORDER: readonly RiskCategory[] = [
-  RiskCategory.Low,
-  RiskCategory.Guarded,
-  RiskCategory.Suspicious,
-  RiskCategory.HighRisk,
-  RiskCategory.Critical,
-] as const;
 
 /**
  * The model's high-level classification of the URL. This is distinct from

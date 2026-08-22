@@ -55,7 +55,7 @@ import {
   relationshipSources,
   shortestObservedPath,
 } from "@/lib/graph-relationships";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, NOT_AVAILABLE } from "@/lib/format";
 import { sourceLabel } from "@/lib/evidence-source";
 import { findingsForNode, evidenceForRelationship } from "@/lib/evidence-view";
 import { CopyButton } from "@/components/common/copy-button";
@@ -419,7 +419,7 @@ function InspectorRow({ label, value }: { label: string; value: React.ReactNode 
     <div className="py-2.5">
       <dt className="text-[11px] text-muted-foreground uppercase">{label}</dt>
       <dd className={cn("mt-0.5 text-foreground", value === undefined && "text-muted-foreground italic")}>
-        {value ?? "Not available"}
+        {value ?? NOT_AVAILABLE}
       </dd>
     </div>
   );
@@ -527,7 +527,7 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
               <dt className="text-[11px] text-muted-foreground">Certificate ID</dt>
               <dd className="flex min-w-0 items-center gap-1">
                 <span className={cn("text-technical truncate text-xs", certificateNode.certificateId ? "text-foreground" : "text-muted-foreground italic")}>
-                  {certificateNode.certificateId ?? "Not available"}
+                  {certificateNode.certificateId ?? NOT_AVAILABLE}
                 </span>
                 {certificateNode.certificateId ? (
                   <CopyButton value={certificateNode.certificateId} label="certificate ID" />
@@ -537,7 +537,7 @@ function EdgeDetailPanel({ graph, edgeId, onClose, findings }: EdgeDetailPanelPr
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-[11px] text-muted-foreground">SAN count</dt>
               <dd className={cn("text-technical text-xs", certificateNode.sanCount !== undefined ? "text-foreground" : "text-muted-foreground italic")}>
-                {certificateNode.sanCount ?? "Not available"}
+                {certificateNode.sanCount ?? NOT_AVAILABLE}
               </dd>
             </div>
           </dl>
@@ -693,13 +693,13 @@ function NodeDetailPanel({
             <span className="text-muted-foreground">
               First seen:{" "}
               <span className={cn("text-technical", node.firstSeen ? "text-foreground" : "italic")}>
-                {node.firstSeen ? formatDateTime(node.firstSeen) : "Not available"}
+                {node.firstSeen ? formatDateTime(node.firstSeen) : NOT_AVAILABLE}
               </span>
             </span>
             <span className="text-muted-foreground">
               Last seen:{" "}
               <span className={cn("text-technical", node.lastSeen ? "text-foreground" : "italic")}>
-                {node.lastSeen ? formatDateTime(node.lastSeen) : "Not available"}
+                {node.lastSeen ? formatDateTime(node.lastSeen) : NOT_AVAILABLE}
               </span>
             </span>
           </dd>
@@ -729,7 +729,7 @@ function NodeDetailPanel({
               ? sources.map((s) => sourceLabel(s)).join(", ")
               : node.evidenceSource
                 ? sourceLabel(node.evidenceSource)
-                : "Not available"}
+                : NOT_AVAILABLE}
           </dd>
         </div>
       </dl>

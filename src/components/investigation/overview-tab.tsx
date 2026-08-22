@@ -12,6 +12,7 @@ import { RiskBreakdown } from "@/components/investigation/risk-breakdown";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { ProviderStatus } from "@/components/common/provider-status";
 import { allEvidence, providerAvailability } from "@/lib/evidence-view";
+import { formatPercent } from "@/lib/format";
 import { SEVERITY_ORDER } from "@/types/investigation";
 import { InvestigationResult } from "@/types/investigation";
 
@@ -160,7 +161,7 @@ export function OverviewTab({
             </div>
             <div>
               <p className="text-metadata">Evidence coverage</p>
-              <p className="text-technical mt-1 text-2xl">{Math.round(investigation.evidenceCoverage)}%</p>
+              <p className="text-technical mt-1 text-2xl">{formatPercent(investigation.evidenceCoverage)}</p>
             </div>
           </div>
           <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">

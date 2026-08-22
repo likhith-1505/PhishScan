@@ -15,6 +15,7 @@ import {
   providerAvailability,
 } from "@/lib/evidence-view";
 import { sourceLabel } from "@/lib/evidence-source";
+import { formatPercent } from "@/lib/format";
 import { InvestigationResult } from "@/types/investigation";
 
 interface AssessmentTabProps {
@@ -90,7 +91,7 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
           icon={<Database className="size-4" aria-hidden />}
         />
         <div className="mt-4 flex items-center gap-3">
-          <p className="text-technical text-3xl text-foreground">{Math.round(investigation.evidenceCoverage)}%</p>
+          <p className="text-technical text-3xl text-foreground">{formatPercent(investigation.evidenceCoverage)}</p>
           <p className="max-w-md text-xs text-muted-foreground">
             The share of enrichment sources that returned usable data for this investigation. Component-level
             availability below shows exactly which sources succeeded.

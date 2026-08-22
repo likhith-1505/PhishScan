@@ -17,7 +17,7 @@ import { ModelStatusBadge } from "@/components/investigation/model-status-badge"
 import { FindingCard } from "@/components/investigation/finding-card";
 import { InfrastructureGraph } from "@/components/investigation/infrastructure-graph";
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, NOT_AVAILABLE } from "@/lib/format";
 import { useReport, useDownloadReport } from "@/hooks/use-investigation";
 import { ModelStatus, SEVERITY_ORDER } from "@/types/investigation";
 
@@ -188,7 +188,7 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
                               : "text-technical text-right text-xs break-all"
                         }
                       >
-                        {row.value ?? "Not available"}
+                        {row.value ?? NOT_AVAILABLE}
                       </dd>
                     </div>
                   );

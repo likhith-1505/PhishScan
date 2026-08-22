@@ -1509,8 +1509,6 @@ All settings are environment variables prefixed `PHISHSCAN_` (see `.env.example`
 | Variable                          | Default                | Notes |
 |-----------------------------------|-------------------------|-------|
 | `PHISHSCAN_ENVIRONMENT`           | `development`           | `development` / `test` / `production` |
-| `PHISHSCAN_API_HOST`              | `0.0.0.0`                | |
-| `PHISHSCAN_API_PORT`              | `8000`                  | |
 | `PHISHSCAN_LOG_LEVEL`             | `INFO`                  | |
 | `PHISHSCAN_CORS_ORIGINS`          | `http://localhost:3000,http://127.0.0.1:3000` | comma-separated |
 | `PHISHSCAN_ENRICHMENT_MODE`       | `mock`                  | `mock` or `real` — see "Enrichment" above |

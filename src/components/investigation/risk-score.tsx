@@ -1,3 +1,4 @@
+import { formatPercent, formatScore } from "@/lib/format";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { cn } from "@/lib/utils";
 import { RiskCategory } from "@/types/investigation";
@@ -16,7 +17,7 @@ function CompactStat({ label, value }: { label: string; value: number }) {
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
-        <p className="font-mono text-sm font-medium text-foreground">{Math.round(value)}%</p>
+        <p className="font-mono text-sm font-medium text-foreground">{formatPercent(value)}</p>
       </div>
       <div
         role="meter"
@@ -45,7 +46,7 @@ export function RiskScore({ riskScore, riskCategory, confidence, evidenceCoverag
       <div>
         <div className="flex items-baseline gap-1.5">
           <span className="text-6xl font-semibold tracking-tight tabular-nums text-foreground">
-            {Math.round(riskScore)}
+            {formatScore(riskScore)}
           </span>
           <span className="text-lg font-medium text-muted-foreground">/100</span>
         </div>

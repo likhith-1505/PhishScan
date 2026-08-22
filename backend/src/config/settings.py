@@ -22,8 +22,6 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "test", "production"] = "development"
-    api_host: str = "0.0.0.0"
-    api_port: int = 8000
     log_level: str = "INFO"
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -60,10 +58,6 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
-
-    @property
-    def is_production(self) -> bool:
-        return self.environment == "production"
 
 
 @lru_cache

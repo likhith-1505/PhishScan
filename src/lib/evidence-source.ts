@@ -1,3 +1,5 @@
+import { NOT_AVAILABLE } from "@/lib/format";
+
 /**
  * The single, canonical mapping from an internal evidence/provenance source
  * identifier to its display label. Internal ids stay stable (never a
@@ -20,7 +22,7 @@ export const SOURCE_LABEL: Record<string, string> = {
 
 /** Falls back to the raw id (never blank) for a source this mapping doesn't know about yet — visible drift, not a silent gap. */
 export function sourceLabel(source: string | undefined | null): string {
-  if (!source) return "Not available";
+  if (!source) return NOT_AVAILABLE;
   return SOURCE_LABEL[source] ?? source;
 }
 
