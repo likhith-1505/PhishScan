@@ -435,6 +435,14 @@ class GraphBuilder:
                     "expires_at": cert.valid_to.isoformat(),
                     "serial_number": cert.serial_number,
                     "is_self_signed": cert.is_self_signed,
+                    # Two observations that "a certificate was obtained" does
+                    # not imply: whether it actually covers the investigated
+                    # hostname (RFC 6125), and where the observation instant
+                    # fell in its validity window. Recorded on the node so the
+                    # judgment is traceable to the observation that produced
+                    # it, rather than recomputed by whoever displays it.
+                    **({"matches_hostname": tls.matches_hostname} if tls.matches_hostname is not None else {}),
+                    **({"validity": tls.validity.value} if tls.validity is not None else {}),
                     **({"fingerprint_sha256": tls.fingerprint_sha256} if tls.fingerprint_sha256 else {}),
                     **({"negotiated_protocol": tls.negotiated_protocol} if tls.negotiated_protocol else {}),
                     # Which endpoint served it: a hostname can resolve to many

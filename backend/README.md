@@ -222,6 +222,67 @@ tests/                   556 tests: 200 covering URL normalization, canonicaliza
 and `get_asn_provider()` are the four functions that switch between mock and real based on
 `PHISHSCAN_ENRICHMENT_MODE` — that's the entire surface a future real detector would touch too.
 
+## Live TLS certificate enrichment
+
+`providers/tls/live.py` is the only component in PhishScan that opens a socket
+to a target. It performs one TLS handshake against an address DNS already
+returned, with the canonical hostname as SNI, reads the leaf certificate, and
+closes. No HTTP request is made, so no redirect can change the target identity.
+
+**The leaf, by construction.** `getpeercert(binary_form=True)` returns the peer
+certificate only — an intermediate or root can never be mistaken for the
+target's certificate.
+
+**Verification is deliberately off, and the check is done anyway.** A phishing
+investigation has to be able to *see* an expired, self-signed or mismatched
+certificate; a verifying handshake would refuse it and report nothing. So the
+checks `check_hostname=True` would have performed are instead performed on the
+parsed certificate and reported as evidence:
+
+- `matches_hostname` — RFC 6125 matching against the certificate's DNS SANs.
+  Wildcards match exactly one label, and only as the complete leftmost label.
+  The naive version of this check is a suffix comparison, which is wrong in a
+  way that matters: `wrong.host.badssl.com` ends with `.badssl.com`, but the
+  `*.badssl.com` certificate served there does not cover it.
+- `validity` — `currently_valid` / `expired` / `not_yet_valid`, classified
+  against the observation instant. `days_until_expiry` alone could not express
+  `not_yet_valid` at all: a certificate whose `not_before` is in the future
+  still has a positive number of days until it expires.
+
+Neither is enforced. "A certificate was obtained" and "the certificate is valid
+for this host" are separate facts, and a mismatch is a real signal — shared
+hosting routinely presents its default certificate to a domain it was never
+issued for.
+
+**Every field comes from one certificate.** The subject used to fall back to
+the *investigated hostname* when the certificate carried no subject common name
+— ordinary now that SAN is authoritative — which displayed the target's name as
+the certificate's subject. The fallbacks are now the subject CN, the subject's
+RFC 4514 string, and the first DNS SAN, all of which are read off the
+certificate itself.
+
+**Destination safety.** Addresses come from this investigation's own DNS answer
+and every one is checked against `providers/net_guard.py` *before* a socket is
+opened; the connection is then made to that exact validated address, so there
+is no window for a second resolution to return something different. The
+handshake is attempted against each permitted address in DNS order and the
+first success wins, with `peer_address` recording which endpoint actually
+served the certificate — a hostname can resolve to many addresses and they need
+not agree.
+
+**Timestamps.** `source.retrieved_at` is when the handshake happened;
+`not_before` / `not_after` are facts about the certificate. They are never
+interchanged.
+
+**Separate from certificate transparency, always.** Only a live observation
+creates a `presents_cert` edge. If the handshake fails there is no certificate
+node at all — never a CT record promoted into the gap — and CT evidence remains
+its own `observed_in_ct` relationship.
+
+Verified against `openssl s_client`: SHA-256 fingerprints and validity dates
+match exactly for github.com, wikipedia.org, cloudflare.com, xn--mnchen-3ya.de
+and expired.badssl.com.
+
 ## RDAP registration enrichment
 
 `providers/rdap/client.py` follows RFC 7484's bootstrap mechanism rather than

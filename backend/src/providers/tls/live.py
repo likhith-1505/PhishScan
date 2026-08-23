@@ -40,7 +40,12 @@ from domain.infrastructure.models import CertificateInfo
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.net_guard import public_addresses
 from providers.source import EnrichmentSource
-from providers.tls.interface import TlsCertificateProvider, TlsInspectionResult
+from providers.tls.hostname_match import certificate_covers_hostname
+from providers.tls.interface import (
+    CertificateValidity,
+    TlsCertificateProvider,
+    TlsInspectionResult,
+)
 from utils.clock import Clock, SystemClock
 
 logger = logging.getLogger("phishscan.providers.tls")
@@ -79,6 +84,29 @@ def _issuer_label(certificate: x509.Certificate) -> str:
     if common_name and organization:
         return f"{common_name} ({organization})"
     return common_name or organization or certificate.issuer.rfc4514_string()
+
+
+def _subject_label(certificate: x509.Certificate) -> str:
+    """The certificate's own subject, never the hostname we were looking for.
+
+    This used to fall back to the investigated hostname when the subject
+    carried no common name — which is increasingly ordinary, since RFC 6125
+    made SAN authoritative and many CAs now omit the subject CN entirely. The
+    UI then displayed the target's name as the certificate's subject, a field
+    assembled from something other than the certificate.
+
+    The fallbacks are, in order: the subject's common name, the subject's full
+    RFC 4514 string, and the first DNS SAN. All three come from the
+    certificate.
+    """
+    common_name = _format_name(certificate.subject, NameOID.COMMON_NAME)
+    if common_name:
+        return common_name
+    rfc4514 = certificate.subject.rfc4514_string()
+    if rfc4514:
+        return rfc4514
+    sans = _san_names(certificate)
+    return sans[0] if sans else "(no subject)"
 
 
 def _san_names(certificate: x509.Certificate) -> list[str]:
@@ -203,8 +231,16 @@ class RealTlsCertificateProvider(TlsCertificateProvider):
             now = now.replace(tzinfo=UTC)
         valid_from = certificate.not_valid_before_utc
         valid_to = certificate.not_valid_after_utc
-        subject = _format_name(certificate.subject, NameOID.COMMON_NAME) or hostname
+        subject = _subject_label(certificate)
         fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+        san_names = _san_names(certificate)
+
+        if now < valid_from:
+            validity = CertificateValidity.NOT_YET_VALID
+        elif now > valid_to:
+            validity = CertificateValidity.EXPIRED
+        else:
+            validity = CertificateValidity.CURRENTLY_VALID
 
         return TlsInspectionResult(
             hostname=hostname,
@@ -222,7 +258,9 @@ class RealTlsCertificateProvider(TlsCertificateProvider):
                 is_self_signed=certificate.issuer == certificate.subject,
                 days_until_expiry=(valid_to - now).days,
             ),
-            san_names=_san_names(certificate),
+            san_names=san_names,
+            matches_hostname=certificate_covers_hostname(hostname, san_names),
+            validity=validity,
             fingerprint_sha256=fingerprint,
             negotiated_protocol=negotiated,
             peer_address=address,
