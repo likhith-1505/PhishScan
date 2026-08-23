@@ -16,6 +16,7 @@ parsing and error-handling logic without touching a real network.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -53,6 +54,31 @@ class ResolvedRecordSet:
 ResolveFn = Callable[[str, str], Awaitable[ResolvedRecordSet]]
 
 
+def normalize_record_value(rdtype: str, value: str) -> str | None:
+    """Canonicalize one answer value, for every resolver implementation.
+
+    Deliberately at the provider level rather than inside the default
+    `resolve_fn`: normalization that lives in the I/O closure is normalization
+    an injected `resolve_fn` skips, so the shape of the data would depend on
+    which resolver produced it.
+
+    Names are lowercased and stripped of the root dot. A resolver may return
+    `NS1.EXAMPLE.COM.`, and without this the evidence list carried it verbatim
+    while the graph — which canonicalizes — folded it into one node with
+    `ns1.example.com`. The DNS panel then showed three nameservers where the
+    graph showed one.
+
+    TXT is left exactly as returned: its content is opaque and case-sensitive,
+    and an SPF record is not a hostname.
+    """
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if rdtype == "TXT":
+        return stripped
+    return stripped.rstrip(".").lower() or None
+
+
 def _extract_value(rdtype: str, rdata: object) -> str | None:
     if rdtype == "MX":
         exchange = str(getattr(rdata, "exchange", rdata)).rstrip(".")
@@ -81,6 +107,23 @@ def _make_default_resolve_fn(timeout: float) -> ResolveFn:
     return resolve
 
 
+@dataclass(frozen=True)
+class _QueryOutcome:
+    """What one record-type query established.
+
+    `definitive` is the load-bearing part: it means the resolver gave a real
+    answer about this name — data, NODATA, or NXDOMAIN. A timeout or a
+    SERVFAIL establishes nothing, and must not be read as "this domain has no
+    records of this type".
+    """
+
+    rdtype: str
+    definitive: bool
+    values: tuple[str, ...] = ()
+    ttl: int = 0
+    error_code: ProviderErrorCode | None = None
+
+
 class RealDnsProvider(DnsProvider):
     def __init__(
         self,
@@ -93,43 +136,85 @@ class RealDnsProvider(DnsProvider):
         self._clock = clock or SystemClock()
         self._resolve_fn = resolve_fn or _make_default_resolve_fn(timeout)
 
+    async def _query(self, hostname: str, rdtype: str) -> _QueryOutcome:
+        """One record-type query, classified by what it actually established."""
+        log_extra = {"hostname": hostname, "record_type": rdtype}
+        try:
+            result = await self._resolve_fn(hostname, rdtype)
+        except dns.exception.Timeout:
+            logger.warning("dns query timed out", extra={**log_extra, "error_code": ProviderErrorCode.DNS_TIMEOUT})
+            return _QueryOutcome(rdtype=rdtype, definitive=False, error_code=ProviderErrorCode.DNS_TIMEOUT)
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            # Definitive, and normal: NXDOMAIN says the name does not exist,
+            # NoAnswer says it exists with no records of this type. Most
+            # domains have no AAAA or TXT.
+            return _QueryOutcome(rdtype=rdtype, definitive=True)
+        except dns.resolver.NoNameservers:
+            # SERVFAIL/REFUSED from every nameserver tried. This establishes
+            # nothing about the domain — it used to be grouped with NXDOMAIN
+            # and NoAnswer above, so a resolution failure was reported as "this
+            # domain has no records of this type".
+            logger.warning(
+                "dns query failed at every nameserver",
+                extra={**log_extra, "error_code": ProviderErrorCode.DNS_RESOLUTION_FAILED},
+            )
+            return _QueryOutcome(
+                rdtype=rdtype, definitive=False, error_code=ProviderErrorCode.DNS_RESOLUTION_FAILED
+            )
+        except dns.exception.DNSException as exc:
+            logger.warning(
+                "dns query failed",
+                extra={**log_extra, "error_code": ProviderErrorCode.DNS_RESOLUTION_FAILED},
+                exc_info=exc,
+            )
+            return _QueryOutcome(
+                rdtype=rdtype, definitive=False, error_code=ProviderErrorCode.DNS_RESOLUTION_FAILED
+            )
+
+        return _QueryOutcome(rdtype=rdtype, definitive=True, values=result.values, ttl=result.ttl)
+
     async def lookup(self, hostname: str) -> DnsLookupResult:
         if not hostname or hostname.strip() != hostname:
             raise ProviderError(ProviderErrorCode.DNS_RESOLUTION_FAILED, "empty or malformed hostname")
 
+        # Concurrent, not sequential. Each record type is an independent query
+        # sharing no state, and they were being awaited one after another —
+        # five round-trips of latency, and up to 25s of it at the default
+        # 5s-per-query timeout. DNS also gates the ASN and live-TLS lookups,
+        # which wait on its addresses, so that cost was paid by the whole
+        # investigation.
+        #
+        # `gather` preserves input order, so records stay in `_RECORD_TYPES`
+        # order and the result remains deterministic.
+        outcomes = await asyncio.gather(*(self._query(hostname, rdtype) for rdtype in _RECORD_TYPES))
+
+        if not any(outcome.definitive for outcome in outcomes):
+            # Nothing was established about this name. Reporting zero records
+            # here would be indistinguishable from a domain that genuinely has
+            # none, which is a claim about the domain rather than about the
+            # lookup. Timeout is reported when that is what actually happened;
+            # otherwise the resolver failed for some other reason.
+            timed_out = all(o.error_code is ProviderErrorCode.DNS_TIMEOUT for o in outcomes)
+            code = ProviderErrorCode.DNS_TIMEOUT if timed_out else ProviderErrorCode.DNS_RESOLUTION_FAILED
+            raise ProviderError(
+                code, f"no DNS query for '{hostname}' returned a definitive answer"
+            )
+
         records: list[DnsRecord] = []
-        timeout_count = 0
-
-        for rdtype in _RECORD_TYPES:
-            try:
-                result = await self._resolve_fn(hostname, rdtype)
-            except dns.exception.Timeout:
-                timeout_count += 1
-                logger.warning(
-                    "dns query timed out",
-                    extra={"hostname": hostname, "record_type": rdtype, "error_code": ProviderErrorCode.DNS_TIMEOUT},
-                )
-                continue
-            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
-                # A definitive "no records of this type" — normal and common
-                # (most domains have no AAAA/TXT), not a provider failure.
-                continue
-            except dns.exception.DNSException as exc:
-                logger.warning(
-                    "dns query failed",
-                    extra={
-                        "hostname": hostname,
-                        "record_type": rdtype,
-                        "error_code": ProviderErrorCode.DNS_RESOLUTION_FAILED,
-                    },
-                    exc_info=exc,
-                )
-                continue
-
-            records.extend(DnsRecord(type=rdtype, value=value, ttl=result.ttl) for value in result.values)
-
-        if timeout_count == len(_RECORD_TYPES):
-            raise ProviderError(ProviderErrorCode.DNS_TIMEOUT, f"all DNS queries for '{hostname}' timed out")
+        seen: set[tuple[str, str]] = set()
+        for outcome in outcomes:
+            for value in outcome.values:
+                normalized = normalize_record_value(outcome.rdtype, value)
+                if normalized is None:
+                    continue
+                key = (outcome.rdtype, normalized)
+                if key in seen:
+                    # A resolver returning the same answer twice is not two
+                    # observations, and counting it twice inflates both the
+                    # evidence list and the diagnostics record count.
+                    continue
+                seen.add(key)
+                records.append(DnsRecord(type=outcome.rdtype, value=normalized, ttl=outcome.ttl))
 
         return DnsLookupResult(
             hostname=hostname,

@@ -222,6 +222,62 @@ tests/                   556 tests: 200 covering URL normalization, canonicaliza
 and `get_asn_provider()` are the four functions that switch between mock and real based on
 `PHISHSCAN_ENRICHMENT_MODE` — that's the entire surface a future real detector would touch too.
 
+## DNS enrichment
+
+`providers/dns/resolver.py` is the only component that resolves anything.
+`NormalizedUrl.hostname` goes in; a `DnsLookupResult` comes out; the graph
+builder reads that result and never re-resolves.
+
+**Record types queried:** A, AAAA, NS, MX, TXT — each an independent query,
+issued concurrently. CNAME is deliberately **not** queried: the product has no
+alias relationship in its graph model, and collecting a record nothing can
+represent would be data that never reaches the canonical evidence model.
+`DnsRecord.type` names CNAME as a possible value for future use; a test asserts
+the gap stays deliberate rather than accidental.
+
+**Failure states are not collapsed.** Three outcomes were previously caught
+together and reported as "no records of this type":
+
+| resolver outcome | meaning | now |
+| --- | --- | --- |
+| `NXDOMAIN` | the name does not exist | definitive; empty result |
+| `NoAnswer` | exists, no records of this type | definitive; empty result |
+| `NoNameservers` | SERVFAIL/REFUSED from every nameserver | **failure** |
+| `Timeout` | no answer in time | **failure** |
+
+The rule is that a lookup where *nothing* answered definitively raises rather
+than returning zero records. Previously only an all-timeout counted as failure,
+so four timeouts plus one SERVFAIL produced a clean empty result —
+indistinguishable from a domain that genuinely has no DNS. A resolution failure
+is a fact about us, not about the domain.
+
+One record type failing never erases the others: A succeeding while AAAA times
+out yields the A record and a logged warning.
+
+**Normalization** happens in the provider, not in the resolver closure, so it
+applies to every `resolve_fn` including injected ones. Names are lowercased and
+root-dot-stripped; TXT is left byte-for-byte because its content is opaque and
+case-sensitive. Values are deduplicated per `(type, value)` — a name appearing
+as both NS and MX is two observations, the same answer returned twice is one.
+Before this, `NS1.EXAMPLE.COM.`, `ns1.example.com` and `ns1.example.com.` were
+three records in the evidence list and one node in the graph.
+
+**Timestamps.** `source.retrieved_at` is when the lookup ran. DNS answers carry
+no history and none is invented — there is no `first_seen` for a DNS record
+beyond the moment it was observed. TTLs are carried through from the answer.
+
+**DNS answers cannot steer outbound connections.** The addresses DNS returns
+are attacker-influenced. The ASN provider only formats them into a query name
+and never connects; live TLS is the sole component that opens a socket to one,
+and it filters through `providers/net_guard.py` first — verified against
+loopback, RFC 1918, link-local, carrier-grade NAT, IPv6 loopback and
+link-local, and IPv4-mapped IPv6 forms of all of them.
+
+**Isolation.** The provider is an `lru_cache`d singleton sharing one dnspython
+resolver (no cache configured, so no shared answer state). Sequential and
+concurrent lookups on that shared instance were tested for cross-contamination;
+the module holds no mutable state.
+
 ## Target identity
 
 `services/investigation/url_normalization.normalize_url` is the single
