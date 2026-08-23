@@ -129,6 +129,22 @@ class _GraphAccumulator:
         return InfrastructureGraph(nodes=list(self.nodes.values()), edges=list(self.edges.values()))
 
 
+def _precedes(earlier: datetime | None, later: datetime | None) -> bool:
+    """Whether `earlier` genuinely comes before `later`.
+
+    Returns False when either is missing, and — deliberately — when the two
+    cannot be compared at all. Mixing a naive and an aware datetime raises
+    `TypeError` from `<`, and a provider that omits a timezone should not be
+    able to crash graph construction.
+    """
+    if earlier is None or later is None:
+        return False
+    try:
+        return earlier < later
+    except TypeError:
+        return False
+
+
 def _earliest(a: datetime | None, b: datetime | None) -> datetime | None:
     if a is None:
         return b
@@ -466,12 +482,33 @@ class GraphBuilder:
             EvidenceSource.CERTIFICATE_TRANSPARENCY, ct.source, historical_at=ct.observed_at
         )
         retrieved_at = ct.source.retrieved_at if ct.source else None
-        if ct.observed_at is not None:
+        if ct.observed_at is not None and _precedes(ct.observed_at, retrieved_at):
             # Two genuinely distinct instants: when the log recorded it, and
             # when we read the log.
             cert_first_seen: datetime | None = ct.observed_at
             cert_last_seen: datetime | None = retrieved_at
         else:
+            # `observed_at` comes from the CT log's own `entry_timestamp`,
+            # which is external data this service does not control. A value
+            # at or after our retrieval time is not a usable observation
+            # instant: it produced nodes whose `first_seen` was later than
+            # their `last_seen`, and a far-future timestamp was presented as
+            # something we had observed. Both are temporally impossible, and
+            # `ml.dataset.temporal.graph_at_time` filters training samples on
+            # `first_seen` — so a manipulated one changes which evidence a
+            # future model is allowed to see.
+            #
+            # Falling back to the retrieval time is the conservative answer:
+            # we know for certain we saw this certificate then.
+            if ct.observed_at is not None:
+                logger.warning(
+                    "discarding out-of-order certificate observation timestamp",
+                    extra={
+                        "hostname": hostname,
+                        "observed_at": ct.observed_at.isoformat(),
+                        "retrieved_at": retrieved_at.isoformat() if retrieved_at else None,
+                    },
+                )
             cert_first_seen = retrieved_at
             cert_last_seen = None
 

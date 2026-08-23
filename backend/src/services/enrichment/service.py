@@ -16,36 +16,39 @@ from typing import Any
 
 from domain.investigation.diagnostics import ProviderDiagnostic, ProviderStatus
 from providers.asn.interface import AsnProvider
-from providers.ct.interface import CertificateTransparencyProvider
-from providers.dns.interface import DnsProvider
+from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
+from providers.dns.interface import DnsLookupResult, DnsProvider
 from providers.errors import ProviderError
 from providers.rdap.interface import RdapProvider
 from providers.source import is_simulated_provider
-from providers.tls.interface import TlsCertificateProvider
+from providers.tls.interface import TlsCertificateProvider, TlsInspectionResult
 from services.enrichment.models import EnrichmentResult
 
 logger = logging.getLogger("phishscan.enrichment")
 
 
 def _record_count(result: object) -> int | None:
-    """How many records a provider result carries, where that is meaningful.
+    """How many records a provider returned, where that is meaningful.
 
-    "The CT log holds no certificate for this domain" and "the CT lookup
-    returned twelve" are both successful lookups, and the only thing that
-    separates them downstream is this number. `None` means the question does
-    not apply to this provider rather than "zero".
+    Explicit per type, because the previous version guessed by attribute name
+    — the first of `records`/`certificates`/`san_names` that happened to be a
+    list. Both certificate providers carry `san_names`, so a single
+    certificate with 41 subject-alternative names was reported to the UI as
+    "41 records", which reads as 41 certificates. Guessing was also fragile
+    in itself: adding a field called `records` to any result would have
+    silently changed that provider's meaning.
+
+    `None` means the question does not apply to this provider, not zero:
+    RDAP and ASN each return one indivisible answer about the target, and
+    counting it would invite "1 record" alongside "8 records" as though they
+    were the same unit.
     """
-    for attribute in ("records", "certificates", "san_names"):
-        value = getattr(result, attribute, None)
-        if isinstance(value, list):
-            return len(value)
-    certificate = getattr(result, "certificate", None)
-    if certificate is not None:
-        return 1
-    # A provider whose result is a single object with no list to count (RDAP,
-    # ASN) legitimately has no record count.
-    if hasattr(result, "certificate"):
-        return 0
+    if isinstance(result, DnsLookupResult):
+        return len(result.records)
+    if isinstance(result, CertificateTransparencyResult | TlsInspectionResult):
+        # Certificates, not names on them. Zero here means the lookup
+        # completed and found no certificate, which is what `EMPTY` reports.
+        return 1 if result.certificate is not None else 0
     return None
 
 

@@ -38,6 +38,36 @@ def _is_ipv6_literal(hostname: str) -> bool:
         return False
 
 
+def _to_ascii_hostname(hostname: str) -> str:
+    """Return `hostname` in its ASCII (punycode) form.
+
+    Every consumer of `NormalizedUrl.hostname` needs the A-label form, and
+    before this they disagreed about who was responsible for producing it:
+    dnspython IDNA-encodes internally, so DNS happened to query the right
+    name, while the crt.sh query string and the RDAP path were built by
+    percent-encoding the raw UTF-8 — so `ехample.com` (Cyrillic) was looked
+    up as `%D0%B5%D1%85ample.com`, a name that exists in neither registry.
+    Registration and certificate evidence for an IDN target was therefore
+    silently wrong or absent, which matters most for exactly the homograph
+    domains this product exists to examine.
+
+    The graph already canonicalized to punycode (`canonical_domain`), so the
+    subject's node identity and the name actually queried also disagreed.
+    Encoding once, here, makes every downstream consumer agree by
+    construction.
+
+    A hostname that cannot be IDNA-encoded is rejected rather than passed
+    through: it is not a name any of these providers can resolve, and a
+    silent failure downstream reads as "this domain has no records".
+    """
+    if hostname.isascii():
+        return hostname
+    try:
+        return hostname.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise InvalidUrlError("The URL's hostname is not a valid internationalized domain name.") from exc
+
+
 def normalize_url(raw_url: str) -> NormalizedUrl:
     """Validate `raw_url` and return its canonical form.
 
@@ -74,12 +104,20 @@ def normalize_url(raw_url: str) -> NormalizedUrl:
 
     if not hostname:
         raise InvalidUrlError("The URL must include a hostname.")
+    # `any(char.isspace())` above catches tabs and CRLF, but not NUL or the
+    # other C0 controls — those are not whitespace. They have no legitimate
+    # place in a hostname and reach dnspython, the RDAP path builder and the
+    # crt.sh query string if allowed through.
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in hostname):
+        raise InvalidUrlError("The URL's hostname contains control characters.")
     # A trailing root dot ("example.com.") is a fully-qualified-domain-name
     # marker, not a distinct hostname — left in place, it breaks anything
     # downstream that assumes the last label is the TLD (RDAP's bootstrap
     # lookup, notably: "example.com.".rsplit(".", 1)[-1] is "", not "com").
     hostname = hostname.rstrip(".")
     is_ipv6 = _is_ipv6_literal(hostname)
+    if not is_ipv6:
+        hostname = _to_ascii_hostname(hostname)
     if not is_ipv6 and "." not in hostname and hostname != "localhost":
         raise InvalidUrlError("The URL's hostname does not look complete.")
 

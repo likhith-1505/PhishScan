@@ -675,6 +675,107 @@ and the `GraphContext` — the shape a future GraphSAGE training/inference step 
 No graph database is introduced for this; an in-memory domain object, built fresh per investigation,
 is deliberately all this milestone adds.
 
+## Pre-dataset audit findings
+
+A deep adversarial audit ahead of feeding this pipeline real data. Four
+defects were found by execution rather than by reading, and each was
+reproduced before it was fixed.
+
+### Internationalized hostnames were queried in the wrong form
+
+`normalize_url` returned the raw Unicode hostname. dnspython IDNA-encodes
+internally, so DNS happened to query the right name — but the crt.sh query
+string and the RDAP path were built by percent-encoding that raw form:
+
+```
+input      https://ехample.com/          (Cyrillic е and х)
+DNS        xn--ample-ywe6i.com           correct, by accident
+crt.sh     %D0%B5%D1%85ample.com         a name in no CT log
+RDAP       %D0%B5%D1%85ample.com         a name in no registry
+graph id   domain:xn--ample-ywe6i.com    disagreed with what was queried
+```
+
+Registration and certificate evidence for an IDN target came back wrong or
+empty, and the subject's graph identity named a different domain from the one
+looked up. That matters most for homograph domains — the exact case this
+product exists to examine. `NormalizedUrl.hostname` is now always the A-label
+form, so every consumer agrees by construction; `url` still shows what the
+user typed. A hostname that cannot be IDNA-encoded is rejected rather than
+forwarded, because a silent failure downstream reads as "this domain has no
+records".
+
+### Control characters survived into hostnames
+
+`any(char.isspace())` rejects tabs and CRLF but not NUL or the other C0
+controls, so `https://exa\x00mple.com/` normalized cleanly and reached
+dnspython, the RDAP path builder and the crt.sh query string. Now rejected at
+the boundary.
+
+### Observation timestamps could be temporally impossible
+
+`observed_at` is the CT log's own `entry_timestamp` — external data this
+service does not control — and it was assigned to `first_seen` unconditionally
+while `last_seen` took the retrieval time. A log entry dated after retrieval
+produced a node whose `first_seen` was later than its `last_seen`; a
+far-future one was presented as something this service had observed.
+
+This is not cosmetic: `ml.dataset.temporal.graph_at_time` filters training
+samples on `first_seen`, so a manipulated value changes which evidence a
+future model is allowed to see. The observation time is now used only when it
+genuinely precedes retrieval; otherwise the retrieval time is used, because
+that is the instant this service can actually vouch for.
+
+### Provider record counts counted the wrong thing
+
+`_record_count` guessed by attribute name — the first of
+`records`/`certificates`/`san_names` that happened to be a list. Both
+certificate providers carry `san_names`, so one certificate with 41 subject
+alternative names was reported to the diagnostics panel as "41 records", which
+reads as 41 certificates. Counting is now explicit per result type.
+
+### What was tested and found sound
+
+Stated specifically, because "no bugs found" is only meaningful alongside what
+was actually attempted.
+
+- **Graph construction** — empty, single-node, duplicate A records, mixed-case
+  and trailing-dot nameservers, self-referential SANs, a SAN equal to a
+  nameserver, an ASN naming an address DNS never returned, malformed IP and
+  ASN literals, 100 SANs, wildcard-only SANs. No duplicate node or edge ids,
+  no dangling edges, no self-loops, deterministic across rebuilds, malformed
+  values skipped with a warning rather than dropped silently.
+- **Persistence** — double schema initialization, 200 concurrent writes, 50
+  concurrent writes to one id, interleaved reads and writes, a corrupt payload
+  injected directly into the table, a valid-JSON-wrong-shape payload, missing
+  collections. Valid records survive a corrupt neighbour; the corrupt row is
+  skipped rather than taking the listing down.
+- **API** — missing/null/empty/wrong-type/extra fields, wrong casing,
+  non-JSON bodies, arrays at the root, a 5000-character URL, path traversal
+  and SQL-injection shapes in path parameters, Unicode and NUL in ids. All
+  return structured errors; no stack traces or internal detail escape.
+- **Frontend HTML sinks** — no `dangerouslySetInnerHTML`, `innerHTML`, `eval`
+  or `new Function` anywhere in `src/`, so reflected error text cannot become
+  markup.
+- **Report filenames** — quotes, CRLF, traversal sequences and Unicode all
+  reduced to a safe token before reaching `Content-Disposition`.
+- **Mock/real isolation** — with every real provider broken at its boundary,
+  a real-mode investigation returns `insufficient_evidence` at zero coverage
+  with one node, and the serialized result contains no fixture value of any
+  kind.
+- **Container** — non-root user, volume chowned at build time, no privileged
+  or capability grants, and a `.dockerignore` that keeps tests, virtualenvs,
+  caches and model checkpoints out of the image.
+
+### Not fully verified
+
+- **crt.sh response parsing against the live service.** crt.sh has been down
+  for the whole of this work; the parser's field names match the fixtures and
+  the documented shape but have not been confirmed against a real response.
+- **Frontend runtime state** (stale query cache, double submission, back/
+  forward behaviour) was reviewed for data-honesty but not exercised under
+  concurrent interaction.
+- **Disk-full and database-locked** persistence behaviour was not simulated.
+
 ## Assessment states
 
 An investigation ends in one of four states. Three are verdicts; the fourth is
