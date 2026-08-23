@@ -12,13 +12,20 @@ trailing fragment, which browsers never send to a server anyway.
 from __future__ import annotations
 
 import ipaddress
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from domain.errors import InvalidUrlError
 from domain.investigation.url import NormalizedUrl
 
 _ALLOWED_SCHEMES = {"http", "https"}
 _MAX_URL_LENGTH = 2048
+
+# RFC 1035 §2.3.4. Enforced here rather than left to whichever provider trips
+# over it first: an over-long name is not a name any of them can resolve, and
+# the failure should say so at the boundary instead of arriving as "this
+# domain has no records".
+_MAX_HOSTNAME_LENGTH = 253
+_MAX_LABEL_LENGTH = 63
 
 
 def _is_ipv6_literal(hostname: str) -> bool:
@@ -68,6 +75,28 @@ def _to_ascii_hostname(hostname: str) -> str:
         raise InvalidUrlError("The URL's hostname is not a valid internationalized domain name.") from exc
 
 
+def _reject_malformed_labels(hostname: str) -> None:
+    """Reject hostnames DNS cannot represent, at the boundary.
+
+    An empty label — `example..com`, `.example.com`, `..example.com` — was
+    accepted and handed to dnspython, which raises `EmptyLabel` from inside the
+    resolver. An invalid name should be refused where the user can be told
+    why, not surface downstream as a provider error that reads like a fact
+    about the domain.
+    """
+    if len(hostname) > _MAX_HOSTNAME_LENGTH:
+        raise InvalidUrlError(
+            f"The URL's hostname must not exceed {_MAX_HOSTNAME_LENGTH} characters."
+        )
+    labels = hostname.split(".")
+    if any(not label for label in labels):
+        raise InvalidUrlError("The URL's hostname contains an empty label.")
+    if any(len(label) > _MAX_LABEL_LENGTH for label in labels):
+        raise InvalidUrlError(
+            f"The URL's hostname has a label longer than {_MAX_LABEL_LENGTH} characters."
+        )
+
+
 def normalize_url(raw_url: str) -> NormalizedUrl:
     """Validate `raw_url` and return its canonical form.
 
@@ -104,12 +133,29 @@ def normalize_url(raw_url: str) -> NormalizedUrl:
 
     if not hostname:
         raise InvalidUrlError("The URL must include a hostname.")
-    # `any(char.isspace())` above catches tabs and CRLF, but not NUL or the
-    # other C0 controls — those are not whitespace. They have no legitimate
-    # place in a hostname and reach dnspython, the RDAP path builder and the
-    # crt.sh query string if allowed through.
+
+    # Percent-decode *before* any other check. A percent-encoded hostname
+    # otherwise walks straight past every guard below and reaches the
+    # providers as a literal `%`-containing string:
+    #
+    #   https://exa%00mple.com     NUL, past the control-character check
+    #   https://exa%0d%0ample.com  CRLF, past the whitespace check
+    #   https://%65xample.com      the same target as example.com, second identity
+    #   https://ex%C3%A4mple.com   UTF-8 for exämple.com, never IDNA-encoded
+    #
+    # `urlsplit` does not decode the host, so this is the only place it can
+    # happen. Only the hostname is decoded — a path is opaque and its encoding
+    # is meaningful, so `canonical` keeps it verbatim.
+    hostname = unquote(hostname).lower()
+
     if any(ord(char) < 0x20 or ord(char) == 0x7F for char in hostname):
         raise InvalidUrlError("The URL's hostname contains control characters.")
+    if any(char.isspace() for char in hostname):
+        raise InvalidUrlError("The URL's hostname contains whitespace.")
+    if "%" in hostname:
+        # Left over from malformed encoding (`%zz`), which `unquote` passes
+        # through untouched. Not a character that can appear in a hostname.
+        raise InvalidUrlError("The URL's hostname contains invalid characters.")
     # A trailing root dot ("example.com.") is a fully-qualified-domain-name
     # marker, not a distinct hostname — left in place, it breaks anything
     # downstream that assumes the last label is the TLD (RDAP's bootstrap
@@ -117,7 +163,11 @@ def normalize_url(raw_url: str) -> NormalizedUrl:
     hostname = hostname.rstrip(".")
     is_ipv6 = _is_ipv6_literal(hostname)
     if not is_ipv6:
+        _reject_malformed_labels(hostname)
         hostname = _to_ascii_hostname(hostname)
+        # Re-checked after encoding: IDNA can lengthen a label well past the
+        # limit ("ä" is one character and five in punycode).
+        _reject_malformed_labels(hostname)
     if not is_ipv6 and "." not in hostname and hostname != "localhost":
         raise InvalidUrlError("The URL's hostname does not look complete.")
 

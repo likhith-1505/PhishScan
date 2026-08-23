@@ -42,7 +42,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from domain.infrastructure.canonicalize import canonical_domain, canonical_ip, is_wildcard_san
+from domain.infrastructure.canonicalize import (
+    canonical_domain,
+    canonical_ip,
+    hostname_self_variants,
+    is_wildcard_san,
+)
 from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.identity import (
     asn_node_id,
@@ -585,11 +590,7 @@ class GraphBuilder:
         actually reported it, so a SAN read off a simulated certificate stays
         marked simulated.
         """
-        target_variants = {
-            canonical_domain(hostname),
-            canonical_domain(f"www.{hostname}"),
-            canonical_domain(hostname.removeprefix("www.")),
-        }
+        target_variants = hostname_self_variants(hostname)
         seen_siblings: set[str] = set()
         for raw_name in san_names:
             if is_wildcard_san(raw_name):

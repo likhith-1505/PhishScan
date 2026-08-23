@@ -40,7 +40,7 @@ from urllib.parse import quote
 
 import httpx
 
-from domain.infrastructure.canonicalize import is_wildcard_san
+from domain.infrastructure.canonicalize import hostname_self_variants, is_wildcard_san
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
@@ -283,7 +283,7 @@ class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
         # mock provider already excludes them too. This aligns the real
         # provider with both, so the two implementations of the interface no
         # longer disagree about what `related_domains` means.
-        hostname_variants = {hostname, f"www.{hostname}", hostname.removeprefix("www.")}
+        hostname_variants = hostname_self_variants(hostname)
         related_domains = [
             name
             for name in san_names

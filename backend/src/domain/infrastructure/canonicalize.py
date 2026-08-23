@@ -46,6 +46,25 @@ def canonical_domain(hostname: str) -> str:
         return value
 
 
+def hostname_self_variants(hostname: str) -> set[str]:
+    """The names that refer to the investigated target itself.
+
+    Used to decide which entries in a certificate's SAN list are *other*
+    domains rather than the target restated. Three byte-identical copies of
+    this set previously lived in `graph/builder.py` and both CT providers —
+    identical today, which is exactly the arrangement that quietly stops being
+    identical.
+
+    `www.` is treated as the same target because a certificate covering both
+    `example.com` and `www.example.com` has not thereby revealed a second
+    domain. No other prefix is folded: `mail.example.com` genuinely is a
+    different name.
+    """
+    canonical = canonical_domain(hostname)
+    bare = canonical.removeprefix("www.")
+    return {canonical, bare, f"www.{bare}"}
+
+
 def canonical_nameserver(hostname: str) -> str:
     """Nameservers are hostnames — same normalization as a domain."""
     return canonical_domain(hostname)

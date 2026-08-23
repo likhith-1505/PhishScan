@@ -49,6 +49,7 @@ from typing import Any
 
 import httpx
 
+from domain.infrastructure.canonicalize import hostname_self_variants
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
@@ -320,7 +321,7 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
                 identifier = selected.get("id")
                 certificate_id = str(identifier) if identifier is not None else None
 
-        hostname_variants = {hostname, f"www.{hostname}", hostname.removeprefix("www.")}
+        hostname_variants = hostname_self_variants(hostname)
         related_domains = [
             name for name in san_names if name not in hostname_variants and not name.startswith("*.")
         ][:_MAX_RELATED_DOMAINS]

@@ -222,6 +222,49 @@ tests/                   556 tests: 200 covering URL normalization, canonicaliza
 and `get_asn_provider()` are the four functions that switch between mock and real based on
 `PHISHSCAN_ENRICHMENT_MODE` — that's the entire surface a future real detector would touch too.
 
+## Target identity
+
+`services/investigation/url_normalization.normalize_url` is the single
+authoritative normalization boundary. Everything downstream consumes
+`NormalizedUrl.hostname`, and `tests/test_url_identity.py` proves they agree by
+capturing what each one actually sends rather than asserting it in prose.
+
+`NormalizedUrl` guarantees, for `hostname`:
+
+- **percent-decoded** — `%65xample.com` is `example.com`
+- **lowercased**
+- **root dot stripped** — `example.com.` is `example.com`
+- **A-label (punycode)** — `münchen.de` is `xn--mnchen-3ya.de`
+- **pure ASCII, no `%`** — so no consumer can re-encode it differently
+- **valid as a DNS name** — no empty labels, labels ≤63, name ≤253
+- **already canonical** — `canonical_domain(hostname) == hostname`, so the name
+  queried and the graph node built are the same domain
+
+`original` preserves exactly what the user typed. `canonical` drops the
+fragment (browsers never send one) and userinfo (`https://evil.test@example.com`
+is a request to `example.com`; the userinfo is a display trick), and keeps the
+path and query verbatim.
+
+**Identity semantics.** Scheme, port, path, query, casing and percent-encoding
+do not make a different *domain*: all of them collapse to one
+`domain:<hostname>` graph node. They do make a different *investigation* —
+investigation ids are fresh per submission and no cache is keyed on the URL, so
+two submissions of the same target are two observations of one domain, which is
+what the comparison feature is built on.
+
+**Redirects cannot change target identity.** Nothing in the pipeline fetches
+the target URL. The only redirect following is in `providers/http.py`, bounded
+and same-origin, and it applies to first-party services (crt.sh, Cert Spotter,
+the IANA RDAP bootstrap) — never to the investigated host. Live TLS connects to
+a validated IP with SNI and speaks no HTTP.
+
+**Intentionally not provided.** There is no `registered_domain` field. Deriving
+one correctly needs a public suffix list (`example.co.uk` is not `co.uk`), and
+a last-two-labels approximation would be wrong for a large slice of the real
+web. RDAP needs only the final label for its bootstrap lookup and computes that
+itself. Adding a plausible-looking but incorrect field would be worse than its
+absence.
+
 ## Enrichment
 
 There is one enrichment path and it queries live providers: DNS resolution,
