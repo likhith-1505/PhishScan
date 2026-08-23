@@ -419,17 +419,26 @@ class InvestigationService:
                 )
 
         if enrichment.asn:
-            is_bulk_host = "bulk" in enrichment.asn.organization.lower() or "anonymiz" in enrichment.asn.organization.lower()
+            # `organization` is now nullable, because the provider genuinely
+            # may not report an AS name. It used to fall back to the string
+            # "AS13335", which reached this sentence as though it were the
+            # operator's name — "Hosting network (AS13335) has no significant
+            # history of abuse reports." Naming the ASN when there is no name
+            # is accurate; presenting the ASN *as* a name was not.
+            organization = enrichment.asn.organization
+            network_label = organization or enrichment.asn.asn
+            haystack = (organization or "").lower()
+            is_bulk_host = "bulk" in haystack or "anonymiz" in haystack
             signals.append(
                 EvidenceSignal(
                     id=new_signal_id("sig"),
                     category=SignalCategory.INFRASTRUCTURE,
                     label="Hosting reputation",
                     description=(
-                        f"Hosting network ({enrichment.asn.organization}) is disproportionately used for "
+                        f"Hosting network ({network_label}) is disproportionately used for "
                         "disposable infrastructure."
                         if is_bulk_host
-                        else f"Hosting network ({enrichment.asn.organization}) has no significant history of abuse reports."
+                        else f"Hosting network ({network_label}) has no significant history of abuse reports."
                     ),
                     severity=SignalSeverity.SUSPICIOUS if is_bulk_host else SignalSeverity.INFO,
                 )

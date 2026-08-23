@@ -35,7 +35,11 @@ class MockAsnProvider(AsnProvider):
 
         fixture = fixture_for_address(ip_address)
         return AsnResult(
-            ip_address=ip_address,
+            # Canonical, matching the real provider — the graph keys IP nodes
+            # on the canonical form, so a fixture emitting the raw spelling
+            # would silently stop matching for any non-canonical IPv6 input.
+            ip_address=str(ipaddress.ip_address(ip_address)),
+            origin_asns=(fixture.asn,),
             asn=fixture.asn,
             organization=fixture.asn_organization,
             country=fixture.asn_country,

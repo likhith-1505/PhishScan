@@ -285,6 +285,24 @@ class GraphBuilder:
             logger.warning("skipping malformed ASN value", extra={"value": asn.asn})
             return
 
+        # The ANNOUNCED_BY edge is resolved *before* the node is created. An
+        # ASN is only ever evidence about a specific address, so an ASN node
+        # with no edge is an assertion about nothing — a network appearing in
+        # the graph with no observed relationship to any IP the investigation
+        # actually saw. That happened whenever the ASN result named an address
+        # DNS had not returned.
+        try:
+            source_ip = canonical_ip(asn.ip_address)
+        except ValueError:
+            source_ip = None
+        ip_node_id_for_asn = ip_nodes_by_address.get(source_ip) if source_ip else None
+        if ip_node_id_for_asn is None:
+            logger.warning(
+                "skipping ASN observation for an address this investigation never observed",
+                extra={"asn": asn.asn, "asn_ip_address": asn.ip_address},
+            )
+            return
+
         provenance = EvidenceProvenance.from_source(EvidenceSource.ASN, asn.source)
         observed_at = provenance.observed_at
         acc.add_node(
@@ -293,33 +311,38 @@ class GraphBuilder:
                 type=NodeType.ASN,
                 label=asn.asn,
                 metadata={
-                    "description": asn.organization,
+                    # The AS name when the provider reported one, and the ASN
+                    # itself when it did not — never the ASN restated under the
+                    # key `organization`, which read as an operator name.
+                    "description": asn.organization or "Announcing network",
                     "asn": asn.asn,
-                    "organization": asn.organization,
+                    **({"organization": asn.organization} if asn.organization else {}),
                     **({"prefix": asn.prefix} if asn.prefix else {}),
+                    # Recorded whenever the address has more than one origin, so
+                    # the graph carries the fact that `asn` is a selection among
+                    # several rather than the sole announcing network.
+                    **(
+                        {
+                            "origin_asns": list(asn.origin_asns),
+                            "origin_selection": asn.origin_selection,
+                        }
+                        if len(asn.origin_asns) > 1
+                        else {}
+                    ),
                 },
                 first_seen=observed_at,
                 last_seen=None,
                 provenance=provenance,
             )
         )
-
-        # Only the specific IP the ASN lookup actually covered gets the edge
-        # — see EnrichmentResult.asn.ip_address, which names it explicitly.
-        try:
-            source_ip = canonical_ip(asn.ip_address)
-        except ValueError:
-            source_ip = None
-        ip_node_id_for_asn = ip_nodes_by_address.get(source_ip) if source_ip else None
-        if ip_node_id_for_asn:
-            acc.add_edge(
-                ip_node_id_for_asn,
-                node_id,
-                EdgeType.ANNOUNCED_BY,
-                "announced by",
-                first_seen=observed_at,
-                provenance=provenance,
-            )
+        acc.add_edge(
+            ip_node_id_for_asn,
+            node_id,
+            EdgeType.ANNOUNCED_BY,
+            "announced by",
+            first_seen=observed_at,
+            provenance=provenance,
+        )
 
     def _add_registrar_node(
         self, acc: _GraphAccumulator, subject_id: str, enrichment: EnrichmentResult

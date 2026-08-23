@@ -181,7 +181,18 @@ class TestGraphBuilder:
         assert len(announced_by_edges) == 1
         assert announced_by_edges[0].source == ip_node_id("5.6.7.8")
 
-    def test_asn_only_links_to_ip_when_an_ip_exists(self) -> None:
+    def test_no_asn_node_for_an_address_the_investigation_never_observed(self) -> None:
+        """An ASN is only ever evidence *about a specific address*.
+
+        This previously created the ASN node anyway and simply left it without
+        an `ANNOUNCED_BY` edge — a network floating in the graph with no
+        observed relationship to any IP the investigation saw, which is an
+        assertion about nothing. The state is also unreachable through the real
+        pipeline: `EnrichmentService` only ever calls the ASN provider with an
+        address DNS returned, so an ASN result naming some other address means
+        the data is inconsistent — exactly when the graph should decline to
+        assert rather than assert something unanchored.
+        """
         builder = GraphBuilder(clock=FixedClock(_NOW))
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
@@ -196,14 +207,26 @@ class TestGraphBuilder:
 
         graph = builder.build("example.com", enrichment)
 
-        assert any(n.type == NodeType.ASN for n in graph.nodes)
+        assert not any(n.type == NodeType.ASN for n in graph.nodes)
         assert not any(e.type == EdgeType.ANNOUNCED_BY for e in graph.edges)
 
     def test_asn_node_id_is_canonical_regardless_of_input_formatting(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))
+        # The address has to be one DNS actually returned, or there is no IP
+        # node for the ASN to attach to and no ASN node is built at all.
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
-                "asn": AsnResult(ip_address="1.2.3.4", asn="as 0123", organization="Example Org")
+                "dns": DnsLookupResult(
+                    hostname="example.com",
+                    records=[DnsRecord(type="A", value="1.2.3.4", ttl=300)],
+                    source=_source("dnspython"),
+                ),
+                "asn": AsnResult(
+                    ip_address="1.2.3.4",
+                    asn="as 0123",
+                    organization="Example Org",
+                    source=_source("team_cymru"),
+                ),
             }
         )
 
@@ -722,9 +745,12 @@ class TestPartialEnrichment:
 
         assert not any(n.type == NodeType.IP for n in graph.nodes)
         assert not any(e.type == EdgeType.RESOLVES_TO for e in graph.edges)
-        # The ASN node itself can still exist — it's independently evidenced
-        # by the ASN provider's own result — it just has nothing to attach to.
-        assert any(n.type == NodeType.ASN for n in graph.nodes)
+        # ...and no ASN node either. It used to be built here on the grounds
+        # that the ASN provider independently evidenced it, but with no IP node
+        # to attach to it asserted a hosting network for a target whose
+        # addresses this investigation never observed. See
+        # `test_no_asn_node_for_an_address_the_investigation_never_observed`.
+        assert not any(n.type == NodeType.ASN for n in graph.nodes)
 
     def test_every_provider_unavailable_still_returns_a_valid_single_node_graph(self) -> None:
         builder = GraphBuilder(clock=FixedClock(_NOW))

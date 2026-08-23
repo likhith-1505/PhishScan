@@ -44,6 +44,16 @@ class ProviderErrorCode(StrEnum):
 
     ASN_TIMEOUT = "asn_timeout"
     ASN_LOOKUP_FAILED = "asn_lookup_failed"
+    ASN_NO_DATA = "asn_no_data"
+    """The registry answered and holds no origin for this address — a finding
+    about the address, not about us. Kept distinct from `ASN_LOOKUP_FAILED`
+    (we never got an answer) and from `ASN_NOT_APPLICABLE` (we did not ask)."""
+    ASN_NOT_APPLICABLE = "asn_not_applicable"
+    """The address is not globally routable, so no ASN can announce it and no
+    lookup was attempted."""
+    ASN_INVALID_RESPONSE = "asn_invalid_response"
+    """The provider answered with something that is not a parseable origin
+    record — no valid AS number in it."""
 
     TLS_TIMEOUT = "tls_timeout"
     TLS_CONNECTION_FAILED = "tls_connection_failed"
