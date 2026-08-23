@@ -27,6 +27,11 @@ class ProviderErrorCode(StrEnum):
     RDAP_INVALID_RESPONSE = "rdap_invalid_response"
 
     CT_TIMEOUT = "ct_timeout"
+    CT_RATE_LIMITED = "ct_rate_limited"
+    """The CT search service refused the request for volume, not availability.
+    Distinct from CT_UNAVAILABLE so an unauthenticated deployment hitting the
+    evaluation quota can tell that from the service being down."""
+
     CT_UNAVAILABLE = "ct_unavailable"
     CT_INVALID_RESPONSE = "ct_invalid_response"
 

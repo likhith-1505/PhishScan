@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
 from providers.errors import ProviderError, ProviderErrorCode
 from utils.clock import FixedClock
 
@@ -34,7 +34,7 @@ _VALID_ENTRY = [
 ]
 
 
-def _make_provider(handler, **overrides: object) -> RealCertificateTransparencyProvider:
+def _make_provider(handler, **overrides: object) -> RealCrtShCertificateTransparencyProvider:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     defaults: dict[str, object] = {
         "http_client": client,
@@ -45,7 +45,7 @@ def _make_provider(handler, **overrides: object) -> RealCertificateTransparencyP
         "retry_backoff_seconds": 0.01,
     }
     defaults.update(overrides)
-    return RealCertificateTransparencyProvider(**defaults)  # type: ignore[arg-type]
+    return RealCrtShCertificateTransparencyProvider(**defaults)  # type: ignore[arg-type]
 
 
 class TestSuccessfulResponse:
@@ -170,7 +170,7 @@ class TestTotalBudgetExceeded:
             return httpx.Response(502, text="Bad Gateway")
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(slow_handler))
-        provider = RealCertificateTransparencyProvider(
+        provider = RealCrtShCertificateTransparencyProvider(
             http_client=client,
             clock=FixedClock(_NOW),
             request_timeout=1.0,  # generous per-request timeout...

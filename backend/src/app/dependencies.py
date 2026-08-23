@@ -28,7 +28,9 @@ from functools import lru_cache
 from config.settings import get_settings
 from providers.asn.client import RealAsnProvider
 from providers.asn.interface import AsnProvider
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.cert_spotter import RealCertSpotterCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
+from providers.ct.failover import FailoverCertificateTransparencyProvider
 from providers.ct.interface import CertificateTransparencyProvider
 from providers.dns.interface import DnsProvider
 from providers.dns.resolver import RealDnsProvider
@@ -72,14 +74,39 @@ def get_rdap_provider() -> RdapProvider:
     return RealRdapProvider(timeout=settings.provider_timeout_seconds)
 
 
+def _build_ct_provider(name: str) -> CertificateTransparencyProvider:
+    settings = get_settings()
+    if name == "cert_spotter":
+        return RealCertSpotterCertificateTransparencyProvider(
+            api_key=settings.certspotter_api_key,
+            request_timeout=settings.certspotter_request_timeout_seconds,
+            max_pages=settings.certspotter_max_pages,
+        )
+    return RealCrtShCertificateTransparencyProvider(
+        request_timeout=settings.ct_request_timeout_seconds,
+        max_attempts=settings.ct_max_attempts,
+        time_budget=settings.ct_time_budget_seconds,
+    )
+
+
 @lru_cache
 def get_certificate_provider() -> CertificateTransparencyProvider:
+    """Two CT sources behind one interface — see `providers/ct/failover.py`.
+
+    Everything above this point sees a single `CertificateTransparencyProvider`
+    and has no idea more than one log-search service is involved.
+    """
     settings = get_settings()
-    return RealCertificateTransparencyProvider(
-            request_timeout=settings.ct_request_timeout_seconds,
-            max_attempts=settings.ct_max_attempts,
-            time_budget=settings.ct_time_budget_seconds,
-        )
+    if settings.ct_primary == settings.ct_secondary:
+        # A misconfiguration that would otherwise query one failing service
+        # twice and call it redundancy.
+        return _build_ct_provider(settings.ct_primary)
+    return FailoverCertificateTransparencyProvider(
+        _build_ct_provider(settings.ct_primary),
+        _build_ct_provider(settings.ct_secondary),
+        primary_name=settings.ct_primary,
+        secondary_name=settings.ct_secondary,
+    )
 
 
 @lru_cache

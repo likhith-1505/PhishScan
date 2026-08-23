@@ -52,7 +52,7 @@ from ml.graphsage.threshold import ThresholdCriterion
 from ml.semantic.model import SemanticEncoderConfig
 from ml.semantic.training import SemanticTrainingConfig
 from providers.asn.client import RealAsnProvider
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
 from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
 from providers.tls.live import RealTlsCertificateProvider
@@ -98,7 +98,7 @@ def _build_graph_provider() -> GraphProvider:
     enrichment_service = EnrichmentService(
         dns_provider=RealDnsProvider(),
         rdap_provider=RealRdapProvider(),
-        certificate_provider=RealCertificateTransparencyProvider(),
+        certificate_provider=RealCrtShCertificateTransparencyProvider(),
         asn_provider=RealAsnProvider(),
         tls_provider=RealTlsCertificateProvider(),
     )

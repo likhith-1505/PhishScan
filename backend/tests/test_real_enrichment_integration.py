@@ -5,7 +5,7 @@ Exercises the exact seam the orchestrator relies on: `GraphBuilder` never
 calls a provider itself, it only ever reads an `EnrichmentResult` — see
 `services/graph/builder.py`. Everything below the DNS/HTTP boundary here is
 the real provider code (`RealDnsProvider`, `RealRdapProvider`,
-`RealCertificateTransparencyProvider`, `RealAsnProvider`); everything at or
+`RealCrtShCertificateTransparencyProvider`, `RealAsnProvider`); everything at or
 below that boundary is a deterministic fake, so this suite never touches a
 real network.
 """
@@ -20,7 +20,7 @@ import httpx
 from domain.infrastructure.enums import EdgeType, NodeType
 from domain.infrastructure.models import CertificateInfo
 from providers.asn.client import RealAsnProvider
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
 from providers.dns.resolver import RealDnsProvider, ResolvedRecordSet
 from providers.rdap.client import RealRdapProvider
 from providers.source import EnrichmentSource
@@ -109,7 +109,7 @@ def _build_real_enrichment_service() -> EnrichmentService:
         bootstrap_url="https://dns.json",
         clock=FixedClock(_NOW),
     )
-    ct_provider = RealCertificateTransparencyProvider(
+    ct_provider = RealCrtShCertificateTransparencyProvider(
         http_client=httpx.AsyncClient(transport=_crt_sh_transport()), clock=FixedClock(_NOW)
     )
     asn_provider = RealAsnProvider(clock=FixedClock(_NOW), lookup_txt=_cymru_lookup_txt())

@@ -322,92 +322,6 @@ equivalents, and IPv4-mapped IPv6 forms of all of them. The check runs against t
 address* immediately before connecting, and the connection is made to that exact validated address
 — validating a hostname and then reconnecting by name would be a textbook DNS-rebinding hole.
 
-**Certificate transparency.** A CT log answers "was a certificate for this name ever issued". It
-does **not** answer "what is this host serving right now", and the two routinely disagree — a
-domain that has rotated CAs still has recent CT entries naming the old issuer. PhishScan keeps them
-strictly separate: `certificate` on an investigation is the live-TLS observation and
-`certificateTransparencyCertificate` is the logged one, and in the graph the target only gets a
-`presents_cert` edge to a certificate a handshake actually observed it serving, while a CT entry
-gets `observed_in_ct`. When live TLS is unavailable there is simply no `presents_cert` edge; a CT
-entry is never promoted to fill the gap. `providers/ct/crt_sh.py` queries
-[crt.sh](https://crt.sh/)'s JSON search API for the hostname, aggregates SAN entries across its
-most recent logged certificates with duplicates removed, and picks whichever certificate is
-current and unexpired to report in detail. SAN entries other than the hostname itself become
-`related_domains` — the same field the mock provider has always populated, which is exactly what
-lets the graph builder draw `shares_san` and `structurally_identical_to` edges to sibling domains
-with no change on the graph side at all (see "Infrastructure graph" below). One limitation worth
-being explicit about, because it shapes how a `null` result should be read: crt.sh only ever sees
-certificates that were submitted to a public CT log, which in practice means CA-issued
-certificates. A genuinely self-signed certificate is essentially never logged, so **the absence of
-certificate transparency evidence does not mean the absence of TLS** — `certificate: null` means
-"no usable CT evidence was available from crt.sh," full stop. It doesn't mean this domain has no
-TLS, and it doesn't mean this domain uses a self-signed certificate; those two are indistinguishable
-from a CT log's point of view, and this system doesn't pretend otherwise.
-
-**ASN.** `providers/asn/client.py` uses
-[Team Cymru](https://team-cymru.com/community-services/ip-asn-mapping/)'s free, unauthenticated
-DNS-based IP-to-ASN service (two plain TXT queries) rather than MaxMind. It's the simpler option
-for a first real implementation — no account, no license key, no local database file to keep
-updated. `AsnProvider` is still the abstraction `EnrichmentService` depends on, so a MaxMind-backed
-implementation, or anything else, can be dropped in later without touching what's above it.
-Supports IPv4 and IPv6, though it doesn't represent multi-origin/anycast prefixes announced by more
-than one ASN at once — it just reports whichever origin comes back first.
-
-**How failures are handled.** Every provider raises a typed `ProviderError` rather than letting an
-unclassified exception escape — see `providers/errors.py` for the full code list
-(`DNS_TIMEOUT`, `RDAP_NOT_FOUND`, `CT_UNAVAILABLE`, `ASN_LOOKUP_FAILED`, and so on). `EnrichmentService`
-catches every one of those, and any other exception as a fallback, and degrades that single field
-to `null` instead of failing the whole investigation. That's currently a uniform, fail-open policy
-across all four providers, DNS included. Every call, success or failure, gets logged with
-`investigation_id`, `provider`, `duration_ms`, `success`, and `error_code` where applicable, so a
-real deployment can reconstruct an end-to-end latency picture from logs alone without any extra
-instrumentation.
-
-**Being polite about it.** These are free, public services with no formal uptime guarantee, and
-this project treats them accordingly. Every HTTP request carries an identifying `User-Agent`
-(`providers/http.py`) and goes through a shared, bounded retry helper. For DNS, RDAP, and the IANA
-bootstrap fetch, that means up to three attempts with exponential backoff, retrying on timeouts,
-connection errors, HTTP 429, and any 5xx; other 4xx responses aren't retried, since those are the
-server's definitive answer rather than a "try again in a moment" signal.
-`PHISHSCAN_PROVIDER_TIMEOUT_SECONDS` (default 5s) bounds every individual DNS query and HTTP
-request for those three. Each investigation makes exactly one request per provider — four total,
-plus one IANA bootstrap fetch that's cached after the first — nothing here polls, crawls, or loops.
-
-**Certificate transparency latency.** crt.sh gets a deliberately tighter, separate policy from the
-other three providers — see below for why. Bounded exponential backoff with jitter runs between
-attempts, and retries only fire for the narrow "upstream is having a bad moment" set — HTTP 502,
-503, 504, and 429 — not the broad 5xx catch-all the other providers use; a 500 (Internal Server
-Error) is far more likely to mean "this will never succeed" than "try again," so it isn't retried.
-The three knobs (`.env.example`, all under `PHISHSCAN_CT_*`):
-
-| Setting | Default | What it bounds |
-|---|---|---|
-| `PHISHSCAN_CT_REQUEST_TIMEOUT_SECONDS` | `3.0` | one HTTP request to crt.sh |
-| `PHISHSCAN_CT_MAX_ATTEMPTS` | `2` | attempts within the budget below |
-| `PHISHSCAN_CT_TIME_BUDGET_SECONDS` | `6.0` | the **entire** CT lookup, all attempts and backoff included |
-
-The time budget is the actual guarantee, not the per-attempt numbers: it's enforced with
-`asyncio.wait_for` wrapped around the whole fetch, so even a handler that's merely slow (rather
-than cleanly timing out) gets cut off once the budget elapses, regardless of how the attempt count
-and backoff add up. This exists because crt.sh was observed being genuinely unstable while this was
-built — periods of `502`/`503` and outright connection failures, more than once — and an earlier,
-less-bounded retry policy (three attempts at the shared 5s provider timeout, plus backoff) let a
-struggling crt.sh add 20+ seconds to an investigation's total latency. Since DNS, RDAP, and CT run
-concurrently (see `EnrichmentService.enrich`), a slow CT lookup used to dominate the *entire*
-investigation's wall-clock time even though DNS and RDAP had long since finished; capping CT's own
-worst case at `ct_time_budget_seconds` caps its contribution to the same number, not a multiple of
-it. A CT failure — of any kind, budget exceeded included — is exactly as non-fatal as any other
-provider failure: DNS, RDAP, and ASN enrichment, graph construction, and the rest of the
-investigation all proceed without it.
-
-**Security.** The enrichment layer only ever asks *about* a hostname or IP over DNS, or queries a
-fixed, hardcoded external service — crt.sh, the IANA bootstrap registry, whichever RDAP server IANA
-names. It never opens an HTTP or TCP connection to whatever a target domain actually resolves to.
-That boundary holds even if a malicious domain resolves to something internal, loopback, or a
-cloud metadata address: DNS resolution learns the IP as a string, and the ASN provider just
-formats that string into a DNS query to Team Cymru — it never connects to it. Nothing in this
-backend renders a page, executes JavaScript, downloads a file, or follows a redirect on the target
-site, in either mode. See "What this build deliberately does not do" below.
 
 ### Where fabricated data is allowed to live
 
@@ -547,6 +461,86 @@ example.com    CT=failed ct_unavailable  ctCert=None ctNodes=0 ctEdges=0  liveCe
 
 A CT failure contributes no node, no edge and no certificate, and does not
 prevent the investigation from completing on the evidence that is available.
+
+### Certificate transparency: two sources
+
+CT is the only enrichment source with two independent implementations, because
+it is the only one that kept being unavailable. crt.sh is a single
+community-run service with no uptime guarantee and was returning 502s
+throughout the period this was built; a capability that depends on it alone is
+a capability that is frequently absent.
+
+| | |
+| --- | --- |
+| Primary | `crt.sh` (`PHISHSCAN_CT_PRIMARY`, default `crt_sh`) |
+| Secondary | SSLMate Cert Spotter (`PHISHSCAN_CT_SECONDARY`, default `cert_spotter`) |
+| Composite | `providers/ct/failover.py` |
+
+Both implement `CertificateTransparencyProvider` and return the same canonical
+result, so nothing above the provider layer knows there is more than one
+service involved.
+
+**Fallback semantics**, exhaustively:
+
+| primary | secondary | outcome |
+| --- | --- | --- |
+| certificate found | *not called* | `available`, via primary |
+| failed (timeout / 5xx / malformed / rate-limited) | called | whatever the secondary returns |
+| no certificates | **called** | see below |
+| failed | failed | `unavailable` — no certificate |
+| no certificates | no certificates | `no_data` — no certificate |
+
+The empty case needed a decision. An empty result from one log-search service
+is weak evidence that no certificate exists — the two index overlapping but
+different sets of CT logs, with different retention — so an empty primary does
+trigger the secondary. `unavailable` and `no_data` are never collapsed: "the
+logs hold nothing for this domain" is a finding about the domain, "we could not
+reach the logs" is a finding about us.
+
+A successful primary does **not** trigger the secondary. Both are free
+third-party services and there is nothing to gain from a second request for
+evidence already in hand. A consequence worth stating: because the two never
+hold a certificate simultaneously, `providers` always names exactly one
+service. There is no merge step, and adding corroboration would need a
+deliberate always-query-both mode rather than a merge that silently never
+fires.
+
+**Cert Spotter specifics.** `GET /v1/issuances?domain=<host>&include_subdomains=false`,
+one DNS name, never silently widened. Its response shape was taken from an
+actual response rather than assumed: `id`, `tbs_sha256`, `cert_sha256`,
+`pubkey_sha256`, `dns_names`, `issuer{friendly_name,name,pubkey_sha256}`,
+`not_before`, `not_after`, `revoked`. Two absences matter and are not filled
+in — it reports **no serial number** (the `cert_sha256` fingerprint stands in,
+being strictly more precise) and **no CT log entry timestamp** (so
+`observed_at` stays `None` rather than being backfilled with the retrieval
+time, which would claim an observation instant that was never reported).
+
+Pagination walks the `after` cursor and is bounded on every axis: 5 pages, 200
+issuances, stop on an empty page, and stop on a repeated cursor — a server
+whose cursor stops advancing is a bug this client must not turn into an
+infinite loop.
+
+**Authentication is optional.** Cert Spotter allows a limited number of
+unauthenticated domain searches, intended for personal and evaluation use; a
+deployment doing real volume should set `PHISHSCAN_CERTSPOTTER_API_KEY`, which
+is sent as a bearer token. The key is read from backend settings only, is never
+sent to the frontend, and is never logged — log fields are constructed
+explicitly rather than by spreading a request object, so it cannot reach a log
+record by accident. HTTP 429 is surfaced as its own `ct_rate_limited` code so a
+deployment hitting the evaluation quota can tell that from an outage;
+`Retry-After` is reported, not slept on, because an investigation must not
+block on a rate limit.
+
+**Certificate selection**, when several issuances match: prefers one covering
+the queried hostname exactly, then one currently inside its validity window,
+then the most recently issued. Never simply the first result. This selects the
+most relevant *logged* certificate and is never presented as the certificate
+the host is serving — that is live TLS's job and lives in a different field.
+
+**CT is still not live TLS.** The target only gets a `presents_cert` edge to a
+certificate an actual handshake observed; a CT entry gets `observed_in_ct`.
+They routinely differ, and did in verification: github.com serves a Sectigo
+**E36** certificate while CT's most relevant record is Sectigo **R36**.
 
 ### Provenance
 

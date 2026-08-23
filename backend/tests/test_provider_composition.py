@@ -22,7 +22,9 @@ import pytest
 
 import app.dependencies as deps
 from providers.asn.client import RealAsnProvider
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.cert_spotter import RealCertSpotterCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
+from providers.ct.failover import FailoverCertificateTransparencyProvider
 from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
 from providers.source import SIMULATED_PROVIDERS, is_simulated_provider
@@ -33,7 +35,9 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 _PROVIDER_GETTERS_AND_TYPES = [
     ("get_dns_provider", RealDnsProvider),
     ("get_rdap_provider", RealRdapProvider),
-    ("get_certificate_provider", RealCertificateTransparencyProvider),
+    # Certificate transparency resolves to the failover composite rather than
+    # a single service — see `TestCertificateTransparencyHasTwoSources`.
+    ("get_certificate_provider", FailoverCertificateTransparencyProvider),
     ("get_asn_provider", RealAsnProvider),
     ("get_tls_provider", RealTlsCertificateProvider),
 ]
@@ -62,6 +66,63 @@ class TestTheOnlyEnrichmentPathIsTheRealOne:
         from config.settings import Settings
 
         assert "enrichment_mode" not in Settings.model_fields
+
+
+class TestCertificateTransparencyHasTwoSources:
+    """CT is the one enrichment source with a second implementation, because
+    it is the one that kept being unavailable."""
+
+    def test_it_resolves_to_the_failover_composite(self) -> None:
+        deps.get_certificate_provider.cache_clear()
+        provider = deps.get_certificate_provider()
+        assert isinstance(provider, FailoverCertificateTransparencyProvider)
+
+    def test_the_default_order_is_crt_sh_then_cert_spotter(self) -> None:
+        deps.get_certificate_provider.cache_clear()
+        provider = deps.get_certificate_provider()
+        assert isinstance(provider, FailoverCertificateTransparencyProvider)
+        assert isinstance(provider._primary, RealCrtShCertificateTransparencyProvider)
+        assert isinstance(provider._secondary, RealCertSpotterCertificateTransparencyProvider)
+
+    def test_the_order_is_configurable(self, monkeypatch) -> None:  # noqa: ANN001
+        from config.settings import get_settings
+
+        monkeypatch.setenv("PHISHSCAN_CT_PRIMARY", "cert_spotter")
+        monkeypatch.setenv("PHISHSCAN_CT_SECONDARY", "crt_sh")
+        get_settings.cache_clear()
+        deps.get_certificate_provider.cache_clear()
+        try:
+            provider = deps.get_certificate_provider()
+            assert isinstance(provider, FailoverCertificateTransparencyProvider)
+            assert isinstance(provider._primary, RealCertSpotterCertificateTransparencyProvider)
+            assert isinstance(provider._secondary, RealCrtShCertificateTransparencyProvider)
+        finally:
+            get_settings.cache_clear()
+            deps.get_certificate_provider.cache_clear()
+
+    def test_configuring_one_service_twice_does_not_pretend_to_be_redundant(self, monkeypatch) -> None:  # noqa: ANN001
+        from config.settings import get_settings
+
+        monkeypatch.setenv("PHISHSCAN_CT_PRIMARY", "crt_sh")
+        monkeypatch.setenv("PHISHSCAN_CT_SECONDARY", "crt_sh")
+        get_settings.cache_clear()
+        deps.get_certificate_provider.cache_clear()
+        try:
+            provider = deps.get_certificate_provider()
+            assert isinstance(provider, RealCrtShCertificateTransparencyProvider)
+        finally:
+            get_settings.cache_clear()
+            deps.get_certificate_provider.cache_clear()
+
+    def test_no_api_key_is_required_to_construct_the_provider(self) -> None:
+        """Unauthenticated Cert Spotter queries are supported for evaluation,
+        so a deployment with no key must still start."""
+        from config.settings import get_settings
+
+        get_settings.cache_clear()
+        assert get_settings().certspotter_api_key is None
+        deps.get_certificate_provider.cache_clear()
+        assert deps.get_certificate_provider() is not None
 
 
 class TestFabricatedProvidersAreNotReachableFromTheApplication:

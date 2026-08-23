@@ -76,7 +76,7 @@ def _entry_sort_key(entry: dict[str, Any]) -> str:
     return str(entry.get("entry_timestamp") or entry.get("not_before") or "")
 
 
-class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
+class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
     def __init__(
         self,
         *,
@@ -222,7 +222,8 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
 
         if not entries:
             return CertificateTransparencyResult(
-                hostname=hostname, certificate=None, related_domains=[], san_names=[], source=source
+                hostname=hostname, certificate=None, related_domains=[], san_names=[],
+                providers=["crt_sh"], source=source,
             )
 
         entries.sort(key=_entry_sort_key, reverse=True)
@@ -293,6 +294,7 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
             hostname=hostname,
             certificate=certificate,
             related_domains=related_domains,
+            providers=["crt_sh"],
             san_names=san_names,
             certificate_id=certificate_id,
             observed_at=observed_at,

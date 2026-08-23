@@ -22,7 +22,11 @@ from domain.investigation.assessment import (
     INSUFFICIENT_EVIDENCE_SUMMARY,
     apply_evidence_floor,
 )
-from domain.investigation.diagnostics import InvestigationDiagnostics
+from domain.investigation.diagnostics import (
+    InvestigationDiagnostics,
+    ProviderDiagnostic,
+    ProviderStatus,
+)
 from domain.investigation.enums import (
     InvestigationStatus,
     ResultStatus,
@@ -39,6 +43,7 @@ from domain.investigation.models import Investigation, InvestigationResult, Inve
 from domain.investigation.signals import EvidenceSignal, StructuredReason
 from domain.investigation.url import NormalizedUrl
 from domain.models.detection import SemanticSignal
+from providers.ct.interface import CertificateTransparencyStatus
 from repositories.investigation_repository import InvestigationRepository
 from services.detection.fusion import FusionDetector
 from services.detection.graph import GraphDetector
@@ -53,6 +58,36 @@ from utils.clock import Clock, SystemClock
 from utils.ids import new_investigation_id, new_signal_id
 
 logger = logging.getLogger("phishscan.investigation")
+
+_CT_ATTEMPT_STATUS: dict[CertificateTransparencyStatus, ProviderStatus] = {
+    CertificateTransparencyStatus.AVAILABLE: ProviderStatus.OK,
+    CertificateTransparencyStatus.NO_DATA: ProviderStatus.EMPTY,
+    CertificateTransparencyStatus.UNAVAILABLE: ProviderStatus.FAILED,
+}
+
+
+def _certificate_transparency_attempts(enrichment: EnrichmentResult) -> list[ProviderDiagnostic]:
+    """One diagnostic row per CT service actually tried.
+
+    Certificate transparency is the only enrichment source with more than one
+    implementation behind it (see `providers/ct/failover.py`), so the single
+    `certificate_transparency` row `EnrichmentService` records cannot explain
+    *which* service answered — or, when none did, which ones were tried. These
+    rows sit alongside it rather than replacing it.
+    """
+    ct = enrichment.certificate_transparency
+    if ct is None:
+        return []
+    return [
+        ProviderDiagnostic(
+            provider=f"certificate_transparency:{attempt.provider}",
+            status=_CT_ATTEMPT_STATUS[attempt.status],
+            duration_ms=attempt.duration_ms,
+            record_count=attempt.record_count,
+            error_code=attempt.error_code,
+        )
+        for attempt in ct.attempts
+    ]
 
 _FINDING_SEVERITY_TO_SIGNAL_SEVERITY: dict[Severity, SignalSeverity] = {
     Severity.LOW: SignalSeverity.LOW,
@@ -173,7 +208,7 @@ class InvestigationService:
             completed_at = self._clock.now()
             total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
             diagnostics = InvestigationDiagnostics(
-                providers=enrichment.diagnostics,
+                providers=[*enrichment.diagnostics, *_certificate_transparency_attempts(enrichment)],
                 graph_construction_duration_ms=graph_construction_duration_ms,
                 total_duration_ms=total_duration_ms,
                 graph_node_count=len(graph.nodes),

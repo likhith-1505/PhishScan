@@ -46,6 +46,23 @@ class Settings(BaseSettings):
     # `ct_time_budget_seconds` is the hard ceiling (enforced with
     # `asyncio.wait_for`, not just "usually" respected); the other two
     # describe the normal-case behavior within that ceiling.
+    # Certificate transparency has two independent implementations because it
+    # is the one enrichment source that kept being unavailable — crt.sh is a
+    # single community-run service with no uptime guarantee. The primary is
+    # tried first; the secondary is queried when the primary fails *or*
+    # returns nothing (see providers/ct/failover.py for why the empty case
+    # falls through too).
+    ct_primary: Literal["crt_sh", "cert_spotter"] = "crt_sh"
+    ct_secondary: Literal["crt_sh", "cert_spotter"] = "cert_spotter"
+
+    # Optional. Cert Spotter allows a limited number of unauthenticated
+    # domain searches, intended for evaluation; a deployment doing real volume
+    # should set this. Read only by the provider layer, never logged, never
+    # sent to the frontend.
+    certspotter_api_key: str | None = None
+    certspotter_request_timeout_seconds: float = 5.0
+    certspotter_max_pages: int = 5
+
     ct_request_timeout_seconds: float = 3.0
     ct_max_attempts: int = 2
     ct_time_budget_seconds: float = 6.0

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from providers.ct.crt_sh import RealCertificateTransparencyProvider
+from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
 from providers.errors import ProviderError, ProviderErrorCode
 from utils.clock import FixedClock
 
@@ -20,7 +20,7 @@ def _json_response(body: object, status: int = 200) -> httpx.Response:
     return httpx.Response(status, json=body)
 
 
-class TestRealCertificateTransparencyProvider:
+class TestRealCrtShCertificateTransparencyProvider:
     async def test_certificate_and_related_domains_are_extracted(self) -> None:
         entries = [
             {
@@ -35,7 +35,7 @@ class TestRealCertificateTransparencyProvider:
             }
         ]
         client = _make_client(lambda request: _json_response(entries))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -73,7 +73,7 @@ class TestRealCertificateTransparencyProvider:
             },
         ]
         client = _make_client(lambda request: _json_response(entries))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -93,7 +93,7 @@ class TestRealCertificateTransparencyProvider:
             "not_after": "2026-06-01T00:00:00",
         }
         client = _make_client(lambda request: _json_response([entry, entry, dict(entry, id=8)]))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -117,7 +117,7 @@ class TestRealCertificateTransparencyProvider:
             },
         ]
         client = _make_client(lambda request: _json_response(entries))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -129,7 +129,7 @@ class TestRealCertificateTransparencyProvider:
     async def test_all_entries_missing_dates_yields_no_certificate_but_no_crash(self) -> None:
         entries = [{"id": 1, "name_value": "example.com"}]
         client = _make_client(lambda request: _json_response(entries))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -140,7 +140,7 @@ class TestRealCertificateTransparencyProvider:
 
     async def test_empty_result_list_means_no_certificate_found(self) -> None:
         client = _make_client(lambda request: _json_response([]))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -155,7 +155,7 @@ class TestRealCertificateTransparencyProvider:
             raise httpx.TimeoutException("timed out")
 
         client = _make_client(handler)
-        provider = RealCertificateTransparencyProvider(
+        provider = RealCrtShCertificateTransparencyProvider(
             http_client=client, clock=FixedClock(_NOW), retry_backoff_seconds=0.0
         )
 
@@ -167,7 +167,7 @@ class TestRealCertificateTransparencyProvider:
 
     async def test_service_unavailable_raises_ct_unavailable(self) -> None:
         client = _make_client(lambda request: httpx.Response(502, text="Bad Gateway"))
-        provider = RealCertificateTransparencyProvider(
+        provider = RealCrtShCertificateTransparencyProvider(
             http_client=client, clock=FixedClock(_NOW), retry_backoff_seconds=0.0
         )
 
@@ -184,7 +184,7 @@ class TestRealCertificateTransparencyProvider:
         client = _make_client(
             lambda request: httpx.Response(404, json=[], headers={"content-type": "application/json"})
         )
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 
@@ -206,7 +206,7 @@ class TestRealCertificateTransparencyProvider:
                 headers={"content-type": "text/html; charset=iso-8859-1"},
             )
         )
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.com")
@@ -218,7 +218,7 @@ class TestRealCertificateTransparencyProvider:
         """No body means no evidence either way, so it cannot be reported as a
         negative finding about the domain."""
         client = _make_client(lambda request: httpx.Response(404))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.com")
@@ -236,7 +236,7 @@ class TestRealCertificateTransparencyProvider:
                 headers={"content-type": "text/html"},
             )
         )
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.com")
@@ -246,7 +246,7 @@ class TestRealCertificateTransparencyProvider:
 
     async def test_invalid_json_response_raises_invalid_response(self) -> None:
         client = _make_client(lambda request: httpx.Response(200, content=b"<html>not json</html>"))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.com")
@@ -256,7 +256,7 @@ class TestRealCertificateTransparencyProvider:
 
     async def test_non_array_json_response_raises_invalid_response(self) -> None:
         client = _make_client(lambda request: _json_response({"unexpected": "shape"}))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.com")
@@ -277,7 +277,7 @@ class TestRealCertificateTransparencyProvider:
             }
         ]
         client = _make_client(lambda request: _json_response(entries))
-        provider = RealCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
+        provider = RealCrtShCertificateTransparencyProvider(http_client=client, clock=FixedClock(_NOW))
 
         result = await provider.lookup("example.com")
 

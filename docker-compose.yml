@@ -26,6 +26,15 @@ services:
       # volume below, so they survive a container restart.
       PHISHSCAN_PERSISTENCE: sqlite
       PHISHSCAN_PERSISTENCE_PATH: /app/var/phishscan.db
+      # Certificate transparency has two sources; the secondary is queried
+      # when the primary fails or returns nothing. See
+      # backend/README.md's "Certificate transparency" section.
+      PHISHSCAN_CT_PRIMARY: ${PHISHSCAN_CT_PRIMARY:-crt_sh}
+      PHISHSCAN_CT_SECONDARY: ${PHISHSCAN_CT_SECONDARY:-cert_spotter}
+      # Optional. Cert Spotter's unauthenticated search is rate-limited and
+      # intended for evaluation. Passed through from the host environment and
+      # never baked into the image; leave unset to run unauthenticated.
+      PHISHSCAN_CERTSPOTTER_API_KEY: ${PHISHSCAN_CERTSPOTTER_API_KEY:-}
       # There is no enrichment mode any more. The application resolves one
       # enrichment path and it queries live providers; the simulated providers
       # live in backend/tests/fixtures/simulated/ and are not in the image.

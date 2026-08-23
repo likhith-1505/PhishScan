@@ -13,6 +13,12 @@ export const SOURCE_LABEL: Record<string, string> = {
   dns: "DNS",
   rdap: "RDAP",
   certificate_transparency: "Certificate Transparency",
+  // Certificate transparency is the one enrichment source with two
+  // independent services behind it, so investigation diagnostics carry a row
+  // per service alongside the combined one. The `<source>:<service>` shape
+  // comes from the backend's orchestrator.
+  "certificate_transparency:crt_sh": "Certificate Transparency · crt.sh",
+  "certificate_transparency:cert_spotter": "Certificate Transparency · Cert Spotter",
   live_tls: "Live TLS",
   asn: "ASN",
   target: "Target Input",

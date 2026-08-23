@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 from domain.infrastructure.canonicalize import is_wildcard_san
-from providers.ct.crt_sh import CRT_SH_BASE_URL, RealCertificateTransparencyProvider
+from providers.ct.crt_sh import CRT_SH_BASE_URL, RealCrtShCertificateTransparencyProvider
 from providers.errors import ProviderError, ProviderErrorCode
 from services.investigation.url_normalization import normalize_url
 from utils.clock import FixedClock
@@ -40,8 +40,8 @@ def _entry(**overrides: object) -> dict[str, object]:
     return base
 
 
-def _provider(handler) -> RealCertificateTransparencyProvider:  # noqa: ANN001
-    return RealCertificateTransparencyProvider(
+def _provider(handler) -> RealCrtShCertificateTransparencyProvider:  # noqa: ANN001
+    return RealCrtShCertificateTransparencyProvider(
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         clock=FixedClock(_NOW),
         retry_backoff_seconds=0.0,
