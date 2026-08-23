@@ -31,7 +31,6 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from config.settings import get_settings
 from ml.dataset.adapters.base import DatasetSourceConfig
 from ml.dataset.adapters.generic_csv import GenericCsvAdapter
 from ml.dataset.adapters.openphish import OpenPhishAdapter
@@ -53,20 +52,10 @@ from ml.graphsage.threshold import ThresholdCriterion
 from ml.semantic.model import SemanticEncoderConfig
 from ml.semantic.training import SemanticTrainingConfig
 from providers.asn.client import RealAsnProvider
-from providers.asn.interface import AsnProvider
-from providers.asn.mock import MockAsnProvider
 from providers.ct.crt_sh import RealCertificateTransparencyProvider
-from providers.ct.interface import CertificateTransparencyProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
-from providers.dns.interface import DnsProvider
-from providers.dns.mock import MockDnsProvider
 from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
-from providers.rdap.interface import RdapProvider
-from providers.rdap.mock import MockRdapProvider
-from providers.tls.interface import TlsCertificateProvider
 from providers.tls.live import RealTlsCertificateProvider
-from providers.tls.mock import MockTlsCertificateProvider
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder
 from services.graph.live_graph_provider import LiveEnrichmentGraphProvider
@@ -97,20 +86,21 @@ def _load_raw_samples(dataset_config: DatasetPipelineConfig, generic_csv_name: s
     return raw_samples
 
 
-def _build_graph_provider(enrichment_mode: str) -> GraphProvider:
-    dns: DnsProvider
-    rdap: RdapProvider
-    ct: CertificateTransparencyProvider
-    asn: AsnProvider
-    tls: TlsCertificateProvider
-    if enrichment_mode == "real":
-        dns, rdap, ct, asn = RealDnsProvider(), RealRdapProvider(), RealCertificateTransparencyProvider(), RealAsnProvider()
-        tls = RealTlsCertificateProvider()
-    else:
-        dns, rdap, ct, asn = MockDnsProvider(), MockRdapProvider(), MockCertificateTransparencyProvider(), MockAsnProvider()
-        tls = MockTlsCertificateProvider()
+def _build_graph_provider() -> GraphProvider:
+    """Live providers only.
+
+    This used to take an `enrichment_mode` and fall back to simulated
+    providers, which would have produced an experiment report over fabricated
+    infrastructure — a result that looks like a measurement and is not one.
+    The simulated providers now live in `tests/fixtures/simulated/` and are
+    not importable from here.
+    """
     enrichment_service = EnrichmentService(
-        dns_provider=dns, rdap_provider=rdap, certificate_provider=ct, asn_provider=asn, tls_provider=tls
+        dns_provider=RealDnsProvider(),
+        rdap_provider=RealRdapProvider(),
+        certificate_provider=RealCertificateTransparencyProvider(),
+        asn_provider=RealAsnProvider(),
+        tls_provider=RealTlsCertificateProvider(),
     )
     return LiveEnrichmentGraphProvider(enrichment_service, GraphBuilder())
 
@@ -118,7 +108,6 @@ def _build_graph_provider(enrichment_mode: str) -> GraphProvider:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Graph-only vs semantic-only comparison experiment (see ml/experiments/__init__.py)")
     parser.add_argument("--experiment-id", default=None, help="defaults to comparison-<UTC timestamp>")
-    parser.add_argument("--enrichment-mode", choices=("mock", "real"), default=None, help="defaults to PHISHSCAN_ENRICHMENT_MODE")
     parser.add_argument("--artifacts-dir", default="artifacts")
     parser.add_argument("--generic-csv-name", default=None, help="name for an ad hoc GenericCsvAdapter source (e.g. a legitimate-URL CSV)")
     parser.add_argument("--generic-csv-path", default=None, help="path for the --generic-csv-name source")
@@ -155,16 +144,14 @@ def main(argv: list[str] | None = None) -> int:
 
     split_config = derive_boundaries_from_distribution(deduped.kept)
 
-    settings = get_settings()
-    enrichment_mode = args.enrichment_mode or settings.enrichment_mode
-    graph_provider = _build_graph_provider(enrichment_mode)
+    graph_provider = _build_graph_provider()
 
     experiment_id = args.experiment_id or f"comparison-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
     threshold_criterion = ThresholdCriterion(args.threshold_criterion)
 
     config = ComparisonExperimentConfig(
         experiment_id=experiment_id,
-        dataset_description=f"real dataset via configured adapters ({len(deduped.kept)} samples, enrichment_mode={enrichment_mode})",
+        dataset_description=f"real dataset via configured adapters ({len(deduped.kept)} samples, live enrichment)",
         graph_encoder_config=GraphSAGEConfig(seed=args.seed),
         graph_training_config=SupervisedTrainingConfig(random_seed=args.seed, epochs=args.epochs),
         semantic_encoder_config=SemanticEncoderConfig(seed=args.seed),

@@ -116,7 +116,9 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
         <div className="flex items-center gap-6 lg:flex-col lg:items-end lg:border-l lg:border-border lg:pl-8">
           <RiskGauge score={report.assessment.riskScore} category={report.assessment.verdict} />
           <div className="min-w-0 flex-1 space-y-2.5 lg:w-[13rem] lg:flex-none">
-            <ConfidenceMeter label="Confidence" value={report.assessment.modelConfidence} />
+            {report.assessment.modelConfidence !== undefined ? (
+              <ConfidenceMeter label="Confidence" value={report.assessment.modelConfidence} />
+            ) : null}
             <ConfidenceMeter label="Evidence coverage" value={report.assessment.evidenceCoverage} />
             <ModelStatusBadge isMock={report.assessment.modelStatus === ModelStatus.Experimental} />
           </div>

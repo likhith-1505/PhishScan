@@ -19,20 +19,11 @@ TESTS = pathlib.Path(__file__).resolve().parent
 
 # The enrichment providers whose job is to fabricate data. Everything else in
 # `src/` importing from `mocks/` is what this file exists to catch.
-_SANCTIONED_MOCK_IMPORTERS = {
-    "providers/dns/mock.py",
-    "providers/rdap/mock.py",
-    "providers/ct/mock.py",
-    "providers/asn/mock.py",
-    "providers/tls/mock.py",
-    # The semantic/graph detectors are unimplemented in every build of this
-    # product, which is reported as `isMock: true` on every investigation
-    # regardless of enrichment mode. They are a known, labelled gap in the
-    # *assessment* layer — not infrastructure evidence — and are listed here
-    # so that status stays explicit rather than merely tolerated.
-    "services/detection/semantic.py",
-    "services/detection/graph.py",
-}
+# Empty, and it must stay empty. Every fabricated-data module has been moved
+# out of `src/` to `tests/fixtures/simulated/`; nothing under `src/` is
+# permitted to import from it, including the detectors, which no longer read a
+# hash-seeded profile.
+_SANCTIONED_MOCK_IMPORTERS: set[str] = set()
 
 
 def _python_files(root: pathlib.Path) -> list[pathlib.Path]:
@@ -122,16 +113,16 @@ class TestProviderFailureNeverProducesData:
 
     async def test_a_failing_provider_yields_none_and_a_failed_diagnostic(self) -> None:
         from domain.investigation.diagnostics import ProviderStatus
-        from providers.asn.mock import MockAsnProvider
         from providers.ct.interface import (
             CertificateTransparencyProvider,
             CertificateTransparencyResult,
         )
-        from providers.dns.mock import MockDnsProvider
         from providers.errors import ProviderError, ProviderErrorCode
-        from providers.rdap.mock import MockRdapProvider
-        from providers.tls.mock import MockTlsCertificateProvider
         from services.enrichment.service import EnrichmentService
+        from tests.fixtures.simulated.asn_provider import MockAsnProvider
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
+        from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+        from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
         class ExplodingCt(CertificateTransparencyProvider):
             async def lookup(self, hostname: str) -> CertificateTransparencyResult:

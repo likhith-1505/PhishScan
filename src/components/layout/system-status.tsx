@@ -1,6 +1,6 @@
 "use client";
 
-import { isMockMode, isUnconfigured } from "@/services/investigation-service.instance";
+import { isUnconfigured } from "@/services/investigation-service.instance";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,23 +13,17 @@ import { cn } from "@/lib/utils";
  * fabricated status this product avoids. Live backend health stays where it
  * already is: Settings → About, behind an explicit "Check again".
  *
- * Three states, because there are genuinely three. "Not configured" used to
- * be indistinguishable from "demo": an unset API URL silently selected the
- * client-side generator, so a deployment that had lost its backend
- * configuration looked identical to one deliberately running a demo.
+ * Two states, because there are genuinely two. There is no demo engine to
+ * report any more: the client-side generator that fabricated whole
+ * investigations was deleted rather than gated, so an unset API URL now
+ * reports that nothing is configured instead of quietly inventing results.
  */
 const STATES = {
   unconfigured: {
     label: "Not configured",
     dotClassName: "bg-amber-500",
     title:
-      "No investigation backend is configured. Set NEXT_PUBLIC_API_BASE_URL, or NEXT_PUBLIC_DEMO_MODE=true for simulated data.",
-  },
-  demo: {
-    label: "Demo engine",
-    dotClassName: "bg-muted-foreground/60",
-    title:
-      "Running on the built-in client-side generator (NEXT_PUBLIC_DEMO_MODE). Every investigation it produces is simulated.",
+      "No investigation backend is configured. Set NEXT_PUBLIC_API_BASE_URL to point at a PhishScan backend.",
   },
   backend: {
     label: "Backend configured",
@@ -39,7 +33,7 @@ const STATES = {
 } as const;
 
 export function SystemStatus({ className }: { className?: string }) {
-  const state = isUnconfigured ? STATES.unconfigured : isMockMode ? STATES.demo : STATES.backend;
+  const state = isUnconfigured ? STATES.unconfigured : STATES.backend;
 
   return (
     <span

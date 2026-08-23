@@ -11,9 +11,10 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, timedelta
 
+from tests.fixtures.simulated.ct_provider import mock_serial_number
+from tests.fixtures.simulated.fixtures import resolve_fixture
+
 from domain.infrastructure.models import CertificateInfo
-from mocks.fixtures import resolve_fixture
-from providers.ct.mock import mock_serial_number
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsCertificateProvider, TlsInspectionResult
 from utils.clock import Clock, SystemClock

@@ -15,8 +15,6 @@ import { useSlashToFocus } from "@/hooks/use-slash-to-focus";
 import { usePreferences } from "@/hooks/use-preferences";
 import { useRovingList } from "@/hooks/use-roving-list";
 import { useRegisterCommands } from "@/hooks/use-command-registry";
-import { isMockMode } from "@/services/investigation-service.instance";
-import { DEMO_INVESTIGATION_ID } from "@/mocks/demo-investigation";
 import { RISK_CATEGORY_DISPLAY } from "@/lib/risk";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -150,15 +148,6 @@ export function InvestigationWorkspace({ onSubmit, isLoading }: InvestigationWor
             if (preferences.general.rememberLastUrlInput) updateGeneral({ lastUrlInput: value });
           }}
         />
-        {isMockMode ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            No URL handy?{" "}
-            <Link href={`/investigate?id=${DEMO_INVESTIGATION_ID}`} className="font-medium text-brand hover:underline">
-              View a demo investigation
-            </Link>
-            .
-          </p>
-        ) : null}
       </div>
 
       <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4">

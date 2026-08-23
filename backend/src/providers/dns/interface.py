@@ -2,7 +2,7 @@
 
 `services.enrichment.EnrichmentService` depends on this interface only —
 never on a concrete resolver library or DNS-over-HTTPS vendor. Swap
-`MockDnsProvider` for a real one (e.g. backed by `dnspython` or a hosted
+a simulated implementation for a real one (e.g. backed by `dnspython` or a hosted
 resolver API) without touching any calling code.
 """
 

@@ -18,19 +18,19 @@ import pytest
 
 from domain.investigation.enums import EnrichmentProvenance
 from domain.investigation.models import InvestigationResult
-from providers.asn.mock import MockAsnProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
 from providers.dns.interface import DnsLookupResult
-from providers.dns.mock import MockDnsProvider
-from providers.rdap.mock import MockRdapProvider
 from providers.source import SIMULATED_PROVIDERS, EnrichmentSource, is_simulated_provider
-from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import SqliteInvestigationRepository
 from repositories.sqlite_store import SqliteStore
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
 from services.investigation.orchestrator import InvestigationService
 from tests.conftest import LEGITIMATE_HOSTNAME
+from tests.fixtures.simulated.asn_provider import MockAsnProvider
+from tests.fixtures.simulated.ct_provider import MockCertificateTransparencyProvider
+from tests.fixtures.simulated.dns_provider import MockDnsProvider
+from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
 
 def _mock_enrichment_service() -> EnrichmentService:
@@ -199,7 +199,7 @@ class TestSimulatedDataIsNotPresentedAsCurrentResolution:
         """Demonstrates the original defect's mechanism: the mock address is
         decided from the hostname alone, so it is stable, plausible-looking,
         and entirely unrelated to what the domain actually resolves to."""
-        from mocks.fixtures import resolve_fixture
+        from tests.fixtures.simulated.fixtures import resolve_fixture
 
         first = resolve_fixture("example.invalid").ip_addresses
         second = resolve_fixture("example.invalid").ip_addresses

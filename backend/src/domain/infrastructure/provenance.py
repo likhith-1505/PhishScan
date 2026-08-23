@@ -4,7 +4,7 @@ The bug this exists to make structurally impossible: `GraphBuilder` used to
 label every node it built with a hardcoded *category* string ("dns", "rdap",
 "certificate_transparency", "asn") chosen by which branch of the builder ran
 — never by which provider actually produced the data. A fabricated IP from
-`MockDnsProvider` and a resolved one from `RealDnsProvider` therefore
+a simulated provider and a resolved one from `RealDnsProvider` therefore
 serialized identically, and fabricated infrastructure was indistinguishable
 from observed infrastructure all the way to the UI.
 

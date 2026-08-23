@@ -6,10 +6,15 @@ function fake(source: EvidenceSource): EvidenceProvenance {
 }
 
 /**
- * MOCK DATA ONLY — a small, fixed infrastructure graph used purely to
- * illustrate the product on the homepage hero. Not tied to any real
- * investigation; see `mocks/investigations.ts` for the generator that
- * powers actual investigation results. Node/edge types mirror the real
+ * A fixed, hand-authored graph used purely to illustrate the product's shape
+ * on the marketing pages. It is a diagram, not an investigation: it is never
+ * produced by, fetched from, or substituted for the investigation pipeline,
+ * and nothing in `app/investigate` can reach it.
+ *
+ * It lives under `components/marketing/` rather than a `mocks/` directory
+ * precisely so its role is unambiguous — the client-side investigation
+ * generator that used to sit beside it has been deleted, and the application
+ * now renders backend results or an explicit unavailable state, nothing else. Node/edge types mirror the real
  * backend vocabulary exactly (`InfrastructureNodeType`/`InfrastructureRelation`
  * — see `types/investigation.ts`), so this preview is structurally
  * representative of what a real investigation graph looks like, even
@@ -18,7 +23,7 @@ function fake(source: EvidenceSource): EvidenceProvenance {
  * as any other fabricated evidence in the product. The domains are all under
  * `.example` (RFC 2606), so nothing here names a real target.
  */
-export const HERO_GRAPH: InfrastructureGraph = {
+export const ILLUSTRATIVE_GRAPH: InfrastructureGraph = {
   nodes: [
     { id: "domain", type: "domain", label: "target.example", isSubject: true, severity: SignalSeverity.Suspicious, provenance: fake("target") },
     { id: "cert", type: "tls_certificate", label: "TLS Certificate", meta: "Let's Encrypt", provenance: fake("live_tls") },

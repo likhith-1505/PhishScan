@@ -196,9 +196,9 @@ class TestNoConclusionWithoutEvidence:
     async def test_zero_coverage_produces_an_unassessed_summary(self, monkeypatch) -> None:  # noqa: ANN001
         from providers.errors import ProviderError, ProviderErrorCode
         from repositories.investigation_repository import InMemoryInvestigationRepository
-        from services.detection.fusion import MockFusionDetector
-        from services.detection.graph import MockGraphDetector
-        from services.detection.semantic import MockSemanticDetector
+        from services.detection.fusion import WeightedFusion
+        from services.detection.graph import StructuralGraphDetector
+        from services.detection.semantic import LexicalSemanticDetector
         from services.enrichment.service import EnrichmentService
         from services.findings.engine import FindingEngine
         from services.graph.builder import GraphBuilder
@@ -224,9 +224,9 @@ class TestNoConclusionWithoutEvidence:
             ),
             graph_builder=GraphBuilder(),
             graph_context_calculator=GraphContextCalculator(),
-            semantic_detector=MockSemanticDetector(),
-            graph_detector=MockGraphDetector(),
-            fusion_detector=MockFusionDetector(),
+            semantic_detector=LexicalSemanticDetector(),
+            graph_detector=StructuralGraphDetector(),
+            fusion_detector=WeightedFusion(),
             finding_engine=FindingEngine(),
             repository=InMemoryInvestigationRepository(),
         )

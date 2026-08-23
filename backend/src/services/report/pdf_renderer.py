@@ -507,7 +507,13 @@ class PdfRenderer:
         rows = [
             TechnicalEvidenceRow(label="Threat level", value=_RISK_LABEL[a.verdict]),
             TechnicalEvidenceRow(label="Risk score", value=_risk_score_text(a)),
-            TechnicalEvidenceRow(label="Model confidence", value=f"{a.model_confidence:.0f}%"),
+            TechnicalEvidenceRow(
+                label="Model confidence",
+                # "Not reported", never a number: no detector in this build
+                # produces a calibrated confidence, and a printed percentage
+                # would be read as one.
+                value="Not reported" if a.model_confidence is None else f"{a.model_confidence:.0f}%",
+            ),
             TechnicalEvidenceRow(label="Evidence coverage", value=f"{a.evidence_coverage:.0f}%"),
             TechnicalEvidenceRow(label="Model status", value=model_status_label),
         ]

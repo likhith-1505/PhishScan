@@ -39,12 +39,12 @@ def create_app() -> FastAPI:
         title="PhishScan Investigation API",
         description=(
             "The investigation pipeline for PhishScan, by Lukstack.\n\n"
-            "Infrastructure enrichment (DNS, RDAP, certificate transparency, ASN) can run "
-            "against real, live providers or a deterministic mock, controlled by "
-            "`PHISHSCAN_ENRICHMENT_MODE` — see `backend/README.md`. Detection (the semantic, "
-            "graph, and fusion models that produce the verdict and risk score) is still a "
-            "deterministic mock in this build regardless — see `isMock` on every investigation "
-            "result. Real detection models are a separate, later milestone."
+            "Infrastructure enrichment (DNS, RDAP, live TLS, certificate transparency, ASN) "
+            "runs against live providers; a provider that fails contributes no evidence rather "
+            "than fabricated evidence. Detection (the semantic, graph and fusion components that "
+            "produce the verdict and risk score) is a set of deterministic rules, not a trained "
+            "model — every result reports `modelStatus: not_deployed` and carries no model "
+            "confidence. Real detection models are a separate, later milestone."
         ),
         version="0.1.0",
         lifespan=_lifespan,

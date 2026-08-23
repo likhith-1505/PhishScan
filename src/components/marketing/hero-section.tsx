@@ -5,10 +5,14 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { UrlInputForm } from "@/components/investigation/url-input-form";
 import { InfrastructureGraphCanvas } from "@/components/investigation/infrastructure-graph";
-import { HERO_GRAPH } from "@/mocks/hero-graph";
-import { EXAMPLE_URLS } from "@/mocks/investigations";
+import { ILLUSTRATIVE_GRAPH } from "@/components/marketing/illustrative-graph";
 
 const RESOLVE_CHAIN = ["Domain", "DNS", "IP", "ASN", "Certificate", "Registrar"] as const;
+
+/** Prefill suggestions for the input — just strings a visitor can click. No
+ * investigation data is attached to them; submitting one runs the same real
+ * pipeline as anything else typed in. */
+const PLACEHOLDER_URLS = ["https://github.com", "https://wikipedia.org", "https://example.com"] as const;
 
 /**
  * The product's entry point, composed as an investigation workspace rather
@@ -57,7 +61,7 @@ export function HeroSection() {
               <UrlInputForm onSubmit={handleInvestigate} variant="hero" />
               <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <span className="text-metadata">Try</span>
-                {EXAMPLE_URLS.slice(0, 3).map((url) => (
+                {PLACEHOLDER_URLS.map((url: string) => (
                   <Link
                     key={url}
                     href={`/investigate?url=${encodeURIComponent(url)}`}
@@ -101,7 +105,7 @@ export function HeroSection() {
                 </span>
               </div>
               <InfrastructureGraphCanvas
-                graph={HERO_GRAPH}
+                graph={ILLUSTRATIVE_GRAPH}
                 className="h-[21rem] !rounded-none !border-0 !bg-transparent sm:h-[26rem] lg:h-[31rem]"
               />
             </div>

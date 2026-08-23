@@ -27,7 +27,11 @@ _REQUIRED_TOP_LEVEL_FIELDS = {
     "classification",
     "riskCategory",
     "riskScore",
-    "modelConfidence",
+    # `modelConfidence` is deliberately absent from this set. It is omitted
+    # from the response whenever no detector produced one, which is every
+    # investigation in this build — the semantic and graph detectors are
+    # deterministic rule sets with no calibrated confidence. It used to be
+    # `60 + (hash(hostname) % 35)`, rendered in the UI as model confidence.
     "evidenceCoverage",
     "semanticScore",
     "graphSignal",
@@ -61,6 +65,8 @@ class TestCreateInvestigation:
         body = response.json()
         assert _REQUIRED_TOP_LEVEL_FIELDS.issubset(body.keys())
         assert body["isMock"] is True
+        # No fabricated confidence reaches the wire.
+        assert body.get("modelConfidence") is None
         assert body["domain"] == "secure-paypal-verify-account.xyz"
 
     def test_findings_and_graph_use_the_documented_wire_vocabulary(self) -> None:

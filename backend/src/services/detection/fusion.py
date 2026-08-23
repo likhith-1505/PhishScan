@@ -1,13 +1,12 @@
 """The fusion boundary: combines the semantic and graph signals into one verdict.
 
-This is the sparse-context-aware gate the rest of the pipeline exists to
-feed: `graph_weight` is scaled down when `GraphContext.strength` is
-`LIMITED`, so a domain we simply haven't observed much infrastructure for
-doesn't get an artificially confident graph-driven verdict. The weights
-are never fixed at 0.5/0.5 — see `_CONTEXT_MULTIPLIER` below.
+`WeightedFusion` is a documented arithmetic combination, not a trained fusion
+model. `graph_weight` is scaled down when `GraphContext.strength` is `LIMITED`,
+so a domain whose infrastructure we barely observed does not get a confidently
+graph-driven verdict.
 
-`MockFusionDetector` is a deterministic, documented formula, not a trained
-fusion model.
+It reports no confidence. Its inputs have none — both detectors are rule sets —
+and averaging two absent numbers cannot produce a present one.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ _MAX_GRAPH_WEIGHT = 0.85
 
 # How much of the base graph weight survives at each context strength — the
 # weaker the observed infrastructure context, the less the graph signal is
-# trusted relative to the semantic signal.
+# trusted relative to the semantic one.
 _CONTEXT_MULTIPLIER: dict[GraphContextStrength, float] = {
     GraphContextStrength.LIMITED: 0.35,
     GraphContextStrength.MODERATE: 0.7,
@@ -39,11 +38,11 @@ class FusionDetector(ABC):
     async def predict(
         self, semantic: SemanticSignal, graph: GraphSignal, context: GraphContext
     ) -> FusionResult:
-        """Combine `semantic` and `graph` into a single risk score, confidence, and classification."""
+        """Combine `semantic` and `graph` into a single risk score and classification."""
         raise NotImplementedError
 
 
-class MockFusionDetector(FusionDetector):
+class WeightedFusion(FusionDetector):
     async def predict(
         self, semantic: SemanticSignal, graph: GraphSignal, context: GraphContext
     ) -> FusionResult:
@@ -52,7 +51,6 @@ class MockFusionDetector(FusionDetector):
         semantic_weight = 1.0 - graph_weight
 
         risk_score = (semantic.score * semantic_weight) + (graph.score * graph_weight)
-        confidence = (semantic.confidence * semantic_weight) + (graph.confidence * graph_weight)
 
         if risk_score >= _PHISHING_THRESHOLD:
             classification = Classification.PHISHING
@@ -64,7 +62,8 @@ class MockFusionDetector(FusionDetector):
         return FusionResult(
             classification=classification,
             risk_score=round(risk_score, 2),
-            confidence=round(confidence, 2),
+            # Neither input carries a confidence, so neither does the result.
+            confidence=None,
             semantic_weight=round(semantic_weight, 4),
             graph_weight=round(graph_weight, 4),
         )

@@ -8,8 +8,8 @@ import type {
 } from "@/types/investigation";
 
 const MESSAGE =
-  "No investigation backend is configured. Set NEXT_PUBLIC_API_BASE_URL to point at a PhishScan " +
-  "backend, or set NEXT_PUBLIC_DEMO_MODE=true to explore the interface with simulated data.";
+  "No investigation backend is configured. Set NEXT_PUBLIC_API_BASE_URL to point at a running " +
+  "PhishScan backend.";
 
 /**
  * The service used when the app has no data source at all.

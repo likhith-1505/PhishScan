@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from tests.fixtures.simulated.fixtures import resolve_fixture
+
 from domain.infrastructure.models import DnsRecord
-from mocks.fixtures import resolve_fixture
 from providers.dns.interface import DnsLookupResult, DnsProvider
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock

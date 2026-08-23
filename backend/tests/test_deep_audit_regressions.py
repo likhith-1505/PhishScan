@@ -178,16 +178,16 @@ class TestProviderRecordCountsMeanWhatTheySay:
     """
 
     async def test_a_certificate_with_many_sans_counts_as_one_record(self) -> None:
-        from providers.tls.mock import MockTlsCertificateProvider
         from services.enrichment.service import _record_count
+        from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
         result = await MockTlsCertificateProvider().inspect("google.com", ["1.2.3.4"])
         assert len(result.san_names) > 1, "fixture no longer exercises the multi-SAN case"
         assert _record_count(result) == 1
 
     async def test_dns_counts_its_records(self) -> None:
-        from providers.dns.mock import MockDnsProvider
         from services.enrichment.service import _record_count
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
 
         result = await MockDnsProvider().lookup("google.com")
         assert _record_count(result) == len(result.records)
@@ -196,9 +196,9 @@ class TestProviderRecordCountsMeanWhatTheySay:
         """`None` means the question does not apply, not zero — counting RDAP's
         one indivisible answer would put "1 record" beside DNS's "8" as though
         they were the same unit."""
-        from providers.asn.mock import MockAsnProvider
-        from providers.rdap.mock import MockRdapProvider
         from services.enrichment.service import _record_count
+        from tests.fixtures.simulated.asn_provider import MockAsnProvider
+        from tests.fixtures.simulated.rdap_provider import MockRdapProvider
 
         assert _record_count(await MockRdapProvider().lookup("google.com")) is None
         assert _record_count(await MockAsnProvider().lookup("1.2.3.4")) is None

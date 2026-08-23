@@ -60,7 +60,7 @@ class AssessmentSchema(_CamelModel):
     verdict: str
     classification: str
     risk_score: float
-    model_confidence: float
+    model_confidence: float | None = None
     evidence_coverage: float
     model_status: str
 

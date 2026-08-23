@@ -14,7 +14,7 @@ Provenance semantics: every node and edge carries an `EvidenceProvenance`
 derived from the `EnrichmentSource` of the provider that actually produced
 the data — never a category string chosen by whichever branch of this
 builder happened to run. That distinction is not cosmetic: it is the only
-thing that keeps a fabricated `MockDnsProvider` address from serializing
+thing that keeps a fabricated address from serializing
 identically to a resolved one. `EvidenceProvenance` is a required field with
 no default, so a branch that cannot say where its data came from cannot
 construct a node at all.
@@ -617,7 +617,7 @@ class GraphBuilder:
                     #
                     # Marking them SUSPICIOUS was a security judgment the graph
                     # builder had no basis to make, and it was load-bearing:
-                    # `MockGraphDetector` counts suspicious neighbours, so a
+                    # `StructuralGraphDetector` counts suspicious neighbours, so a
                     # legitimate multi-domain certificate drove the graph score
                     # straight to its ceiling. wikipedia.org (41 SANs),
                     # google.com (65), amazon.com (47) and microsoft.com (163)

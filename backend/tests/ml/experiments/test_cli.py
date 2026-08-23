@@ -1,9 +1,13 @@
 """`ml.experiments.compare_modalities` — the real-dataset execution path
-(spec section 16). Exercised here against local CSV fixtures and
-`--enrichment-mode mock` — no real network access, consistent with every
-other test in this project — proving the CLI itself is wired correctly,
-not that it produces a real result (it still wouldn't, even here: these
-are tiny synthetic CSVs, not a real dataset).
+(spec section 16). Exercised against local CSV fixtures with the graph
+provider explicitly replaced by a simulated one, so the CLI wiring is proven
+without touching the network. It is not proof the CLI produces a real result
+— it would not, even here: these are tiny synthetic CSVs, not a dataset.
+
+The substitution is done by monkeypatching `_build_graph_provider`, which is
+the only place live providers are constructed. That is deliberate: the
+production function itself has no mode switch to reach for, so a test has to
+override it from the outside rather than ask it politely.
 """
 
 from __future__ import annotations
@@ -19,7 +23,11 @@ from ml.experiments import compare_modalities
 class TestBuildArgParser:
     def test_defaults(self) -> None:
         args = compare_modalities.build_arg_parser().parse_args([])
-        assert args.enrichment_mode is None
+        # `--enrichment-mode` is gone: the experiment builds its graph
+        # provider from live providers unconditionally. Running an experiment
+        # over fabricated infrastructure would produce a report that looks
+        # like a measurement and is not one.
+        assert not hasattr(args, "enrichment_mode")
         assert args.artifacts_dir == "artifacts"
         assert args.threshold_criterion == "max_f1"
         assert args.seed == 1337
@@ -42,13 +50,40 @@ class TestMainWithConfiguredSources:
     def test_full_run_against_local_csv_fixtures_produces_artifacts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # LiveEnrichmentGraphProvider (used here with --enrichment-mode
-        # mock) can only ever describe "now" — see its own docstring. Every
+        # LiveEnrichmentGraphProvider can only ever describe "now" — see its
+        # own docstring. Every
         # sample's reference_time must therefore be at or after the moment
         # this test actually runs, or graph_at_time would correctly (and
         # unhelpfully, for a smoke test) filter every graph node out. Using
         # near-future timestamps is a test-only artifact of that
         # limitation, not a claim these represent real historical data.
+        # Replace the live provider construction outright — `compare_modalities`
+        # builds real DNS/RDAP/TLS/crt.sh clients unconditionally now, and this
+        # smoke test must not depend on the network or on crt.sh being up.
+        from services.enrichment.service import EnrichmentService
+        from services.graph.builder import GraphBuilder
+        from services.graph.live_graph_provider import LiveEnrichmentGraphProvider
+        from tests.fixtures.simulated.asn_provider import MockAsnProvider
+        from tests.fixtures.simulated.ct_provider import MockCertificateTransparencyProvider
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
+        from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+        from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
+
+        monkeypatch.setattr(
+            compare_modalities,
+            "_build_graph_provider",
+            lambda: LiveEnrichmentGraphProvider(
+                EnrichmentService(
+                    dns_provider=MockDnsProvider(),
+                    rdap_provider=MockRdapProvider(),
+                    certificate_provider=MockCertificateTransparencyProvider(),
+                    asn_provider=MockAsnProvider(),
+                    tls_provider=MockTlsCertificateProvider(),
+                ),
+                GraphBuilder(),
+            ),
+        )
+
         base = datetime.now(UTC) + timedelta(days=1)
 
         def _timestamp(i: int) -> str:
@@ -76,8 +111,6 @@ class TestMainWithConfiguredSources:
             [
                 "--experiment-id",
                 "cli-test",
-                "--enrichment-mode",
-                "mock",
                 "--artifacts-dir",
                 str(artifacts_dir),
                 "--generic-csv-name",

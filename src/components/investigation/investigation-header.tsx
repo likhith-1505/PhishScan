@@ -10,7 +10,6 @@ import { ConfidenceMeter } from "@/components/investigation/confidence-meter";
 import { ModelStatusBadge } from "@/components/investigation/model-status-badge";
 import { EnrichmentProvenanceBadge } from "@/components/investigation/enrichment-provenance-badge";
 import { QuickActionsMenu } from "@/components/investigation/investigation-quick-actions";
-import { DEMO_INVESTIGATION_ID } from "@/mocks/demo-investigation";
 import { formatDateTime, truncateMiddle } from "@/lib/format";
 import { InvestigationResult, InvestigationStatus } from "@/types/investigation";
 
@@ -49,7 +48,6 @@ export function InvestigationHeader({
   onCompare,
   onFocusTargetInGraph,
 }: InvestigationHeaderProps) {
-  const isDemo = investigation.id === DEMO_INVESTIGATION_ID;
   return (
     <div className="relative">
       {/* Utility row — one primary action. Everything else that used to sit
@@ -99,11 +97,6 @@ export function InvestigationHeader({
             <span className="text-metadata rounded-md border border-border bg-surface-2/60 px-1.5 py-0.5">
               {STATUS_LABEL[investigation.status]}
             </span>
-            {isDemo ? (
-              <span className="text-metadata rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 !text-amber-600 dark:!text-amber-400">
-                Demo data
-              </span>
-            ) : null}
           </div>
 
           <p className="mt-3 flex items-start gap-2">
@@ -131,7 +124,12 @@ export function InvestigationHeader({
         <div className="flex items-center gap-6 py-1 lg:flex-col lg:items-end lg:gap-5">
           <RiskGauge score={investigation.riskScore} category={investigation.riskCategory} />
           <div className="min-w-0 flex-1 space-y-2.5 lg:w-[13rem] lg:flex-none">
-            <ConfidenceMeter label="Confidence" value={investigation.modelConfidence} />
+            {/* Rendered only when a detector actually reported one. Showing a
+                bar at zero would read as "no confidence" rather than "not
+                measured", which is a different and wrong claim. */}
+            {investigation.modelConfidence !== undefined ? (
+              <ConfidenceMeter label="Confidence" value={investigation.modelConfidence} />
+            ) : null}
             <ConfidenceMeter label="Evidence coverage" value={investigation.evidenceCoverage} />
           </div>
         </div>

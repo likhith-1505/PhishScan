@@ -208,11 +208,11 @@ class TestTotalBudgetExceeded:
 
 class TestGracefulDegradation:
     async def test_ct_failure_is_non_fatal_when_run_through_enrichment_service(self) -> None:
-        from providers.asn.mock import MockAsnProvider
-        from providers.dns.mock import MockDnsProvider
-        from providers.rdap.mock import MockRdapProvider
-        from providers.tls.mock import MockTlsCertificateProvider
         from services.enrichment.service import EnrichmentService
+        from tests.fixtures.simulated.asn_provider import MockAsnProvider
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
+        from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+        from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
         def failing_handler(request: httpx.Request) -> httpx.Response:
             raise httpx.TimeoutException("timed out")
@@ -241,19 +241,19 @@ class TestEndToEndResilience:
     still completes end to end through the real orchestrator."""
 
     async def test_investigation_completes_when_only_ct_fails(self) -> None:
-        from providers.asn.mock import MockAsnProvider
-        from providers.dns.mock import MockDnsProvider
-        from providers.rdap.mock import MockRdapProvider
-        from providers.tls.mock import MockTlsCertificateProvider
         from repositories.investigation_repository import InMemoryInvestigationRepository
-        from services.detection.fusion import MockFusionDetector
-        from services.detection.graph import MockGraphDetector
-        from services.detection.semantic import MockSemanticDetector
+        from services.detection.fusion import WeightedFusion
+        from services.detection.graph import StructuralGraphDetector
+        from services.detection.semantic import LexicalSemanticDetector
         from services.enrichment.service import EnrichmentService
         from services.findings.engine import FindingEngine
         from services.graph.builder import GraphBuilder
         from services.graph.context import GraphContextCalculator
         from services.investigation.orchestrator import InvestigationService
+        from tests.fixtures.simulated.asn_provider import MockAsnProvider
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
+        from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+        from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
         def failing_handler(request: httpx.Request) -> httpx.Response:
             raise httpx.TimeoutException("timed out")
@@ -270,9 +270,9 @@ class TestEndToEndResilience:
             enrichment_service=enrichment_service,
             graph_builder=GraphBuilder(clock=FixedClock(_NOW)),
             graph_context_calculator=GraphContextCalculator(),
-            semantic_detector=MockSemanticDetector(),
-            graph_detector=MockGraphDetector(),
-            fusion_detector=MockFusionDetector(),
+            semantic_detector=LexicalSemanticDetector(),
+            graph_detector=StructuralGraphDetector(),
+            fusion_detector=WeightedFusion(),
             finding_engine=FindingEngine(),
             repository=InMemoryInvestigationRepository(),
             clock=FixedClock(_NOW),

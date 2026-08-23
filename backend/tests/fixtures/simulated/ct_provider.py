@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, timedelta
 
+from tests.fixtures.simulated.fixtures import CertificateFixture, resolve_fixture
+
 from domain.infrastructure.models import CertificateInfo
-from mocks.fixtures import CertificateFixture, resolve_fixture
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock

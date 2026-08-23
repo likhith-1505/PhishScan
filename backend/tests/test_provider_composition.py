@@ -1,148 +1,127 @@
-"""Composition-root guarantees: real mode reaches real providers, and mock
-mode is never mistakable for it.
+"""Composition-root guarantees after the mock purge.
 
-This exists because "the backend is running and reachable" was, for a long
-time, the only signal available about a deployment — and it says nothing at
-all about whether the DNS, registration, and certificate evidence being
-returned was observed or invented. A mock-mode deployment answers every
-request perfectly well while fabricating all of it.
+There is no longer a mode switch. The shipped application resolves exactly one
+enrichment path and it queries live providers; the simulated providers live in
+`tests/fixtures/simulated/`, outside `src/`, and are injected by tests from the
+outside.
 
-These tests assert the property from the *outside*: they resolve the
-dependency graph the running application actually uses and check the
-concrete classes it lands on, rather than checking that a config value is
-set. Configuration naming is exactly the thing that turned out not to be
-trustworthy.
+These tests assert that from the *outside*: they resolve the dependency graph
+the running application actually uses and check the concrete classes it lands
+on. Configuration naming is precisely the thing that turned out not to be
+trustworthy — `PHISHSCAN_ENRICHMENT_MODE` defaulted to `mock`, so a deployment
+could answer every request perfectly well while fabricating all of its
+infrastructure evidence.
 """
 
 from __future__ import annotations
 
-import importlib
-from collections.abc import Iterator
-from contextlib import contextmanager
+import ast
+import pathlib
 
 import pytest
 
 import app.dependencies as deps
-from config.settings import Settings, get_settings
 from providers.asn.client import RealAsnProvider
-from providers.asn.mock import MockAsnProvider
 from providers.ct.crt_sh import RealCertificateTransparencyProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
-from providers.dns.mock import MockDnsProvider
 from providers.dns.resolver import RealDnsProvider
 from providers.rdap.client import RealRdapProvider
-from providers.rdap.mock import MockRdapProvider
 from providers.source import SIMULATED_PROVIDERS, is_simulated_provider
 from providers.tls.live import RealTlsCertificateProvider
-from providers.tls.mock import MockTlsCertificateProvider
 
-_PROVIDER_GETTERS = (
-    "get_dns_provider",
-    "get_rdap_provider",
-    "get_certificate_provider",
-    "get_asn_provider",
-    "get_tls_provider",
-)
+SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 
-_REAL_TYPES = (
-    RealDnsProvider,
-    RealRdapProvider,
-    RealCertificateTransparencyProvider,
-    RealAsnProvider,
-    RealTlsCertificateProvider,
-)
-_MOCK_TYPES = (
-    MockDnsProvider,
-    MockRdapProvider,
-    MockCertificateTransparencyProvider,
-    MockAsnProvider,
-    MockTlsCertificateProvider,
-)
+_PROVIDER_GETTERS_AND_TYPES = [
+    ("get_dns_provider", RealDnsProvider),
+    ("get_rdap_provider", RealRdapProvider),
+    ("get_certificate_provider", RealCertificateTransparencyProvider),
+    ("get_asn_provider", RealAsnProvider),
+    ("get_tls_provider", RealTlsCertificateProvider),
+]
 
 
-@contextmanager
-def _enrichment_mode(mode: str) -> Iterator[None]:
-    """Resolve the composition root under a given mode.
+class TestTheOnlyEnrichmentPathIsTheRealOne:
+    @pytest.mark.parametrize("getter,expected", _PROVIDER_GETTERS_AND_TYPES)
+    def test_each_provider_resolves_to_its_real_implementation(self, getter: str, expected: type) -> None:
+        getattr(deps, getter).cache_clear()
+        assert isinstance(getattr(deps, getter)(), expected)
 
-    Every getter is `lru_cache`d, and so is `get_settings`, so both caches
-    have to be cleared on the way in *and* on the way out — otherwise a
-    provider built here leaks into unrelated tests.
-    """
+    def test_no_environment_variable_can_select_fabricated_providers(self, monkeypatch) -> None:  # noqa: ANN001
+        """The switch is gone, not merely re-defaulted. Setting the old
+        variable — by any value — must change nothing."""
+        for value in ("mock", "MOCK", "fake", "real", ""):
+            monkeypatch.setenv("PHISHSCAN_ENRICHMENT_MODE", value)
+            from config.settings import get_settings
 
-    def _reset() -> None:
+            get_settings.cache_clear()
+            for getter, expected in _PROVIDER_GETTERS_AND_TYPES:
+                getattr(deps, getter).cache_clear()
+                assert isinstance(getattr(deps, getter)(), expected), f"{getter} under {value!r}"
         get_settings.cache_clear()
-        for name in _PROVIDER_GETTERS:
-            getattr(deps, name).cache_clear()
-        deps.get_enrichment_service.cache_clear()
 
-    original = get_settings
-    _reset()
-    monkey = Settings(enrichment_mode=mode)  # type: ignore[arg-type]
-    deps.get_settings = lambda: monkey  # type: ignore[assignment]
-    try:
-        yield
-    finally:
-        deps.get_settings = original  # type: ignore[assignment]
-        _reset()
+    def test_the_settings_object_has_no_enrichment_mode_at_all(self) -> None:
+        from config.settings import Settings
+
+        assert "enrichment_mode" not in Settings.model_fields
 
 
-class TestRealModeReachesRealProviders:
-    """Phase 3/16: prove it from the runtime dependency graph, not the config name."""
+class TestFabricatedProvidersAreNotReachableFromTheApplication:
+    def test_no_module_under_src_imports_the_simulated_package(self) -> None:
+        offenders = []
+        for path in SRC.rglob("*.py"):
+            if "__pycache__" in path.parts:
+                continue
+            tree = ast.parse(path.read_text(), filename=str(path))
+            for node in ast.walk(tree):
+                module = None
+                if isinstance(node, ast.ImportFrom):
+                    module = node.module
+                elif isinstance(node, ast.Import):
+                    module = node.names[0].name
+                if module and (
+                    module.startswith("tests")
+                    or module == "mocks"
+                    or module.startswith("mocks.")
+                    or module.endswith(".mock")
+                ):
+                    offenders.append(f"{path.relative_to(SRC)}: {module}")
+        assert offenders == [], f"production modules reaching for fabricated data: {offenders}"
 
-    @pytest.mark.parametrize("getter,expected", zip(_PROVIDER_GETTERS, _REAL_TYPES, strict=True))
-    def test_real_mode_instantiates_the_real_provider(self, getter: str, expected: type) -> None:
-        with _enrichment_mode("real"):
-            assert isinstance(getattr(deps, getter)(), expected)
+    def test_the_old_mock_provider_modules_no_longer_exist_under_src(self) -> None:
+        assert not (SRC / "mocks").exists()
+        assert list(SRC.glob("providers/*/mock.py")) == []
 
-    def test_real_mode_instantiates_no_mock_infrastructure_provider(self) -> None:
-        with _enrichment_mode("real"):
-            for getter in _PROVIDER_GETTERS:
-                provider = getattr(deps, getter)()
-                assert not isinstance(provider, _MOCK_TYPES), f"{getter} returned a mock in real mode"
+    def test_the_simulated_providers_are_importable_only_as_test_fixtures(self) -> None:
+        import tests.fixtures.simulated.dns_provider as simulated
 
-    def test_every_provider_has_both_a_real_and_a_mock_implementation(self) -> None:
-        """A provider wired for only one mode is the shape the original defect
-        took: something that silently keeps returning fabricated data when the
-        deployment believes it switched to real."""
-        for getter in _PROVIDER_GETTERS:
-            with _enrichment_mode("real"):
-                real = getattr(deps, getter)()
-            with _enrichment_mode("mock"):
-                mock = getattr(deps, getter)()
-            assert type(real) is not type(mock), f"{getter} returns the same class in both modes"
+        assert "tests/fixtures/simulated" in simulated.__file__.replace("\\", "/")
 
 
-class TestMockModeIsExplicit:
-    @pytest.mark.parametrize("getter,expected", zip(_PROVIDER_GETTERS, _MOCK_TYPES, strict=True))
-    def test_mock_mode_instantiates_the_mock_provider(self, getter: str, expected: type) -> None:
-        with _enrichment_mode("mock"):
-            assert isinstance(getattr(deps, getter)(), expected)
-
-    def test_every_mock_provider_identifies_itself_as_simulated(self) -> None:
-        """The registry in `providers/source.py` is what makes fabricated data
-        detectable downstream. A mock provider missing from it would report
-        its output as observed."""
-        with _enrichment_mode("mock"):
-            for getter in _PROVIDER_GETTERS:
-                provider = getattr(deps, getter)()
-                module = importlib.import_module(type(provider).__module__)
-                assert module.__name__.endswith(".mock")
-        # And every registered identity is genuinely treated as simulated.
+class TestSimulatedEvidenceRemainsIdentifiable:
+    def test_every_simulated_provider_identity_is_registered(self) -> None:
+        """`providers/source.py` is what marks fabricated evidence as
+        simulated all the way to the graph. A fixture provider missing from it
+        would have its output reported as observed."""
         for identity in SIMULATED_PROVIDERS:
             assert is_simulated_provider(identity)
 
-    def test_a_real_provider_identity_is_never_treated_as_simulated(self) -> None:
-        for identity in ("dns_resolver", "rdap", "crt_sh", "team_cymru", "live_tls"):
-            assert not is_simulated_provider(identity)
+    @pytest.mark.parametrize("identity", ["dns_resolver", "rdap", "crt_sh", "team_cymru", "live_tls"])
+    def test_a_real_provider_identity_is_never_treated_as_simulated(self, identity: str) -> None:
+        assert not is_simulated_provider(identity)
+
+    async def test_the_test_fixtures_still_declare_themselves_simulated(self) -> None:
+        from tests.fixtures.simulated.dns_provider import MockDnsProvider
+
+        result = await MockDnsProvider().lookup("example.com")
+        assert result.source is not None
+        assert is_simulated_provider(result.source.provider)
 
 
-class TestHealthReportsTheMode:
-    def test_health_exposes_the_enrichment_mode(self) -> None:
-        """Phase 10: the boundary has to be visible from outside the process."""
+class TestHealthReportsTheEvidencePath:
+    def test_health_states_that_enrichment_is_live(self) -> None:
         from fastapi.testclient import TestClient
 
         from app.main import app
 
         body = TestClient(app).get("/api/v1/health").json()
-        assert body["enrichmentMode"] in {"mock", "real"}
-        assert body["enrichmentMode"] == get_settings().enrichment_mode
+        assert body["enrichmentSource"] == "live_providers"
+        assert "enrichmentMode" not in body

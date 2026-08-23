@@ -12,8 +12,7 @@ touching this file — real implementations don't use it at all.
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
-
-from mocks.seed import seed_for
+from tests.fixtures.simulated.seed import seed_for
 
 SUSPICIOUS_KEYWORDS = (
     "login",

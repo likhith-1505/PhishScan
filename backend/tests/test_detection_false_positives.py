@@ -29,17 +29,17 @@ import pytest
 
 from domain.infrastructure.models import CertificateInfo, DnsRecord
 from domain.investigation.enums import Classification
-from mocks.profile import build_domain_profile, matched_brand_for
 from providers.dns.interface import DnsLookupResult
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
-from services.detection.fusion import MockFusionDetector
-from services.detection.graph import MockGraphDetector
-from services.detection.semantic import MockSemanticDetector
+from services.detection.fusion import WeightedFusion
+from services.detection.graph import StructuralGraphDetector
+from services.detection.semantic import LexicalSemanticDetector
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder, subject_node_id
 from services.graph.context import GraphContextCalculator
 from services.investigation.url_normalization import normalize_url
+from tests.fixtures.simulated.profile import build_domain_profile, matched_brand_for
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -80,9 +80,9 @@ async def _score(hostname: str, san_count: int) -> tuple[float, float, Classific
     enrichment = _enrichment_with_sans(hostname, san_count)
     graph = GraphBuilder(clock=FixedClock(_NOW)).build(hostname, enrichment)
     context = GraphContextCalculator().calculate(graph, subject_node_id(hostname))
-    semantic = await MockSemanticDetector().predict(normalize_url(f"https://{hostname}"))
-    graph_signal = await MockGraphDetector().predict(hostname, graph, context)
-    fusion = await MockFusionDetector().predict(semantic, graph_signal, context)
+    semantic = await LexicalSemanticDetector().predict(normalize_url(f"https://{hostname}"))
+    graph_signal = await StructuralGraphDetector().predict(hostname, graph, context)
+    fusion = await WeightedFusion().predict(semantic, graph_signal, context)
     return graph_signal.score, fusion.risk_score, fusion.classification
 
 
@@ -145,7 +145,7 @@ class TestBrandMatchingIsRegistrableAware:
         hardcoded "known good" list is not a detection rule, and it produced
         the contradiction that google.com was exempt while docs.google.com was
         flagged as impersonating it."""
-        import mocks.profile as profile_module
+        import tests.fixtures.simulated.profile as profile_module
 
         assert not hasattr(profile_module, "KNOWN_BRANDS")
 
@@ -168,7 +168,7 @@ class TestNoFabricatedValueInfluencesAScore:
     def test_hashed_domain_age_does_not_contribute_to_the_semantic_score(self) -> None:
         """`domain_age_days` is derived from a hash of the hostname and can
         contradict reality by years — cloudflare.com hashes to 3 days against
-        a real registration age of 6394. `MockSemanticDetector` reads this
+        a real registration age of 6394. `LexicalSemanticDetector` reads this
         score in real mode, so a fabricated age was steering real verdicts."""
         young = next(
             build_domain_profile(f"host-{i}.example")

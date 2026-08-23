@@ -224,27 +224,48 @@ and `get_asn_provider()` are the four functions that switch between mock and rea
 
 ## Enrichment
 
-`PHISHSCAN_ENRICHMENT_MODE` (see `.env.example`) picks between two complete, interface-compatible
-sets of providers:
+There is one enrichment path and it queries live providers: DNS resolution,
+RDAP registration lookup, a live TLS handshake, certificate transparency via
+crt.sh, and a Team Cymru ASN lookup. The composition root returns each
+provider's `Real*` implementation unconditionally — there is no mode switch,
+no per-provider override, and no fallback from a real provider to a
+fabricated one.
 
-- `mock` (the default) — deterministic, fabricated, fully offline. What every test, the frontend's
-  demo flow, and CI run against.
-- `real` — live DNS resolution, RDAP registration lookup, crt.sh certificate transparency search,
-  a live TLS handshake, and a Team Cymru ASN lookup. Makes real network requests on every
-  investigation.
+A provider that fails raises; `EnrichmentService` records the failure and the
+evidence is simply absent. `GET /api/v1/health` reports
+`enrichmentSource: "live_providers"`, and each investigation's
+`enrichmentProvenance` reports what actually ran.
 
-```bash
-PHISHSCAN_ENRICHMENT_MODE=real uvicorn app.main:app --app-dir src
-```
+### The mock purge
 
-`GET /api/v1/health` reports which mode is active (`enrichmentMode`), because it is otherwise
-invisible from outside the process: a mock-mode deployment answers every request perfectly well
-while inventing all of its infrastructure evidence, and a caller that only knows "the backend is
-reachable" has no way to tell. Per investigation, `enrichmentProvenance` answers the stronger
-question — not what the process was *configured* to do, but which providers actually returned the
-data in *this* result (see "Provenance" below).
+`PHISHSCAN_ENRICHMENT_MODE` used to select between real and fabricated
+providers **and defaulted to `mock`**, so a deployment could answer every
+request perfectly well while inventing all of its infrastructure evidence.
+That switch, the setting, and the fabricated providers are gone from `src/`
+entirely:
 
-### Mock fixtures are coherent, not just deterministic
+| Was | Now |
+| --- | --- |
+| `src/mocks/` | `tests/fixtures/simulated/` |
+| `src/providers/*/mock.py` (5 files) | `tests/fixtures/simulated/*_provider.py` |
+| `MockSemanticDetector` (hash-seeded) | `LexicalSemanticDetector` (URL-derived) |
+| `MockGraphDetector` (hash noise) | `StructuralGraphDetector` (counts observed structure) |
+| `MockFusionDetector` | `WeightedFusion` |
+| `Settings.enrichment_mode` | removed |
+| `healthz enrichmentMode: mock\|real` | `enrichmentSource: live_providers` |
+
+Nothing under `src/` imports fabricated data any more — the sanctioned-importer
+list in `tests/test_no_fixture_leakage.py` is now empty, and
+`tests/test_provider_composition.py` walks the AST of every module under `src/`
+to enforce it. `.dockerignore` keeps `tests/` out of the image, so the shipped
+container has no fabricated-data module in it at all.
+
+Tests inject the simulated providers explicitly, from the outside: an autouse
+fixture in `tests/conftest.py` overrides the FastAPI dependency graph, so the
+suite never touches the network even though production has no mock branch to
+select.
+
+### The simulated fixtures (test-only) are coherent, not just deterministic
 
 `mocks/fixtures.py` decides one `DomainFixture` per target and every mock provider reads it. That
 replaced five providers each independently hashing the hostname into its own answer, which was
@@ -775,6 +796,43 @@ was actually attempted.
   forward behaviour) was reviewed for data-honesty but not exercised under
   concurrent interaction.
 - **Disk-full and database-locked** persistence behaviour was not simulated.
+
+## Detection: what is real, and what is not
+
+Nothing in the assessment layer is a trained model. That is stated on every
+investigation (`modelStatus: not_deployed`) and is why no result carries a
+model confidence.
+
+What the detectors do produce is **genuinely computed from their inputs**:
+
+- `LexicalSemanticDetector` runs four hand-written rules over the submitted
+  hostname (brand lookalike outside the brand's own domain, credential
+  keyword, low-cost TLD, subdomain depth). Every point of its score traces to
+  a matched rule.
+- `StructuralGraphDetector` counts flagged structure actually present in the
+  observed graph, capped so graph *breadth* alone cannot saturate it.
+- `WeightedFusion` is a documented weighted mean, weighted down when graph
+  context is thin.
+
+**What was removed.** The previous implementations added hash-derived noise to
+their scores and invented a confidence outright:
+
+```
+semantic  score = profile.base_score + (seed % 21) - 10       # +/- 20 points from a digest
+semantic  confidence = min(97, 60 + (seed % 35))              # wholly invented
+graph     score = 8 + ... + (seed % 15) - 7                   # +/- 7 points from a digest
+graph     confidence = min(97, 55 + ((seed >> 2) % 40))       # wholly invented
+```
+
+A hostname's score moved by up to twenty points based on nothing but a digest
+of its own characters, and the UI rendered the invented confidence as a
+labelled meter. Both are gone. `modelConfidence` is now absent from every
+response and the PDF prints "Not reported" where it used to print a
+percentage.
+
+These rules are not a classifier and are not calibrated. They are labelled
+EXPERIMENTAL because that is what they are, and they will be replaced by the
+trained model.
 
 ## Assessment states
 

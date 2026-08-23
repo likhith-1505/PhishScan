@@ -32,7 +32,14 @@ class SemanticSignal(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     score: float = Field(ge=0, le=100)
-    confidence: float = Field(ge=0, le=100)
+    confidence: float | None = Field(default=None, ge=0, le=100)
+    """`None` when the detector cannot honestly produce one.
+
+    Every detector in this build is a deterministic rule set, and a rule set
+    has no calibrated notion of how likely it is to be right. The previous
+    implementations returned a number derived from a hash of the hostname,
+    which the UI rendered as model confidence.
+    """
     features: list[SignalFeature] = Field(default_factory=list)
 
 
@@ -68,7 +75,14 @@ class GraphSignal(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     score: float = Field(ge=0, le=100)
-    confidence: float = Field(ge=0, le=100)
+    confidence: float | None = Field(default=None, ge=0, le=100)
+    """`None` when the detector cannot honestly produce one.
+
+    Every detector in this build is a deterministic rule set, and a rule set
+    has no calibrated notion of how likely it is to be right. The previous
+    implementations returned a number derived from a hash of the hostname,
+    which the UI rendered as model confidence.
+    """
     context_strength: GraphContextStrength
     features: list[SignalFeature] = Field(default_factory=list)
 
@@ -86,6 +100,13 @@ class FusionResult(BaseModel):
 
     classification: Classification
     risk_score: float = Field(ge=0, le=100)
-    confidence: float = Field(ge=0, le=100)
+    confidence: float | None = Field(default=None, ge=0, le=100)
+    """`None` when the detector cannot honestly produce one.
+
+    Every detector in this build is a deterministic rule set, and a rule set
+    has no calibrated notion of how likely it is to be right. The previous
+    implementations returned a number derived from a hash of the hostname,
+    which the UI rendered as model confidence.
+    """
     semantic_weight: float = Field(ge=0, le=1)
     graph_weight: float = Field(ge=0, le=1)

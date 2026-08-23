@@ -3,7 +3,7 @@ import { Container } from "@/components/layout/container";
 import { PageHeader } from "@/components/layout/page-header";
 import { InfrastructureGraphCanvas } from "@/components/investigation/infrastructure-graph";
 import { RELATION_LABEL } from "@/lib/graph-labels";
-import { HERO_GRAPH } from "@/mocks/hero-graph";
+import { ILLUSTRATIVE_GRAPH } from "@/components/marketing/illustrative-graph";
 import type { InfrastructureNodeType } from "@/types/investigation";
 
 export const metadata: Metadata = {
@@ -45,7 +45,7 @@ export default function IntelligencePage() {
                 Demonstration data
               </span>
             </div>
-            <InfrastructureGraphCanvas graph={HERO_GRAPH} className="h-[28rem] !rounded-none !border-0 !bg-transparent lg:h-[34rem]" />
+            <InfrastructureGraphCanvas graph={ILLUSTRATIVE_GRAPH} className="h-[28rem] !rounded-none !border-0 !bg-transparent lg:h-[34rem]" />
           </div>
           <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
             The graph shape a real investigation produces — see{" "}

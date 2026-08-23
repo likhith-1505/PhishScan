@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import ipaddress
 
-from mocks.fixtures import fixture_for_address
+from tests.fixtures.simulated.fixtures import fixture_for_address
+
 from providers.asn.interface import AsnProvider, AsnResult
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.source import EnrichmentSource

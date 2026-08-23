@@ -27,7 +27,7 @@ from providers.net_guard import (
     require_public_address,
 )
 from providers.tls.live import RealTlsCertificateProvider
-from providers.tls.mock import MockTlsCertificateProvider
+from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

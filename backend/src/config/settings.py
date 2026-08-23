@@ -26,12 +26,6 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # "mock" (default): deterministic, offline, fabricated enrichment data —
-    # what every existing test and the frontend's demo flow relies on.
-    # "real": live DNS resolution, RDAP, crt.sh, and Team Cymru ASN lookups.
-    # See backend/README.md's "Enrichment" section before flipping this.
-    enrichment_mode: Literal["mock", "real"] = "mock"
-
     provider_timeout_seconds: float = 5.0
 
     # Where completed investigations and generated reports are kept.

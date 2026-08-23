@@ -18,14 +18,18 @@ import ipaddress
 
 import pytest
 
-from mocks.fixtures import fixture_for_address, named_fixture_hostnames, resolve_fixture
-from providers.asn.mock import MockAsnProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
-from providers.dns.mock import MockDnsProvider
-from providers.rdap.mock import MockRdapProvider
-from providers.tls.mock import MockTlsCertificateProvider
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
+from tests.fixtures.simulated.asn_provider import MockAsnProvider
+from tests.fixtures.simulated.ct_provider import MockCertificateTransparencyProvider
+from tests.fixtures.simulated.dns_provider import MockDnsProvider
+from tests.fixtures.simulated.fixtures import (
+    fixture_for_address,
+    named_fixture_hostnames,
+    resolve_fixture,
+)
+from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
 _SAMPLE_HOSTNAMES = (
     *named_fixture_hostnames(),

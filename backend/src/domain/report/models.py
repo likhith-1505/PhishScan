@@ -67,7 +67,7 @@ class Assessment(BaseModel):
     verdict: RiskCategory
     classification: Classification
     risk_score: float = Field(ge=0, le=100)
-    model_confidence: float = Field(ge=0, le=100)
+    model_confidence: float | None = Field(default=None, ge=0, le=100)
     evidence_coverage: float = Field(ge=0, le=100)
     model_status: ModelStatus
 

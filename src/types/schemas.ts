@@ -219,7 +219,7 @@ export const investigationResultSchema = z.object({
   classification: z.enum(Classification),
   riskCategory: z.enum(RiskCategory),
   riskScore: percent,
-  modelConfidence: percent,
+  modelConfidence: absentable(percent),
   evidenceCoverage: percent,
   semanticScore: percent,
   graphSignal: percent,
@@ -302,7 +302,7 @@ const assessmentSchema = z.object({
   verdict: z.enum(RiskCategory),
   classification: z.enum(Classification),
   riskScore: percent,
-  modelConfidence: percent,
+  modelConfidence: absentable(percent),
   evidenceCoverage: percent,
   modelStatus: z.enum(ModelStatus),
 });

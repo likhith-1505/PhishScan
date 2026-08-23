@@ -8,14 +8,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from providers.asn.mock import MockAsnProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
-from providers.dns.mock import MockDnsProvider
-from providers.rdap.mock import MockRdapProvider
-from providers.tls.mock import MockTlsCertificateProvider
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder
 from services.graph.live_graph_provider import LiveEnrichmentGraphProvider
+from tests.fixtures.simulated.asn_provider import MockAsnProvider
+from tests.fixtures.simulated.ct_provider import MockCertificateTransparencyProvider
+from tests.fixtures.simulated.dns_provider import MockDnsProvider
+from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)

@@ -17,8 +17,7 @@ _VERSION = "0.1.0"
     response_model=HealthResponse,
     summary="Service health",
     description=(
-        "Returns service status, environment, version, and the enrichment mode "
-        "('mock' fabricates infrastructure evidence; 'real' observes it). Used by "
+        "Returns service status, environment, and version. Used by "
         "container/orchestrator health checks."
     ),
 )
@@ -27,5 +26,4 @@ async def get_health(settings: Settings = Depends(get_settings)) -> HealthRespon
         status="ok",
         environment=settings.environment,
         version=_VERSION,
-        enrichment_mode=settings.enrichment_mode,
     )

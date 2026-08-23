@@ -16,22 +16,22 @@ import pytest
 
 from domain.investigation.assessment import apply_evidence_floor, is_assessable
 from domain.investigation.enums import Classification, RiskCategory
-from providers.asn.mock import MockAsnProvider
-from providers.ct.mock import MockCertificateTransparencyProvider
-from providers.dns.mock import MockDnsProvider
 from providers.errors import ProviderError, ProviderErrorCode
-from providers.rdap.mock import MockRdapProvider
-from providers.tls.mock import MockTlsCertificateProvider
 from repositories.investigation_repository import InMemoryInvestigationRepository
-from services.detection.fusion import MockFusionDetector
-from services.detection.graph import MockGraphDetector
-from services.detection.semantic import MockSemanticDetector
+from services.detection.fusion import WeightedFusion
+from services.detection.graph import StructuralGraphDetector
+from services.detection.semantic import LexicalSemanticDetector
 from services.enrichment.service import EnrichmentService
 from services.findings.engine import FindingEngine
 from services.graph.builder import GraphBuilder
 from services.graph.context import GraphContextCalculator
 from services.investigation.orchestrator import InvestigationService
 from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
+from tests.fixtures.simulated.asn_provider import MockAsnProvider
+from tests.fixtures.simulated.ct_provider import MockCertificateTransparencyProvider
+from tests.fixtures.simulated.dns_provider import MockDnsProvider
+from tests.fixtures.simulated.rdap_provider import MockRdapProvider
+from tests.fixtures.simulated.tls_provider import MockTlsCertificateProvider
 
 
 class _Dead:
@@ -66,9 +66,9 @@ def _service(
         ),
         graph_builder=GraphBuilder(),
         graph_context_calculator=GraphContextCalculator(),
-        semantic_detector=MockSemanticDetector(),
-        graph_detector=MockGraphDetector(),
-        fusion_detector=MockFusionDetector(),
+        semantic_detector=LexicalSemanticDetector(),
+        graph_detector=StructuralGraphDetector(),
+        fusion_detector=WeightedFusion(),
         finding_engine=FindingEngine(),
         repository=InMemoryInvestigationRepository(),
     )
@@ -285,4 +285,7 @@ class TestThePdfDoesNotContradictItself:
         reports that legitimately have one."""
         text = await self._pdf_text(unassessed=False)
         assert "/ 100" in text
-        assert "Not reported" not in text
+        # Scoped to the risk-score row. "Not reported" legitimately appears
+        # against Model confidence on every report in this build — no detector
+        # here produces a calibrated one.
+        assert "Risk score Not reported" not in text.replace("  ", " ")

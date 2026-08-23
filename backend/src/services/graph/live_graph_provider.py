@@ -33,9 +33,9 @@ enrichment archive to query instead. Concretely:
   in this codebase that can do that honestly.
 
 Not exercised by the default test suite with real network access — see
-`tests/test_live_graph_provider.py`, which wires this against the existing
-mock providers (the same ones `PHISHSCAN_ENRICHMENT_MODE=mock` uses),
-exactly like every other provider-facing test in this project.
+`tests/test_live_graph_provider.py`, which wires this against the simulated
+providers in `tests/fixtures/simulated/`, exactly like every other
+provider-facing test in this project.
 """
 
 from __future__ import annotations

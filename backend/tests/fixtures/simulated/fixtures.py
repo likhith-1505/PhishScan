@@ -39,7 +39,7 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import dataclass, field
 
-from mocks.seed import rng_for, seed_for
+from tests.fixtures.simulated.seed import rng_for, seed_for
 
 
 @dataclass(frozen=True)
@@ -398,7 +398,7 @@ def resolve_fixture(hostname: str) -> DomainFixture:
     lookalike such as `google.com.login-verify.test` resolves to its own
     generated fixture rather than inheriting Google's infrastructure.
     """
-    from mocks.profile import build_domain_profile
+    from tests.fixtures.simulated.profile import build_domain_profile
 
     normalized = hostname.strip().rstrip(".").lower()
     for candidate in (normalized, normalized.removeprefix("www.")):

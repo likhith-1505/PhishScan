@@ -223,7 +223,7 @@ class InvestigationResultSchema(_CamelModel):
     classification: str
     risk_category: str
     risk_score: float
-    model_confidence: float
+    model_confidence: float | None = None
     evidence_coverage: float
     semantic_score: float
     graph_signal: float

@@ -315,7 +315,13 @@ export interface InvestigationResult {
   /** 0-100, higher is riskier. */
   riskScore: number;
   /** 0-100, model's confidence in the verdict. */
-  modelConfidence: number;
+  /**
+   * Absent whenever no detector produced one, which is every investigation in
+   * this build: the semantic and graph detectors are deterministic rule sets,
+   * not trained models, and a rule set has no calibrated confidence. It used
+   * to be `60 + (hash(hostname) % 35)`, rendered here as model confidence.
+   */
+  modelConfidence?: number;
   /** 0-100, how much corroborating evidence was available. */
   evidenceCoverage: number;
   /** 0-100, strength of the URL-semantics model's signal. */
@@ -432,7 +438,13 @@ export interface Assessment {
   verdict: RiskCategory;
   classification: Classification;
   riskScore: number;
-  modelConfidence: number;
+  /**
+   * Absent whenever no detector produced one, which is every investigation in
+   * this build: the semantic and graph detectors are deterministic rule sets,
+   * not trained models, and a rule set has no calibrated confidence. It used
+   * to be `60 + (hash(hostname) % 35)`, rendered here as model confidence.
+   */
+  modelConfidence?: number;
   evidenceCoverage: number;
   modelStatus: ModelStatus;
 }

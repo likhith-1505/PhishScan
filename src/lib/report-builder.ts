@@ -22,7 +22,7 @@ import {
  * templates, same field derivations, over the frontend's own
  * `InvestigationResult` type. Exists so `MockInvestigationService` can
  * produce a real, fully-structured `SecurityReport` without a backend,
- * exactly like `mocks/investigations.ts` mirrors the backend's
+ * mirroring the backend's
  * investigation pipeline. Keep the two in sync by hand — see that file's
  * own note on this project not having a shared schema source yet.
  *

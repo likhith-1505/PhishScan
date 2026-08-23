@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, timedelta
 
-from mocks.fixtures import resolve_fixture
+from tests.fixtures.simulated.fixtures import resolve_fixture
+
 from providers.rdap.interface import RdapProvider, RdapResult
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock

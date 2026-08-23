@@ -60,7 +60,11 @@ class InvestigationResult(BaseModel):
     classification: Classification
     risk_category: RiskCategory
     risk_score: float = Field(ge=0, le=100)
-    model_confidence: float = Field(ge=0, le=100)
+    model_confidence: float | None = Field(default=None, ge=0, le=100)
+    """`None` whenever no detector produced one, which is every investigation
+    in this build: the semantic and graph detectors are deterministic rule
+    sets, not models, and a rule set has no calibrated confidence. It used to
+    be `60 + (hash(hostname) % 35)`."""
     evidence_coverage: float = Field(ge=0, le=100)
     semantic_score: float = Field(ge=0, le=100)
     graph_signal: float = Field(ge=0, le=100)
