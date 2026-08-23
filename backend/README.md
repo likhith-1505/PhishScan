@@ -758,6 +758,46 @@ certificate an actual handshake observed; a CT entry gets `observed_in_ct`.
 They routinely differ, and did in verification: github.com serves a Sectigo
 **E36** certificate while CT's most relevant record is Sectigo **R36**.
 
+### CT correctness: scoping, identity, and history
+
+**Search semantics are exact-hostname**, and both providers now enforce that on
+the response rather than trusting it. Cert Spotter is queried with
+`include_subdomains=false`; crt.sh's `q=` is a looser identity search. Every
+returned certificate is checked against the queried host with the RFC 6125
+matcher in `providers/tls/hostname_match.py` — the same routine live TLS uses —
+and one that does not cover the host is discarded. A certificate that is not
+this host's certificate must not contribute its SAN list, or unrelated domains
+become "related domains" of the target.
+
+Wildcards match exactly one label, so `*.example.com` covers
+`a.example.com` but neither `example.com` nor `a.b.example.com`. A suffix check
+would accept the last of those.
+
+**Certificate identity is the DER SHA-256 digest** wherever a provider reports
+one. It previously came from the provider's own record id, which identifies
+*its log entry*, not the certificate — so a certificate observed both live and
+in CT became two graph nodes. wikipedia.org demonstrated it: identical
+fingerprints, node ids `ctid-16313322805` and `ctid-08e0b65d…`. Cert Spotter
+reports `cert_sha256`; crt.sh reports no digest, so its record id remains the
+fallback there.
+
+**Temporal safety.** CT observation times come from outside this service and
+feed a dataset that filters on `first_seen`. An `observed_at` at or after the
+collection instant is discarded in favour of the collection time — the only
+moment this service can vouch for — so no CT observation can place evidence
+before it was actually collected. Cert Spotter reports no CT log timestamp at
+all and none is invented.
+
+**Verified against `openssl`**, not against our own output: the CT fingerprint
+matches the live certificate exactly for wikipedia.org, example.com and
+xn--mnchen-3ya.de. github.com legitimately differs — CT's most relevant logged
+issuance is not the one currently served, which is precisely the distinction
+between logged and presented.
+
+**crt.sh remains unreachable** (502 on every attempt across this and the
+previous three milestones), so its parser is exercised against its recorded
+response shape rather than live. That is a limitation, not a verification.
+
 ### Provenance
 
 Every graph node and edge carries an `EvidenceProvenance` (`domain/infrastructure/provenance.py`):

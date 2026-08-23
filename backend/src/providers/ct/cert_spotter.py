@@ -55,6 +55,7 @@ from providers.ct.interface import CertificateTransparencyProvider, CertificateT
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.http import NARROW_RETRYABLE_STATUSES, get_with_retry_tracked
 from providers.source import EnrichmentSource
+from providers.tls.hostname_match import certificate_covers_hostname
 from utils.clock import Clock, SystemClock
 
 logger = logging.getLogger("phishscan.providers.ct.cert_spotter")
@@ -77,6 +78,13 @@ def _parse_rfc3339(value: object) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _dns_names(entry: dict[str, Any]) -> list[str]:
+    names = entry.get("dns_names")
+    if not isinstance(names, list):
+        return []
+    return [n.strip().lower() for n in names if isinstance(n, str) and n.strip()]
 
 
 def _issuer_label(issuer: object) -> str:
@@ -269,10 +277,27 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
                 providers=["cert_spotter"], source=source,
             )
 
+        # Keep only issuances whose certificate actually covers the queried
+        # host, by RFC 6125 matching. The search semantics are exact-hostname
+        # (`include_subdomains=false`), and this enforces that on the response
+        # rather than trusting it: a certificate that does not cover this host
+        # is not this host's certificate, and letting its SAN list through
+        # would turn unrelated domains into "related domains" of the target.
+        scoped = [e for e in issuances if certificate_covers_hostname(hostname, _dns_names(e))]
+        if not scoped:
+            logger.info(
+                "cert spotter returned no issuance covering the queried host",
+                extra=self._log_extra(hostname, ct_issuance_count=len(issuances)),
+            )
+            return CertificateTransparencyResult(
+                hostname=hostname, certificate=None, related_domains=[], san_names=[],
+                providers=["cert_spotter"], source=source,
+            )
+
         # Deduplicate on the certificate's own digest — the same certificate can
         # appear under several issuance ids.
         by_fingerprint: dict[str, dict[str, Any]] = {}
-        for entry in issuances:
+        for entry in scoped:
             fingerprint = entry.get("cert_sha256")
             key = str(fingerprint) if fingerprint else str(entry.get("id", len(by_fingerprint)))
             by_fingerprint.setdefault(key, entry)
@@ -375,10 +400,10 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
         """
 
         def covers_hostname(entry: dict[str, Any]) -> bool:
-            names = entry.get("dns_names")
-            if not isinstance(names, list):
-                return False
-            return any(isinstance(n, str) and n.strip().lower() == hostname for n in names)
+            # RFC 6125, not string equality: a host covered only by a wildcard
+            # would otherwise rank below an unrelated exactly-named
+            # certificate in the selection below.
+            return certificate_covers_hostname(hostname, _dns_names(entry))
 
         def currently_valid(entry: dict[str, Any]) -> bool:
             valid_from = _parse_rfc3339(entry.get("not_before"))

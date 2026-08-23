@@ -242,8 +242,12 @@ class TestPagination:
                 return httpx.Response(200, json=[_issuance(id="1", cert_sha256="11" * 32)],
                                       headers={"content-type": "application/json"})
             if after == "1":
+                # A real second page still covers the queried host — results
+                # that do not are scoped out, so a fixture that ignores that
+                # would be testing pagination against data the provider would
+                # correctly discard.
                 return httpx.Response(200, json=[_issuance(id="2", cert_sha256="22" * 32,
-                                                           dns_names=["page2.example.com"])],
+                                                           dns_names=["example.com", "page2.example.com"])],
                                       headers={"content-type": "application/json"})
             return httpx.Response(200, json=[], headers={"content-type": "application/json"})
 

@@ -525,8 +525,14 @@ class GraphBuilder:
             cert_first_seen = retrieved_at
             cert_last_seen = None
 
+        # The DER digest first, exactly as the live-TLS branch does. A CT
+        # provider's record id identifies *its own log entry*, not the
+        # certificate — so one certificate observed both live and in CT
+        # produced two graph nodes. wikipedia.org demonstrated it: identical
+        # fingerprints, node ids `ctid-16313322805` and `ctid-08e0b65d…`.
+        # crt.sh reports no digest, so its record id remains the fallback.
         cert_id = certificate_node_id(
-            certificate_id=ct.certificate_id,
+            certificate_id=ct.fingerprint_sha256 or ct.certificate_id,
             issuer=cert.issuer,
             serial_number=cert.serial_number,
         )

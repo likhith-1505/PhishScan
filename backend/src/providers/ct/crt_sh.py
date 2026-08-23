@@ -46,6 +46,7 @@ from providers.ct.interface import CertificateTransparencyProvider, CertificateT
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.http import NARROW_RETRYABLE_STATUSES, RetryOutcome, get_with_retry_tracked
 from providers.source import EnrichmentSource
+from providers.tls.hostname_match import certificate_covers_hostname
 from utils.clock import Clock, SystemClock
 
 logger = logging.getLogger("phishscan.providers.ct")
@@ -70,6 +71,19 @@ def _parse_crt_sh_datetime(value: str | None) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _entry_names(entry: dict[str, Any]) -> list[str]:
+    """Every DNS name a crt.sh entry lists, from its newline-delimited
+    `name_value` plus the common name."""
+    names: list[str] = []
+    raw = entry.get("name_value")
+    if isinstance(raw, str):
+        names.extend(n.strip().lower() for n in raw.split("\n") if n.strip())
+    common_name = entry.get("common_name")
+    if isinstance(common_name, str) and common_name.strip():
+        names.append(common_name.strip().lower())
+    return names
 
 
 def _entry_sort_key(entry: dict[str, Any]) -> str:
@@ -226,8 +240,20 @@ class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
                 providers=["crt_sh"], source=source,
             )
 
-        entries.sort(key=_entry_sort_key, reverse=True)
-        considered = entries[:_MAX_ENTRIES_CONSIDERED]
+        # crt.sh's `q=` is a substring-style identity search, so a response can
+        # contain certificates that do not actually cover the queried host.
+        # Scoping to those that do enforces exact-hostname semantics — matching
+        # what Cert Spotter is asked for — and stops an unrelated certificate's
+        # SAN list becoming "related domains" of this target.
+        scoped = [e for e in entries if certificate_covers_hostname(hostname, _entry_names(e))]
+        if not scoped:
+            return CertificateTransparencyResult(
+                hostname=hostname, certificate=None, related_domains=[], san_names=[],
+                providers=["crt_sh"], source=source,
+            )
+
+        scoped.sort(key=_entry_sort_key, reverse=True)
+        considered = scoped[:_MAX_ENTRIES_CONSIDERED]
 
         san_names: list[str] = []
         seen: set[str] = set()
