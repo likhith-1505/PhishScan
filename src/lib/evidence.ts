@@ -32,11 +32,25 @@ export function buildObservedEvidence(investigation: InvestigationResult): Evide
     },
   ];
 
+  // `investigation.certificate` is the certificate observed on the target's
+  // own TLS endpoint, so its source is `live_tls`. Labelling it
+  // `certificate_transparency` attributed a live handshake to a CT log — the
+  // two are separate observations that routinely disagree, which is why the
+  // API returns them as separate fields.
   if (investigation.certificate) {
     items.push({
       type: "certificate_issued",
-      label: "Certificate",
+      label: "Live certificate",
       value: `Issued ${formatRelativeTime(investigation.certificate.validFrom)}`,
+      source: "live_tls",
+    });
+  }
+
+  if (investigation.certificateTransparencyCertificate) {
+    items.push({
+      type: "certificate_logged",
+      label: "CT log record",
+      value: `Issued ${formatRelativeTime(investigation.certificateTransparencyCertificate.validFrom)}`,
       source: "certificate_transparency",
     });
   }

@@ -40,6 +40,7 @@ from urllib.parse import quote
 
 import httpx
 
+from domain.infrastructure.canonicalize import is_wildcard_san
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
@@ -274,8 +275,19 @@ class RealCertificateTransparencyProvider(CertificateTransparencyProvider):
             observed_at = _parse_crt_sh_datetime(entry.get("entry_timestamp"))
             break
 
+        # A wildcard SAN is a *pattern*, not a hostname, and `*.example.com`
+        # covers subdomains of the target rather than naming a related domain —
+        # so it belongs in `san_names` (the raw observation) but not here. The
+        # graph builder already skips wildcards when creating Domain nodes; the
+        # mock provider already excludes them too. This aligns the real
+        # provider with both, so the two implementations of the interface no
+        # longer disagree about what `related_domains` means.
         hostname_variants = {hostname, f"www.{hostname}", hostname.removeprefix("www.")}
-        related_domains = [name for name in san_names if name not in hostname_variants][:_MAX_RELATED_DOMAINS]
+        related_domains = [
+            name
+            for name in san_names
+            if name not in hostname_variants and not is_wildcard_san(name)
+        ][:_MAX_RELATED_DOMAINS]
 
         return CertificateTransparencyResult(
             hostname=hostname,

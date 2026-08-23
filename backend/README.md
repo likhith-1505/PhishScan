@@ -445,6 +445,88 @@ absence is the most consequential mistake this product could make, so it is
 tested (`tests/test_investigation_invariants.py::TestNoConclusionWithoutEvidence`)
 rather than left to review.
 
+### crt.sh reliability audit
+
+crt.sh was unreachable for the whole of this audit, so the section below
+records what was observed and — importantly — what could not be checked.
+
+**Upstream behaviour observed.** DNS resolves (91.199.212.73), TCP connects,
+and TLS completes, so the failure is at the application layer. The service
+sits behind a CDN whose backends were in two different broken states at once:
+
+```
+https://crt.sh/?q=example.com&output=json   -> 502, nginx, text/html, 150 bytes   (8/8 probes)
+https://crt.sh/                             -> 404, Apache, text/html, 253 bytes  (6/6 probes)
+http://crt.sh/?q=…                          -> 301 -> https://crt.sh/?q=…
+```
+
+Both the 502 and the 404 are upstream failures. The Apache 404 in particular
+is *not* crt.sh's "no results" convention — it is a backend serving the wrong
+vhost — which is why a 404 is only accepted as an empty result when it carries
+an actual JSON array.
+
+**The request we generate**, for the domains checked:
+
+```
+https://crt.sh/?q=github.com&output=json
+https://crt.sh/?q=wikipedia.org&output=json
+https://crt.sh/?q=example.com&output=json
+```
+
+The query is the bare normalised hostname — lowercased, root dot stripped, no
+scheme, port, path or query carried over from the submitted URL. Verified in
+`tests/test_ct_integration_audit.py::TestRequestConstruction`.
+
+**What the audit proved offline.** Request construction, hostname
+normalisation, redirect handling, retry bounds, content-type validation, all
+seven failure modes, SAN aggregation and deduplication, wildcard handling,
+certificate selection, and observation timestamps — all against a mock
+transport, in `tests/test_ct_integration_audit.py`.
+
+**What remains unproven until crt.sh recovers.** The parser reads eight
+fields — `id`, `issuer_name`, `common_name`, `name_value`, `not_before`,
+`not_after`, `serial_number`, `entry_timestamp`. These match the shape the
+existing fixtures use and the widely-documented crt.sh JSON, but **no live
+response was available to validate them against**, so this is the one part of
+the integration that has not been confirmed against the real service. The
+parser is defensive about it — non-dict entries are skipped, missing fields
+are tolerated, and an entry without parseable validity dates simply does not
+become the selected certificate — so an unexpected schema degrades to "no
+certificate found" rather than to a crash or a wrong certificate.
+
+**Three client-side defects found and fixed:**
+
+1. *Redirects were handled only by an httpx default.* `follow_redirects`
+   defaults to `False`, so any 3xx became `ct_unavailable` — a normal HTTP
+   response reported as an outage. crt.sh demonstrably issues redirects (the
+   301 above). Now followed deliberately, bounded to three hops, and **only
+   within the same origin**: a redirect off-origin is returned unfollowed, so
+   whoever controls the configured host cannot steer this service elsewhere.
+2. *Wildcard SANs leaked into `related_domains`.* `*.example.com` is a pattern
+   covering the target's own subdomains, not a related domain. The mock
+   provider already excluded wildcards, so the two implementations of one
+   interface disagreed. The wildcard is still preserved in `san_names`, which
+   is the raw observation.
+3. *The frontend labelled the live certificate as CT evidence.*
+   `lib/evidence.ts` attributed `investigation.certificate` — a live TLS
+   handshake — to `certificate_transparency`. The two are separate
+   observations that routinely disagree, which is the whole reason the API
+   returns them as separate fields. Now attributed to `live_tls`, with the CT
+   record listed separately when one exists.
+
+None of these three is the cause of the current outage, and none makes it
+disappear. Verified end-to-end through the composed stack while crt.sh was
+down:
+
+```
+github.com     CT=failed ct_unavailable  ctCert=None ctNodes=0 ctEdges=0  liveCert=Sectigo…
+wikipedia.org  CT=failed ct_unavailable  ctCert=None ctNodes=0 ctEdges=0  liveCert=YE2 (Let's Encrypt)
+example.com    CT=failed ct_unavailable  ctCert=None ctNodes=0 ctEdges=0  liveCert=Cloudflare…
+```
+
+A CT failure contributes no node, no edge and no certificate, and does not
+prevent the investigation from completing on the evidence that is available.
+
 ### Provenance
 
 Every graph node and edge carries an `EvidenceProvenance` (`domain/infrastructure/provenance.py`):

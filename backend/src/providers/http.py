@@ -43,6 +43,39 @@ DEFAULT_RETRYABLE_STATUSES: frozenset[int] = frozenset({429, *range(500, 600)})
 NARROW_RETRYABLE_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
 
 
+# A canonicalising redirect is one or two hops in practice; anything longer is
+# a loop or a misconfiguration, not something worth chasing.
+_MAX_REDIRECTS = 3
+
+
+async def _get_following_same_origin_redirects(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    timeout: float,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """GET `url`, following redirects only while they stay on the same origin.
+
+    A redirect that leaves the origin is returned as-is rather than followed,
+    so the caller sees the 3xx and classifies it as an unusable response —
+    never silently fetching a host it was not configured to reach.
+    """
+    current = url
+    for _ in range(_MAX_REDIRECTS):
+        response = await client.get(current, timeout=timeout, headers=headers, follow_redirects=False)
+        if not response.is_redirect:
+            return response
+        location = response.headers.get("location")
+        if not location:
+            return response
+        target = str(response.url.join(location))
+        if httpx.URL(target).netloc != httpx.URL(current).netloc:
+            return response
+        current = target
+    return response
+
+
 @dataclass(frozen=True)
 class RetryOutcome:
     response: httpx.Response
@@ -68,7 +101,22 @@ async def _request_with_retry(
     for attempt in range(max_attempts):
         attempts = attempt + 1
         try:
-            response = await client.get(url, timeout=timeout, headers=request_headers)
+            # Redirects are followed deliberately, not left to whichever
+            # default the HTTP library happens to ship. crt.sh demonstrably
+            # issues them (its plain-HTTP endpoint answers 301), and a
+            # provider that treats a 3xx as a non-200 reports a perfectly
+            # normal response as an upstream outage — the same class of
+            # misdiagnosis as reading an error page as "no results".
+            #
+            # Bounded, and only within the origin we were configured to talk
+            # to: these providers query a fixed, operator-configured host, and
+            # following a redirect off it would let whoever controls that host
+            # steer the request somewhere this service never intended to
+            # reach. See `providers/net_guard.py` for the same principle
+            # applied to live TLS.
+            response = await _get_following_same_origin_redirects(
+                client, url, timeout=timeout, headers=request_headers
+            )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             last_exc = exc
         else:
