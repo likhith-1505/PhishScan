@@ -31,6 +31,14 @@ export enum RiskCategory {
   Suspicious = "suspicious",
   HighRisk = "high_risk",
   Critical = "critical",
+  /**
+   * Not a point on the scale above. Every other member answers "how severe is
+   * this"; this one says the question was never answerable, because no
+   * infrastructure evidence was collected to answer it with. It is excluded
+   * from `SEVERITY_ORDER` deliberately — an unassessed target does not sit
+   * above or below a low-risk one.
+   */
+  Unassessed = "unassessed",
 }
 
 /**
@@ -44,6 +52,14 @@ export enum Classification {
   Legitimate = "legitimate",
   Suspicious = "suspicious",
   Phishing = "phishing",
+  /**
+   * No infrastructure evidence was collected, so no assessment was made.
+   * Deliberately not a fourth point between legitimate and phishing — it is
+   * the absence of a verdict rather than a weak one, and it can only ever
+   * replace `Legitimate`. An adverse verdict rests on the URL's own lexical
+   * properties, which are available whether or not any provider answered.
+   */
+  InsufficientEvidence = "insufficient_evidence",
 }
 
 /**

@@ -42,6 +42,15 @@ class Classification(StrEnum):
     SUSPICIOUS = "suspicious"
     PHISHING = "phishing"
 
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    """No infrastructure evidence was collected, so no assessment was made.
+
+    Deliberately not a fourth point on a scale between legitimate and
+    phishing — it is the absence of a verdict, not a weak one. See
+    `domain/investigation/assessment.py` for when it applies and why it can
+    only ever replace `LEGITIMATE`.
+    """
+
 
 class RiskCategory(StrEnum):
     """UI risk-scale bucket derived from `risk_score`.
@@ -56,6 +65,17 @@ class RiskCategory(StrEnum):
     HIGH_RISK = "high_risk"
     CRITICAL = "critical"
 
+    UNASSESSED = "unassessed"
+    """Not a point on the scale above.
+
+    Every other member answers "how severe is this"; this one says the
+    question was never answerable, because nothing was observed to answer it
+    with. It is deliberately excluded from `RISK_CATEGORY_ORDER` — an
+    unassessed target does not sit above or below a low-risk one, and any
+    comparison that placed it on the scale would be asserting something the
+    evidence does not support.
+    """
+
 
 RISK_CATEGORY_ORDER: tuple[RiskCategory, ...] = (
     RiskCategory.LOW,
@@ -64,6 +84,8 @@ RISK_CATEGORY_ORDER: tuple[RiskCategory, ...] = (
     RiskCategory.HIGH_RISK,
     RiskCategory.CRITICAL,
 )
+"""The severity scale, least to most severe. `UNASSESSED` is absent on
+purpose — see its docstring."""
 
 
 def risk_category_from_score(score: float) -> RiskCategory:

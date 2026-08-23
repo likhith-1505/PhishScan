@@ -23,6 +23,9 @@ import { ReportSummary, RiskCategory } from "@/types/investigation";
 
 /** Verdict -> the Surface accent used for that report card's bloom and edge. */
 const RISK_ACCENT: Record<RiskCategory, "critical" | "high" | "medium" | "low"> = {
+  // "low" is the accent's neutral end, not a risk claim — the card's label
+  // still reads "Not assessed".
+  [RiskCategory.Unassessed]: "low",
   [RiskCategory.Critical]: "critical",
   [RiskCategory.HighRisk]: "high",
   [RiskCategory.Suspicious]: "medium",

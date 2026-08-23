@@ -1,4 +1,4 @@
-import { ShieldAlert, ShieldCheck, ShieldQuestionMark, type LucideIcon } from "lucide-react";
+import { CircleHelp, ShieldAlert, ShieldCheck, ShieldQuestionMark, type LucideIcon } from "lucide-react";
 import { Classification, GraphContextStrength, RiskCategory, Severity, SignalSeverity } from "@/types/investigation";
 
 /**
@@ -28,6 +28,9 @@ export interface SeverityDisplay {
  * severity to colour in the product.
  */
 export const RISK_CATEGORY_COLOR: Record<RiskCategory, string> = {
+  // Neutral, deliberately not the low-risk green: an unassessed target must
+  // never be *coloured* as a safe one, since colour is read before text.
+  [RiskCategory.Unassessed]: "oklch(0.62 0.01 260)",
   [RiskCategory.Low]: "oklch(0.68 0.13 165)",
   [RiskCategory.Guarded]: "oklch(0.7 0.12 200)",
   [RiskCategory.Suspicious]: "oklch(0.74 0.16 75)",
@@ -41,6 +44,16 @@ export const RISK_CATEGORY_COLOR: Record<RiskCategory, string> = {
  * thresholds.
  */
 export const RISK_CATEGORY_DISPLAY: Record<RiskCategory, SeverityDisplay> = {
+  [RiskCategory.Unassessed]: {
+    label: "Not assessed",
+    shortLabel: "NOT ASSESSED",
+    description: "No infrastructure evidence was collected, so no assessment could be made.",
+    badgeClassName:
+      "bg-stone-100 text-stone-700 border-stone-300 dark:bg-stone-900/50 dark:text-stone-300 dark:border-stone-700",
+    textClassName: "text-stone-600 dark:text-stone-300",
+    dotClassName: "bg-stone-400",
+    fillClassName: "bg-stone-400",
+  },
   [RiskCategory.Low]: {
     label: "Low",
     shortLabel: "LOW",
@@ -114,6 +127,13 @@ export interface ClassificationDisplay {
 }
 
 export const CLASSIFICATION_DISPLAY: Record<Classification, ClassificationDisplay> = {
+  [Classification.InsufficientEvidence]: {
+    label: "Not assessed",
+    // A question mark, not a shield: no protective claim is being made either
+    // way. Every other icon here asserts a verdict.
+    icon: CircleHelp,
+    textClassName: "text-stone-600 dark:text-stone-300",
+  },
   [Classification.Legitimate]: {
     label: "Legitimate",
     icon: ShieldCheck,

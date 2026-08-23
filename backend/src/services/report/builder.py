@@ -36,6 +36,7 @@ from utils.clock import Clock, SystemClock
 from utils.ids import new_report_id
 
 _RISK_CATEGORY_LABEL: dict[RiskCategory, str] = {
+    RiskCategory.UNASSESSED: "Not Assessed",
     RiskCategory.LOW: "Low",
     RiskCategory.GUARDED: "Guarded",
     RiskCategory.SUSPICIOUS: "Suspicious",
@@ -44,6 +45,7 @@ _RISK_CATEGORY_LABEL: dict[RiskCategory, str] = {
 }
 
 _CLASSIFICATION_LABEL: dict[Classification, str] = {
+    Classification.INSUFFICIENT_EVIDENCE: "not assessed",
     Classification.LEGITIMATE: "legitimate",
     Classification.SUSPICIOUS: "suspicious",
     Classification.PHISHING: "phishing",
@@ -60,6 +62,15 @@ _GRAPH_CONTEXT_LABEL: dict[GraphContextStrength, str] = {
 # SUSPICIOUS/LOW wording this mirrors. GUARDED and HIGH_RISK fill the two
 # gaps the brief didn't spell out, at the same register as their neighbors.
 _RECOMMENDATION: dict[RiskCategory, str] = {
+    # Deliberately does not recommend anything about the target itself. There
+    # is nothing to base a recommendation on, and "no indicators were
+    # identified" would read as reassurance drawn from evidence that was
+    # never collected.
+    RiskCategory.UNASSESSED: (
+        "No infrastructure evidence was collected, so this target has not been assessed. "
+        "Re-run the investigation once the unavailable providers recover; do not read this "
+        "as a clean result."
+    ),
     RiskCategory.LOW: "No strong malicious indicators were identified in the available evidence.",
     RiskCategory.GUARDED: (
         "Minor signals were observed, none individually conclusive. Standard caution applies; "
@@ -288,14 +299,28 @@ def _executive_summary(investigation: InvestigationResult, context: GraphContext
         else "No findings were identified"
     )
 
-    narrative = (
-        f"PhishScan investigated {investigation.domain} and assessed it as {verdict_label} "
-        f"(classified as {classification_label}), with a risk score of "
-        f"{investigation.risk_score:.0f}/100. {findings_clause}. Infrastructure evidence coverage "
-        f"was {investigation.evidence_coverage:.0f}%, with {_GRAPH_CONTEXT_LABEL[context.strength]} "
-        f"graph context ({context.node_count} node(s), {context.edge_count} relationship(s), "
-        f"{context.related_domain_count} related domain(s)). {disposition}"
-    )
+    if investigation.risk_category is RiskCategory.UNASSESSED:
+        # A separate sentence rather than the template above, which would
+        # read "assessed it as Not Assessed ... with a risk score of 3/100".
+        # The score is a real number the detectors produced, but with no
+        # evidence behind it there is nothing for it to be a score *of*, and
+        # printing it invites exactly the reading this state exists to
+        # prevent.
+        narrative = (
+            f"PhishScan investigated {investigation.domain} but could not assess it: no "
+            f"infrastructure evidence was collected. {findings_clause}. Infrastructure evidence "
+            f"coverage was {investigation.evidence_coverage:.0f}%. No risk score is reported, "
+            f"because there is no evidence for one to be based on. {disposition}"
+        )
+    else:
+        narrative = (
+            f"PhishScan investigated {investigation.domain} and assessed it as {verdict_label} "
+            f"(classified as {classification_label}), with a risk score of "
+            f"{investigation.risk_score:.0f}/100. {findings_clause}. Infrastructure evidence coverage "
+            f"was {investigation.evidence_coverage:.0f}%, with {_GRAPH_CONTEXT_LABEL[context.strength]} "
+            f"graph context ({context.node_count} node(s), {context.edge_count} relationship(s), "
+            f"{context.related_domain_count} related domain(s)). {disposition}"
+        )
 
     return ExecutiveSummary(
         narrative=narrative,
@@ -352,7 +377,15 @@ class ReportBuilder:
                 domain=investigation.domain,
                 verdict=investigation.risk_category,
                 classification=investigation.classification,
-                risk_score=investigation.risk_score,
+                # `None`, not the computed number: `ReportMetadata.risk_score`
+                # is optional precisely so a report can decline to state one,
+                # and a score with no evidence behind it is a number the
+                # reader would take at face value on a printed page.
+                risk_score=(
+                    None
+                    if investigation.risk_category is RiskCategory.UNASSESSED
+                    else investigation.risk_score
+                ),
             ),
             executive_summary=_executive_summary(investigation, context),
             assessment=Assessment(

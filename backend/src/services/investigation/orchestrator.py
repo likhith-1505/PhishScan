@@ -18,6 +18,10 @@ from domain.findings.models import Finding
 from domain.infrastructure.enums import EdgeType
 from domain.infrastructure.models import InfrastructureGraph, RelatedDomain
 from domain.infrastructure.snapshot import build_graph_snapshot
+from domain.investigation.assessment import (
+    INSUFFICIENT_EVIDENCE_SUMMARY,
+    apply_evidence_floor,
+)
 from domain.investigation.diagnostics import InvestigationDiagnostics
 from domain.investigation.enums import (
     InvestigationStatus,
@@ -119,7 +123,16 @@ class InvestigationService:
             graph_signal = await self._graph_detector.predict(normalized.hostname, graph, context)
             fusion = await self._fusion_detector.predict(semantic_signal, graph_signal, context)
 
-            risk_category = risk_category_from_score(fusion.risk_score)
+            evidence_coverage = self._evidence_coverage(enrichment)
+            # Applied here rather than inside the fusion detector: whether an
+            # investigation collected enough to be assessed is a property of
+            # the run, not of the model, and it must hold for whatever model
+            # is wired in later. See `domain/investigation/assessment.py`.
+            classification, risk_category = apply_evidence_floor(
+                fusion.classification,
+                risk_category_from_score(fusion.risk_score),
+                evidence_coverage,
+            )
             graph = self._graph_builder.apply_subject_severity(
                 graph, signal_severity_for_risk_category(risk_category)
             )
@@ -157,7 +170,6 @@ class InvestigationService:
                 enrichment.certificate_transparency.certificate if enrichment.certificate_transparency else None
             )
 
-            evidence_coverage = self._evidence_coverage(enrichment)
             completed_at = self._clock.now()
             total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
             diagnostics = InvestigationDiagnostics(
@@ -172,7 +184,7 @@ class InvestigationService:
                 url=normalized.original,
                 domain=normalized.hostname,
                 status=ResultStatus.COMPLETED,
-                classification=fusion.classification,
+                classification=classification,
                 risk_category=risk_category,
                 risk_score=fusion.risk_score,
                 model_confidence=fusion.confidence,
@@ -182,7 +194,7 @@ class InvestigationService:
                 graph_context_strength=context.strength,
                 submitted_at=submitted_at,
                 completed_at=completed_at,
-                summary=self._summary_text(normalized.hostname, risk_category, evidence_coverage),
+                summary=self._summary_text(normalized.hostname, risk_category),
                 infrastructure=infrastructure_summary,
                 findings=findings,
                 semantic_signals=semantic_signals,
@@ -434,23 +446,18 @@ class InvestigationService:
             coverage += 20
         return coverage
 
-    def _summary_text(self, hostname: str, risk_category: RiskCategory, evidence_coverage: float) -> str:
+    def _summary_text(self, hostname: str, risk_category: RiskCategory) -> str:
         """The one-line verdict shown at the top of an investigation.
 
-        Every branch below states a conclusion about the domain, and a
-        conclusion needs something to have been observed. With no evidence at
-        all, the low-risk wordings ("nothing points to malicious intent",
-        "was not associated with risk indicators") read as a clean bill of
-        health that was never actually earned — the providers simply did not
-        answer. That reassurance is the most consequential thing this product
-        can get wrong, so zero coverage short-circuits ahead of the risk
-        category entirely.
+        Keyed off the risk category *after* the evidence floor has been
+        applied, so the sentence can never disagree with the badge above it.
+        Keying it off coverage directly would put a "has not been assessed"
+        summary on a target the floor deliberately left classified as
+        suspicious — a hostname that looks like a phishing lure keeps that
+        verdict whether or not it resolves.
         """
-        if evidence_coverage <= 0:
-            return (
-                f"No infrastructure evidence could be collected for {hostname}, so it has not been "
-                "assessed. This is not a clean result — see provider status for what was unavailable."
-            )
+        if risk_category == RiskCategory.UNASSESSED:
+            return INSUFFICIENT_EVIDENCE_SUMMARY.format(hostname=hostname)
         if risk_category == RiskCategory.CRITICAL:
             return (
                 f"{hostname} exhibits strong, corroborated indicators of active phishing infrastructure, "

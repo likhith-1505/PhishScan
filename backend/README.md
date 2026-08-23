@@ -675,6 +675,76 @@ and the `GraphContext` — the shape a future GraphSAGE training/inference step 
 No graph database is introduced for this; an in-memory domain object, built fresh per investigation,
 is deliberately all this milestone adds.
 
+## Assessment states
+
+An investigation ends in one of four states. Three are verdicts; the fourth is
+the absence of one.
+
+| `classification` | `riskCategory` | Means |
+| --- | --- | --- |
+| `legitimate` | `low` / `guarded` | Evidence was collected and nothing in it was notable |
+| `suspicious` | `suspicious` | Evidence supports caution, no single indicator conclusive |
+| `phishing` | `high_risk` / `critical` | Multiple corroborating indicators |
+| `insufficient_evidence` | `unassessed` | **No infrastructure evidence was collected, so nothing was assessed** |
+
+The fourth exists because of one rule:
+
+> **No evidence is not the same as no problem.**
+
+A target whose providers all failed has not been examined and found clean — it
+has not been examined. Reporting that as `legitimate` turns an outage, an
+NXDOMAIN, or a parked domain into a clean bill of health, which is the most
+consequential thing this product can get wrong.
+
+`unassessed` is deliberately **not** a point on the risk scale. Every other
+`RiskCategory` answers "how severe is this"; this one says the question was
+never answerable. It is excluded from `RISK_CATEGORY_ORDER` for that reason —
+an unassessed target does not sit above or below a low-risk one.
+
+### The rule, and its asymmetry
+
+`domain/investigation/assessment.py` is four lines of policy:
+
+```
+if evidence_coverage > 0:       -> unchanged
+if classification != LEGITIMATE -> unchanged
+else                            -> INSUFFICIENT_EVIDENCE / UNASSESSED
+```
+
+The asymmetry is the point. Absence of evidence blocks only the *reassuring*
+verdict; it never creates or strengthens an adverse one. A provider failing
+must not be able to make a target look malicious, so `suspicious` and
+`phishing` pass through untouched — those rest on the URL's own lexical
+properties, which are available whether or not any provider answered.
+
+**One provider failing is not enough.** `evidence_coverage` is an equal share
+per provider that returned usable data, so DNS + RDAP + ASN succeeding while
+certificate transparency is down scores 60, not 0, and the target stays
+assessable. Only *every* provider failing or returning nothing reaches zero.
+
+**It is not a confidence threshold.** It asks whether anything was collected —
+a fact about the run — not how sure a model is. The boundary sits at literally
+zero. Model uncertainty is a separate problem and is not addressed here.
+
+### Where the state surfaces
+
+The verdict badge and gauge read `unassessed` and show "Not assessed" with an
+em-dash in place of a score; the gauge arc stays unfilled. The subject graph
+node carries `info` severity rather than `low`, so it is not painted as
+low-risk. The report narrative gets its own sentence ("could not assess it: no
+infrastructure evidence was collected"), its metadata `riskScore` is `null`,
+and the PDF prints "Not reported" wherever a score would go — that last one
+mattered: the metric strip was printing "RISK SCORE 13 / 100" two lines above
+a narrative saying no score was reported.
+
+**Known limitation.** `riskScore` on the investigation payload itself still
+carries the raw number the detectors computed, because making it nullable
+ripples through the gauge, comparison, history and the Zod contract. Every
+presentation surface declines to show it, and `classification` and
+`riskCategory` in the same payload both say `unassessed` — but a consumer
+reading `riskScore` alone would be misled. Worth revisiting when the wire
+contract next changes for the trained model.
+
 ## Detection layer: audited behaviour and known weaknesses
 
 The semantic, graph and fusion detectors are unimplemented placeholders — this

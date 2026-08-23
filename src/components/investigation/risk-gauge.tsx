@@ -36,7 +36,12 @@ export function RiskGauge({
   const display = RISK_CATEGORY_DISPLAY[category];
   const color = RISK_CATEGORY_COLOR[category];
 
-  const clamped = Math.max(0, Math.min(100, score));
+  // An unassessed investigation has no score to show. The detectors did
+  // produce a number, but with no evidence behind it there is nothing for it
+  // to be a score *of* — rendering it, and sweeping the arc to match, would
+  // present a confident-looking measurement of nothing.
+  const unassessed = category === RiskCategory.Unassessed;
+  const clamped = unassessed ? 0 : Math.max(0, Math.min(100, score));
   const stroke = Math.round(size * 0.055);
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -85,7 +90,7 @@ export function RiskGauge({
       aria-valuenow={Math.round(clamped)}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={`Risk score ${Math.round(clamped)} out of 100, ${display.label}`}
+      aria-label={unassessed ? "Not assessed: no risk score available" : `Risk score ${Math.round(clamped)} out of 100, ${display.label}`}
     >
       {/* The 270° arc is rotated *inside* the SVG rather than with a CSS
           transform on the element: a CSS rotation grows the element's
@@ -126,13 +131,16 @@ export function RiskGauge({
         <span
           className="text-numeric text-[2.75rem] leading-none font-semibold"
           style={{ color }}
+          aria-hidden={unassessed}
         >
-          {Math.round(shown)}
+          {unassessed ? "—" : Math.round(shown)}
         </span>
         <span className="text-metadata mt-1.5 !tracking-[0.18em]" style={{ color }}>
           {display.shortLabel}
         </span>
-        <span className="text-metadata mt-1 opacity-60">Risk score</span>
+        <span className="text-metadata mt-1 opacity-60">
+          {unassessed ? "No evidence" : "Risk score"}
+        </span>
       </div>
     </div>
   );

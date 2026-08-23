@@ -31,6 +31,7 @@ import {
  */
 
 const CLASSIFICATION_LABEL: Record<Classification, string> = {
+  [Classification.InsufficientEvidence]: "not assessed",
   [Classification.Legitimate]: "legitimate",
   [Classification.Suspicious]: "suspicious",
   [Classification.Phishing]: "phishing",
@@ -43,6 +44,11 @@ const GRAPH_CONTEXT_LABEL: Record<GraphContextStrength, string> = {
 };
 
 const RECOMMENDATION: Record<RiskCategory, string> = {
+  // Recommends nothing about the target: there is nothing to base a
+  // recommendation on, and "no indicators were identified" would read as
+  // reassurance drawn from evidence that was never collected.
+  [RiskCategory.Unassessed]:
+    "No infrastructure evidence was collected, so this target has not been assessed. Re-run the investigation once the unavailable providers recover; do not read this as a clean result.",
   [RiskCategory.Low]: "No strong malicious indicators were identified in the available evidence.",
   [RiskCategory.Guarded]:
     "Minor signals were observed, none individually conclusive. Standard caution applies; re-check if the target's infrastructure or behavior changes.",
@@ -206,13 +212,22 @@ function executiveSummary(investigation: InvestigationResult, context: GraphCont
     ? `${findingsCount} finding${findingsCount !== 1 ? "s were" : " was"} identified`
     : "No findings were identified";
 
+  // Mirrors the backend's `_executive_summary` branch for the same reason:
+  // the standard template would read "assessed it as Not assessed ... with a
+  // risk score of 3/100", which is both contradictory and an invitation to
+  // read a number that has no evidence behind it.
   const narrative =
-    `PhishScan investigated ${investigation.domain} and assessed it as ${verdictLabel} ` +
-    `(classified as ${classificationLabel}), with a risk score of ` +
-    `${investigation.riskScore.toFixed(0)}/100. ${findingsClause}. Infrastructure evidence coverage ` +
-    `was ${investigation.evidenceCoverage.toFixed(0)}%, with ${GRAPH_CONTEXT_LABEL[context.strength]} ` +
-    `graph context (${context.nodeCount} node(s), ${context.edgeCount} relationship(s), ` +
-    `${context.relatedDomainCount} related domain(s)). ${disposition}`;
+    investigation.riskCategory === RiskCategory.Unassessed
+      ? `PhishScan investigated ${investigation.domain} but could not assess it: no ` +
+        `infrastructure evidence was collected. ${findingsClause}. Infrastructure evidence ` +
+        `coverage was ${investigation.evidenceCoverage.toFixed(0)}%. No risk score is reported, ` +
+        `because there is no evidence for one to be based on. ${disposition}`
+      : `PhishScan investigated ${investigation.domain} and assessed it as ${verdictLabel} ` +
+        `(classified as ${classificationLabel}), with a risk score of ` +
+        `${investigation.riskScore.toFixed(0)}/100. ${findingsClause}. Infrastructure evidence coverage ` +
+        `was ${investigation.evidenceCoverage.toFixed(0)}%, with ${GRAPH_CONTEXT_LABEL[context.strength]} ` +
+        `graph context (${context.nodeCount} node(s), ${context.edgeCount} relationship(s), ` +
+        `${context.relatedDomainCount} related domain(s)). ${disposition}`;
 
   return {
     narrative,

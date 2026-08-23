@@ -39,7 +39,13 @@ from reportlab.platypus import (
 from domain.findings.enums import Severity
 from domain.infrastructure.models import InfrastructureGraph, InfrastructureNode
 from domain.investigation.enums import GraphContextStrength, RiskCategory
-from domain.report.models import ModelStatus, ReportFinding, SecurityReport, TechnicalEvidenceRow
+from domain.report.models import (
+    Assessment,
+    ModelStatus,
+    ReportFinding,
+    SecurityReport,
+    TechnicalEvidenceRow,
+)
 from services.report.graph_layout import layout_graph
 
 _PAGE_SIZE = LETTER
@@ -51,7 +57,25 @@ _BORDER = HexColor("#d8dbe2")
 _ACCENT = HexColor("#4f39e0")  # the same restrained violet/indigo as the product's system accent
 _PAPER_MUTED = HexColor("#f4f4f6")
 
+def _risk_score_text(assessment: Assessment) -> str:
+    """The score as printed, or an explicit refusal to print one.
+
+    `Assessment.risk_score` is always populated — the detectors do produce a
+    number — but on an unassessed investigation there is no evidence for it to
+    be a score *of*. Printing it put "RISK SCORE 13 / 100" two lines above a
+    narrative saying no risk score is reported, and a reader scanning the
+    metric strip would have taken the number.
+    """
+    if assessment.verdict is RiskCategory.UNASSESSED:
+        return "Not reported"
+    return f"{assessment.risk_score:.0f} / 100"
+
+
 _RISK_COLOR: dict[RiskCategory, HexColor] = {
+    # Neutral grey, deliberately not the low-risk green: an unassessed target
+    # must not be coloured as a safe one on a printed page that outlives the
+    # context it was produced in.
+    RiskCategory.UNASSESSED: HexColor("#57534e"),
     RiskCategory.LOW: HexColor("#0f8a5f"),
     RiskCategory.GUARDED: HexColor("#0369a1"),
     RiskCategory.SUSPICIOUS: HexColor("#b45309"),
@@ -59,6 +83,7 @@ _RISK_COLOR: dict[RiskCategory, HexColor] = {
     RiskCategory.CRITICAL: HexColor("#b91c1c"),
 }
 _RISK_LABEL: dict[RiskCategory, str] = {
+    RiskCategory.UNASSESSED: "NOT ASSESSED",
     RiskCategory.LOW: "LOW",
     RiskCategory.GUARDED: "GUARDED",
     RiskCategory.SUSPICIOUS: "SUSPICIOUS",
@@ -450,7 +475,7 @@ class PdfRenderer:
                 [
                     self._metric_cell("ASSESSMENT", _RISK_LABEL[report.assessment.verdict], styles,
                                        _RISK_COLOR[report.assessment.verdict]),
-                    self._metric_cell("RISK SCORE", f"{report.assessment.risk_score:.0f} / 100", styles),
+                    self._metric_cell("RISK SCORE", _risk_score_text(report.assessment), styles),
                     self._metric_cell("FINDINGS", str(summary.findings_count), styles),
                     self._metric_cell("RELATED DOMAINS", str(summary.related_domains_count), styles),
                     self._metric_cell("COVERAGE", f"{summary.evidence_coverage:.0f}%", styles),
@@ -481,7 +506,7 @@ class PdfRenderer:
         )
         rows = [
             TechnicalEvidenceRow(label="Threat level", value=_RISK_LABEL[a.verdict]),
-            TechnicalEvidenceRow(label="Risk score", value=f"{a.risk_score:.0f} / 100"),
+            TechnicalEvidenceRow(label="Risk score", value=_risk_score_text(a)),
             TechnicalEvidenceRow(label="Model confidence", value=f"{a.model_confidence:.0f}%"),
             TechnicalEvidenceRow(label="Evidence coverage", value=f"{a.evidence_coverage:.0f}%"),
             TechnicalEvidenceRow(label="Model status", value=model_status_label),

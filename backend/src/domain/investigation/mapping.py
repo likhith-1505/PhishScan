@@ -10,6 +10,10 @@ from __future__ import annotations
 from domain.investigation.enums import RiskCategory, SignalSeverity
 
 _RISK_TO_SIGNAL: dict[RiskCategory, SignalSeverity] = {
+    # INFO, not LOW: the subject node of an unassessed investigation carries
+    # no severity judgment at all. LOW would paint it as low-risk in the
+    # graph, which is the very claim the evidence does not support.
+    RiskCategory.UNASSESSED: SignalSeverity.INFO,
     RiskCategory.LOW: SignalSeverity.LOW,
     RiskCategory.GUARDED: SignalSeverity.LOW,  # SignalSeverity has no "guarded" tier
     RiskCategory.SUSPICIOUS: SignalSeverity.SUSPICIOUS,
