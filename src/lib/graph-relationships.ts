@@ -122,3 +122,40 @@ export function shortestObservedPath(
 
   return { nodeIds: nodeIds.reverse(), edgeIds: edgeIds.reverse() };
 }
+
+/**
+ * Whether certificate transparency recorded a certificate *other than* the one
+ * the target is currently serving.
+ *
+ * Read from the graph rather than by comparing the two certificates' fields,
+ * because the backend has already made this determination and the graph is
+ * where it is recorded: a certificate node is identified by its SHA-256 DER
+ * digest, so one certificate observed both live and in CT is a single node
+ * carrying both a `presents_cert` and an `observed_in_ct` edge, and two
+ * genuinely different certificates are two nodes.
+ *
+ * The comparison this replaces was `ct.serialNumber !== certificate.serialNumber`,
+ * which compared unlike values. Cert Spotter's API reports no serial number, so
+ * its adapter puts the certificate's SHA-256 fingerprint in that field (a
+ * deliberate, documented substitution — the digest is the stronger identity).
+ * A fingerprint can never equal an X.509 serial, so the test was
+ * unconditionally true whenever Cert Spotter answered — which, with crt.sh
+ * returning 502 for months, is every time. wikipedia.org demonstrated it: the
+ * live and logged certificates are byte-identical (`08e0b65d…`, confirmed
+ * against `openssl s_client`), the graph correctly held one node, and the
+ * certificate inspector nonetheless presented it as two separate
+ * certificates — the exact conflation that panel exists to prevent, inverted.
+ */
+export function ctRecordedADifferentCertificate(graph: InfrastructureGraph): boolean {
+  let liveCertificateId: string | undefined;
+  const ctCertificateIds = new Set<string>();
+  for (const edge of graph.edges) {
+    if (edge.relation === "presents_cert") liveCertificateId = edge.target;
+    else if (edge.relation === "observed_in_ct") ctCertificateIds.add(edge.target);
+  }
+  if (ctCertificateIds.size === 0) return false;
+  // No live certificate to contrast with: the CT record is the only
+  // certificate evidence there is, so it is not a *divergence* from anything.
+  if (liveCertificateId === undefined) return false;
+  return !ctCertificateIds.has(liveCertificateId);
+}

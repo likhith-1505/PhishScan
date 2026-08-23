@@ -65,7 +65,8 @@ const EXPERIMENTAL_MODEL_DISCLAIMER =
   "Model assessment is experimental and should not be interpreted as independently validated production detection. Observed infrastructure and findings are independent of this assessment and are not affected by it.";
 const NO_CT_EVIDENCE =
   "No certificate transparency evidence was found. This does not confirm the absence of a TLS certificate — self-signed and unlogged certificates are not visible to certificate transparency.";
-const CT_EVIDENCE_LOGGED = "A logged certificate was found — see the TLS Certificate section above.";
+const CT_EVIDENCE_LOGGED =
+  "A certificate for this domain was observed in public certificate transparency logs. A CT record proves the certificate was issued; it is not evidence about what the domain serves today.";
 
 function newReportId(investigationId: string): string {
   return `report_${investigationId}`;
@@ -171,7 +172,19 @@ function technicalEvidence(investigation: InvestigationResult): TechnicalEvidenc
     },
     {
       heading: "Certificate Transparency",
-      rows: [row("CT evidence", certificate ? CT_EVIDENCE_LOGGED : NO_CT_EVIDENCE)],
+      // Keyed off `certificateTransparencyCertificate`, never `certificate`.
+      // This section used to read the *live* certificate, so a domain serving
+      // a certificate that CT had never recorded — or whose CT lookup failed
+      // outright — had "a logged certificate was found" printed into its
+      // report, turning a live handshake into a CT log observation. The
+      // inverse was just as wrong: a genuine CT record on a host that was down
+      // was reported as no CT evidence at all.
+      rows: [
+        row(
+          "CT evidence",
+          investigation.certificateTransparencyCertificate ? CT_EVIDENCE_LOGGED : NO_CT_EVIDENCE,
+        ),
+      ],
     },
     {
       heading: "Observation Timestamps",

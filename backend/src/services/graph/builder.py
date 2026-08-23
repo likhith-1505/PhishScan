@@ -46,6 +46,7 @@ from domain.infrastructure.canonicalize import (
     canonical_domain,
     canonical_ip,
     hostname_self_variants,
+    is_plausible_hostname,
     is_wildcard_san,
 )
 from domain.infrastructure.enums import EdgeType, NodeType
@@ -611,6 +612,20 @@ class GraphBuilder:
                 continue  # never a literal Domain node — see canonicalize.is_wildcard_san
             name = canonical_domain(raw_name)
             if not name or name in target_variants or name in seen_siblings:
+                continue
+            if not is_plausible_hostname(name):
+                # A SAN list is chosen by whoever requested the certificate and
+                # recorded by the log without validation, so it can carry
+                # entries that are not hostnames at all (`not a hostname!`,
+                # `-`, `a..b.com` were all observed producing Domain nodes).
+                # Building a node for one asserts infrastructure that cannot
+                # exist. The entry stays in the certificate node's `san_names`,
+                # which is the raw observation; what is declined is the claim
+                # that it names a domain.
+                logger.info(
+                    "skipping implausible SAN entry",
+                    extra={"hostname": hostname, "san_entry": name},
+                )
                 continue
             seen_siblings.add(name)
 

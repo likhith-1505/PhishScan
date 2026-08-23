@@ -43,12 +43,21 @@ to record a fact nothing currently uses. If corroboration becomes worth having,
 it needs a deliberate always-query-both mode, not a merge that silently never
 fires.
 
+**Latency.** The two are queried in sequence, so the stage costs the primary
+plus the secondary. `stage_budget_seconds` is the ceiling on that total,
+enforced here with `asyncio.wait_for` around each provider using whatever
+remains — so the bound is a property of the CT stage rather than something
+each provider has to remember to impose on itself. A secondary reached with no
+budget left is recorded as `UNAVAILABLE`, never `NO_DATA`: it was never asked,
+so it has said nothing about the domain.
+
 Nothing here manufactures a certificate. If both providers fail, the result
 carries `certificate=None` and a status saying so.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 
@@ -72,12 +81,14 @@ class FailoverCertificateTransparencyProvider(CertificateTransparencyProvider):
         *,
         primary_name: str,
         secondary_name: str,
+        stage_budget_seconds: float = 12.0,
         clock: Clock | None = None,
     ) -> None:
         self._primary = primary
         self._secondary = secondary
         self._primary_name = primary_name
         self._secondary_name = secondary_name
+        self._stage_budget_seconds = stage_budget_seconds
         self._clock = clock or SystemClock()
 
     async def aclose(self) -> None:
@@ -87,7 +98,10 @@ class FailoverCertificateTransparencyProvider(CertificateTransparencyProvider):
                 await aclose()
 
     async def lookup(self, hostname: str) -> CertificateTransparencyResult:
-        primary_result, primary_attempt = await self._attempt(self._primary, self._primary_name, hostname)
+        deadline = time.monotonic() + self._stage_budget_seconds
+        primary_result, primary_attempt = await self._attempt(
+            self._primary, self._primary_name, hostname, deadline
+        )
 
         if primary_result is not None and primary_result.certificate is not None:
             # The primary answered with a certificate. Not calling the
@@ -97,7 +111,7 @@ class FailoverCertificateTransparencyProvider(CertificateTransparencyProvider):
             return self._finalize(primary_result, [primary_attempt], CertificateTransparencyStatus.AVAILABLE)
 
         secondary_result, secondary_attempt = await self._attempt(
-            self._secondary, self._secondary_name, hostname
+            self._secondary, self._secondary_name, hostname, deadline
         )
         attempts = [primary_attempt, secondary_attempt]
 
@@ -119,11 +133,48 @@ class FailoverCertificateTransparencyProvider(CertificateTransparencyProvider):
         )
 
     async def _attempt(
-        self, provider: CertificateTransparencyProvider, name: str, hostname: str
+        self,
+        provider: CertificateTransparencyProvider,
+        name: str,
+        hostname: str,
+        deadline: float,
     ) -> tuple[CertificateTransparencyResult | None, CertificateTransparencyAttempt]:
         started = time.monotonic()
+        remaining = deadline - started
+        if remaining <= 0:
+            # The primary consumed the whole stage budget. Recorded as an
+            # attempt that did not happen rather than silently skipped, and
+            # never as `NO_DATA` — this provider was never asked, so it has
+            # said nothing about whether the domain has a logged certificate.
+            logger.warning(
+                "certificate transparency stage budget exhausted before provider was tried",
+                extra={"hostname": hostname, "ct_provider": name},
+            )
+            return None, CertificateTransparencyAttempt(
+                provider=name,
+                status=CertificateTransparencyStatus.UNAVAILABLE,
+                duration_ms=0.0,
+                error_code=ProviderErrorCode.CT_TIMEOUT,
+            )
         try:
-            result = await provider.lookup(hostname)
+            result = await asyncio.wait_for(provider.lookup(hostname), timeout=remaining)
+        except TimeoutError:
+            # The stage-level ceiling, above whatever budget each provider
+            # enforces for itself. It exists so the bound is a property of the
+            # CT stage rather than of every provider remembering to have one:
+            # a future provider wired in here is bounded whether or not its
+            # own implementation is careful.
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "certificate transparency provider exceeded the stage budget",
+                extra={"hostname": hostname, "ct_provider": name, "ct_duration_ms": duration_ms},
+            )
+            return None, CertificateTransparencyAttempt(
+                provider=name,
+                status=CertificateTransparencyStatus.UNAVAILABLE,
+                duration_ms=duration_ms,
+                error_code=ProviderErrorCode.CT_TIMEOUT,
+            )
         except ProviderError as exc:
             duration_ms = round((time.monotonic() - started) * 1000, 1)
             logger.warning(

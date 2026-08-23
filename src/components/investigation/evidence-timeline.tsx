@@ -2,6 +2,7 @@ import { Clock, Waypoints } from "lucide-react";
 import { SectionHeader } from "@/components/common/section-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { sourceLabel } from "@/lib/evidence-source";
+import { ctRecordedADifferentCertificate } from "@/lib/graph-relationships";
 import { EvidenceNavigationTarget } from "@/components/investigation/evidence-list";
 import { InfrastructureRelation, InvestigationResult } from "@/types/investigation";
 
@@ -58,7 +59,7 @@ function buildTimeline(investigation: InvestigationResult): TimelineEvent[] {
   // Only when it is genuinely a different certificate — otherwise this would
   // report one issuance twice under two labels.
   const ctCertificate = investigation.certificateTransparencyCertificate;
-  if (ctCertificate && ctCertificate.serialNumber !== investigation.certificate?.serialNumber) {
+  if (ctCertificate && ctRecordedADifferentCertificate(investigation.infrastructureGraph)) {
     events.push({
       timestamp: ctCertificate.validFrom,
       eventType: "Certificate logged in CT",

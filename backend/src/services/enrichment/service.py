@@ -89,8 +89,16 @@ class EnrichmentService:
         `providers/tls/live.py`). RDAP and certificate transparency have no
         such dependency and run alongside DNS.
 
-        Live TLS and ASN then run concurrently with each other, since neither
-        depends on the other's result.
+        ASN and live TLS start the moment DNS answers, and run concurrently
+        with RDAP and CT rather than behind them. That ordering is deliberate
+        and was a real defect: awaiting all three of DNS/RDAP/CT before
+        starting the second stage made ASN and live TLS wait on the *slowest*
+        of the three, and certificate transparency is by far the most likely to
+        be slow — it is two third-party log-search services queried in
+        sequence. A degraded CT log therefore delayed the live TLS handshake,
+        which is the stronger evidence of the two and depends on nothing CT
+        knows. Measured: a 2s CT lookup pushed the live TLS connection 2s out
+        for no reason at all.
         """
         dns_task = asyncio.create_task(self._safe_call("dns", hostname, investigation_id, self._dns.lookup(hostname)))
         rdap_task = asyncio.create_task(self._safe_call("rdap", hostname, investigation_id, self._rdap.lookup(hostname)))
@@ -100,19 +108,27 @@ class EnrichmentService:
             )
         )
 
-        (dns_result, dns_diag), (rdap_result, rdap_diag), (ct_result, ct_diag) = await asyncio.gather(
-            dns_task, rdap_task, ct_task
-        )
+        dns_result, dns_diag = await dns_task
+
+        addresses = dns_result.ip_addresses if dns_result is not None else []
+        dependent_tasks: list[asyncio.Task[tuple[Any, ProviderDiagnostic]]] = []
+        if addresses:
+            dependent_tasks = [
+                asyncio.create_task(
+                    self._safe_call("asn", hostname, investigation_id, self._asn.lookup(addresses[0]))
+                ),
+                asyncio.create_task(
+                    self._safe_call("live_tls", hostname, investigation_id, self._tls.inspect(hostname, addresses))
+                ),
+            ]
+
+        (rdap_result, rdap_diag), (ct_result, ct_diag) = await asyncio.gather(rdap_task, ct_task)
         diagnostics = [dns_diag, rdap_diag, ct_diag]
 
         asn_result = None
         tls_result = None
-        addresses = dns_result.ip_addresses if dns_result is not None else []
-        if addresses:
-            (asn_result, asn_diag), (tls_result, tls_diag) = await asyncio.gather(
-                self._safe_call("asn", hostname, investigation_id, self._asn.lookup(addresses[0])),
-                self._safe_call("live_tls", hostname, investigation_id, self._tls.inspect(hostname, addresses)),
-            )
+        if dependent_tasks:
+            (asn_result, asn_diag), (tls_result, tls_diag) = await asyncio.gather(*dependent_tasks)
             diagnostics.extend([asn_diag, tls_diag])
 
         return EnrichmentResult(

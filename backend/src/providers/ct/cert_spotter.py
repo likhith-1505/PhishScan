@@ -42,6 +42,7 @@ explicit rather than incidental.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import UTC, datetime
@@ -49,7 +50,7 @@ from typing import Any
 
 import httpx
 
-from domain.infrastructure.canonicalize import hostname_self_variants
+from domain.infrastructure.canonicalize import related_domains_from_sans
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
@@ -113,6 +114,7 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
         request_timeout: float = 5.0,
         max_attempts: int = 2,
         max_pages: int = _MAX_PAGES,
+        time_budget: float = 8.0,
         retry_backoff_seconds: float = 0.3,
         base_url: str = CERT_SPOTTER_BASE_URL,
         clock: Clock | None = None,
@@ -123,6 +125,7 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
         self._request_timeout = request_timeout
         self._max_attempts = max_attempts
         self._max_pages = max_pages
+        self._time_budget = time_budget
         self._retry_backoff_seconds = retry_backoff_seconds
         self._base_url = base_url
         self._clock = clock or SystemClock()
@@ -149,7 +152,30 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
 
     async def lookup(self, hostname: str) -> CertificateTransparencyResult:
         started = time.monotonic()
-        issuances = await self._fetch_all_pages(hostname)
+        try:
+            issuances = await asyncio.wait_for(
+                self._fetch_all_pages(hostname), timeout=self._time_budget
+            )
+        except TimeoutError as exc:
+            # The hard ceiling, matching crt.sh's. Without it this provider was
+            # bounded only per-request, and the per-request bound multiplies:
+            # `max_pages` x `max_attempts` x `request_timeout`, plus backoff.
+            # Measured against a server answering just under the read timeout
+            # and 502-ing once per page, a single lookup ran ~63s at the
+            # shipped 5s timeout while crt.sh's identical failure mode was
+            # capped at 6s. Nothing upstream imposed a limit either — the
+            # failover called the two in sequence and `EnrichmentService` had
+            # no CT deadline — so one struggling free service could hold an
+            # investigation for a minute.
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "cert spotter exceeded its time budget",
+                extra=self._log_extra(hostname, ct_duration_ms=duration_ms, ct_status="budget_exceeded"),
+            )
+            raise ProviderError(
+                ProviderErrorCode.CT_TIMEOUT,
+                f"Cert Spotter did not respond within the {self._time_budget}s budget for '{hostname}'",
+            ) from exc
         duration_ms = round((time.monotonic() - started) * 1000, 1)
         logger.info(
             "cert spotter lookup completed",
@@ -346,10 +372,11 @@ class RealCertSpotterCertificateTransparencyProvider(CertificateTransparencyProv
                 identifier = selected.get("id")
                 certificate_id = str(identifier) if identifier is not None else None
 
-        hostname_variants = hostname_self_variants(hostname)
-        related_domains = [
-            name for name in san_names if name not in hostname_variants and not name.startswith("*.")
-        ][:_MAX_RELATED_DOMAINS]
+        # Shared with crt.sh and the graph builder — see
+        # `related_domains_from_sans`. This used to filter wildcards with a
+        # bare `startswith("*.")` while crt.sh used `is_wildcard_san`, and
+        # neither canonicalized what survived.
+        related_domains = related_domains_from_sans(hostname, san_names, limit=_MAX_RELATED_DOMAINS)
 
         return CertificateTransparencyResult(
             hostname=hostname,

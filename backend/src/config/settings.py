@@ -62,10 +62,20 @@ class Settings(BaseSettings):
     certspotter_api_key: str | None = None
     certspotter_request_timeout_seconds: float = 5.0
     certspotter_max_pages: int = 5
+    # Cert Spotter's hard ceiling, the counterpart to `ct_time_budget_seconds`.
+    # Its per-request timeout multiplies across pages and attempts
+    # (pages x attempts x timeout, plus backoff), so a per-request bound is not
+    # a bound on the lookup: measured at ~63s against a server answering just
+    # under the read timeout and 502-ing once per page.
+    certspotter_time_budget_seconds: float = 8.0
 
     ct_request_timeout_seconds: float = 3.0
     ct_max_attempts: int = 2
     ct_time_budget_seconds: float = 6.0
+    # The ceiling on the whole CT stage — primary and secondary together, since
+    # the failover queries them in sequence. Enforced above both providers so
+    # the bound belongs to the stage rather than to each provider separately.
+    ct_stage_budget_seconds: float = 12.0
 
     # Enrichment provider credentials. None of the real providers wired up
     # so far (DNS, RDAP, crt.sh, Team Cymru) need one — all four are free,

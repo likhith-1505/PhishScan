@@ -10,6 +10,7 @@ import { CopyButton } from "@/components/common/copy-button";
 import { formatDate, NOT_AVAILABLE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { InvestigationResult } from "@/types/investigation";
+import { ctRecordedADifferentCertificate } from "@/lib/graph-relationships";
 
 interface TechnicalAnalysisProps {
   investigation: InvestigationResult;
@@ -32,9 +33,13 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
   // certificate was issued; it is not evidence of what the target is serving.
   // Presenting one as the other is what made an investigation report a Let's
   // Encrypt issuer for a domain serving a Google Trust Services certificate.
+  // Decided from the graph, where the backend already recorded certificate
+  // identity by DER digest — not by comparing serial numbers, which compared
+  // an X.509 serial against a SHA-256 fingerprint and was therefore always
+  // unequal. See `ctRecordedADifferentCertificate`.
   const ctDiffers =
     certificateTransparencyCertificate !== undefined &&
-    certificateTransparencyCertificate.serialNumber !== certificate?.serialNumber;
+    ctRecordedADifferentCertificate(investigation.infrastructureGraph);
 
   const nameservers = dnsRecords.filter((r) => r.type === "NS").map((r) => r.value);
 

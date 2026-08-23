@@ -81,6 +81,7 @@ def _build_ct_provider(name: str) -> CertificateTransparencyProvider:
             api_key=settings.certspotter_api_key,
             request_timeout=settings.certspotter_request_timeout_seconds,
             max_pages=settings.certspotter_max_pages,
+            time_budget=settings.certspotter_time_budget_seconds,
         )
     return RealCrtShCertificateTransparencyProvider(
         request_timeout=settings.ct_request_timeout_seconds,
@@ -106,6 +107,7 @@ def get_certificate_provider() -> CertificateTransparencyProvider:
         _build_ct_provider(settings.ct_secondary),
         primary_name=settings.ct_primary,
         secondary_name=settings.ct_secondary,
+        stage_budget_seconds=settings.ct_stage_budget_seconds,
     )
 
 

@@ -65,6 +65,71 @@ def hostname_self_variants(hostname: str) -> set[str]:
     return {canonical, bare, f"www.{bare}"}
 
 
+_HOSTNAME_LABEL = re.compile(r"^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$")
+
+
+def is_plausible_hostname(name: str) -> bool:
+    """Whether `name` can be a DNS hostname at all.
+
+    A SAN list is attacker-influenceable data: whoever requests a certificate
+    chooses its names, and a CT log records what was issued without validating
+    that every entry is a hostname. Entries like `not a hostname!`, `-`, or
+    `a..b.com` were reaching the graph as Domain nodes, which is this service
+    asserting the existence of infrastructure that cannot exist.
+
+    Deliberately a *shape* check, not a registry check: two or more non-empty
+    LDH labels, each at most 63 characters, no leading/trailing hyphen, total
+    length within the DNS limit, and a non-numeric final label. Underscores are
+    allowed because real certificates do carry `_`-prefixed service names. It
+    answers "could this name be resolved", never "does this domain exist" —
+    the latter is not knowable from a certificate, and guessing it would be the
+    same fabrication this exists to prevent.
+
+    Callers keep the raw SAN list intact regardless; this only gates whether a
+    name is promoted to a claim about a domain.
+    """
+    value = name.strip().rstrip(".").lower()
+    if not value or len(value) > 253:
+        return False
+    labels = value.split(".")
+    if len(labels) < 2 or labels[-1].isdigit():
+        return False
+    return all(_HOSTNAME_LABEL.match(label) for label in labels)
+
+
+def related_domains_from_sans(hostname: str, san_names: list[str], *, limit: int) -> list[str]:
+    """The *other* domains a certificate's SAN list reveals, canonically.
+
+    One implementation for both CT providers and, transitively, the graph
+    builder. They previously had three: crt.sh filtered wildcards with
+    `is_wildcard_san`, Cert Spotter with a bare `startswith("*.")`, and neither
+    canonicalized the surviving names — so a certificate carrying both
+    `münchen.de` and `xn--mnchen-3ya.de` (the same domain, two encodings)
+    reported two related domains while the graph, which does canonicalize,
+    built one node. The evidence panel and the graph disagreed about how many
+    domains the certificate covered.
+
+    Wildcards are excluded because `*.example.com` is a pattern rather than a
+    name, and implausible entries because they are not hostnames at all.
+    """
+    self_variants = hostname_self_variants(hostname)
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in san_names:
+        if is_wildcard_san(raw):
+            continue
+        name = canonical_domain(raw)
+        if not name or name in self_variants or name in seen:
+            continue
+        if not is_plausible_hostname(name):
+            continue
+        seen.add(name)
+        out.append(name)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def canonical_nameserver(hostname: str) -> str:
     """Nameservers are hostnames — same normalization as a domain."""
     return canonical_domain(hostname)

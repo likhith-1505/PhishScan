@@ -40,7 +40,7 @@ from urllib.parse import quote
 
 import httpx
 
-from domain.infrastructure.canonicalize import hostname_self_variants, is_wildcard_san
+from domain.infrastructure.canonicalize import related_domains_from_sans
 from domain.infrastructure.models import CertificateInfo
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.errors import ProviderError, ProviderErrorCode
@@ -181,6 +181,32 @@ class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
         # So a 404 is still accepted, but only when it carries a JSON array
         # that genuinely says "nothing found". An HTML error page under any
         # status is a failure.
+        #
+        # The status is checked *before* the body, and only 200 and 404 can
+        # ever be successful. That ordering is the fix for a real defect: the
+        # 404 exemption used to be expressed as "any non-200 whose body parses
+        # as a JSON array", which silently extended it to every other status
+        # too. A rate-limited (429) or overloaded (503) crt.sh answering with a
+        # JSON body was reported as "we searched certificate transparency and
+        # this domain has no logged certificate" — a finding about the domain
+        # manufactured out of a finding about us. With Cert Spotter also down,
+        # the failover collapsed a total CT outage to `no_data`, the one
+        # conflation `interface.py` promises never happens.
+        if response.status_code == 429:
+            # Matches Cert Spotter's classification of the same condition, so
+            # a rate limit reads as a rate limit whichever provider hit one.
+            # `Retry-After` is reported, never slept on — see
+            # `providers/http.py` for the bounded-retry policy.
+            retry_after = response.headers.get("retry-after")
+            raise ProviderError(
+                ProviderErrorCode.CT_RATE_LIMITED,
+                f"crt.sh rate limit reached{f' (retry after {retry_after})' if retry_after else ''}",
+            )
+        if response.status_code not in (200, 404):
+            raise ProviderError(
+                ProviderErrorCode.CT_UNAVAILABLE, f"crt.sh returned HTTP {response.status_code}"
+            )
+
         is_json = "json" in content_type.lower() if content_type else False
         parsed_body: Any = None
         if is_json:
@@ -271,11 +297,27 @@ class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
         certificate_id: str | None = None
         observed_at: datetime | None = None
 
-        # Prefer a certificate that hasn't expired yet; fall back to the
-        # most recent entry overall if every logged certificate has expired.
+        # Prefer a certificate that is *currently valid* — both endpoints of
+        # its window straddle now — and fall back to the most recent entry
+        # overall only if none is.
+        #
+        # This used to test `not_after > now` alone, which reads as "hasn't
+        # expired". A certificate whose `not_before` is still in the future
+        # satisfies that too, so a pre-issued or future-dated log entry
+        # outranked the certificate actually in force and was reported as this
+        # domain's certificate, with a `days_until_expiry` counting down from a
+        # window that has not opened. Cert Spotter's `_select_certificate`
+        # already required both bounds; the two providers disagreed about the
+        # same evidence.
         candidates = considered
-        not_expired = [e for e in candidates if (nb := _parse_crt_sh_datetime(e.get("not_after"))) and nb > now]
-        ordered_candidates = not_expired or candidates
+        currently_valid = [
+            e
+            for e in candidates
+            if (nb := _parse_crt_sh_datetime(e.get("not_before"))) is not None
+            and (na := _parse_crt_sh_datetime(e.get("not_after"))) is not None
+            and nb <= now <= na
+        ]
+        ordered_candidates = currently_valid or candidates
 
         for entry in ordered_candidates:
             valid_from = _parse_crt_sh_datetime(entry.get("not_before"))
@@ -304,17 +346,10 @@ class RealCrtShCertificateTransparencyProvider(CertificateTransparencyProvider):
 
         # A wildcard SAN is a *pattern*, not a hostname, and `*.example.com`
         # covers subdomains of the target rather than naming a related domain —
-        # so it belongs in `san_names` (the raw observation) but not here. The
-        # graph builder already skips wildcards when creating Domain nodes; the
-        # mock provider already excludes them too. This aligns the real
-        # provider with both, so the two implementations of the interface no
-        # longer disagree about what `related_domains` means.
-        hostname_variants = hostname_self_variants(hostname)
-        related_domains = [
-            name
-            for name in san_names
-            if name not in hostname_variants and not is_wildcard_san(name)
-        ][:_MAX_RELATED_DOMAINS]
+        # so it belongs in `san_names` (the raw observation) but not here.
+        # Shared with Cert Spotter and the graph builder so all three agree on
+        # what `related_domains` means — see `related_domains_from_sans`.
+        related_domains = related_domains_from_sans(hostname, san_names, limit=_MAX_RELATED_DOMAINS)
 
         return CertificateTransparencyResult(
             hostname=hostname,
