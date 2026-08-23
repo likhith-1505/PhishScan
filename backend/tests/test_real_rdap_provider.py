@@ -8,6 +8,7 @@ import pytest
 
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.rdap.client import RealRdapProvider
+from providers.rdap.interface import RdapRegistrationStatus
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -88,23 +89,33 @@ class TestRealRdapProvider:
 
         await client.aclose()
 
-    async def test_domain_not_found_raises_rdap_not_found(self) -> None:
+    async def test_a_404_is_a_definitive_not_registered_answer_not_a_failure(self) -> None:
+        """The registry was reached and authoritatively said no such domain.
+        That is an observation about the domain — an unregistered name is a
+        real finding — and it used to raise, so "not registered" and "registry
+        is down" both surfaced as "RDAP failed"."""
         client = _make_client(_bootstrap_and(domain_response=httpx.Response(404)))
         provider = RealRdapProvider(http_client=client, bootstrap_url="https://dns.json", clock=FixedClock(_NOW))
 
-        with pytest.raises(ProviderError) as exc_info:
-            await provider.lookup("example.com")
-        assert exc_info.value.code == ProviderErrorCode.RDAP_NOT_FOUND
+        result = await provider.lookup("example.com")
+
+        assert result.registration_status is RdapRegistrationStatus.NOT_REGISTERED
+        assert result.registrar is None
+        assert result.registered_on is None
+        assert result.source is not None and result.source.provider == "rdap"
 
         await client.aclose()
 
-    async def test_unsupported_tld_raises_rdap_unavailable(self) -> None:
+    async def test_a_tld_with_no_rdap_service_is_distinguishable_from_an_outage(self) -> None:
+        """Roughly a third of TLDs — `.de` and `.io` among them — publish no
+        RDAP service in IANA's registry at all. That is permanent, and calling
+        it "unavailable" implied an outage a retry might clear."""
         client = _make_client(_bootstrap_and())
         provider = RealRdapProvider(http_client=client, bootstrap_url="https://dns.json", clock=FixedClock(_NOW))
 
         with pytest.raises(ProviderError) as exc_info:
             await provider.lookup("example.doesnotexisttld")
-        assert exc_info.value.code == ProviderErrorCode.RDAP_UNAVAILABLE
+        assert exc_info.value.code == ProviderErrorCode.RDAP_TLD_NOT_SUPPORTED
 
         await client.aclose()
 

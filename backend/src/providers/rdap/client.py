@@ -19,7 +19,7 @@ import httpx
 
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.http import get_with_retry
-from providers.rdap.interface import RdapProvider, RdapResult
+from providers.rdap.interface import RdapProvider, RdapRegistrationStatus, RdapResult
 from providers.source import EnrichmentSource
 from utils.clock import Clock, SystemClock
 
@@ -171,7 +171,14 @@ class RealRdapProvider(RdapProvider):
         mapping = await self._bootstrap()
         base_urls = mapping.get(tld)
         if not base_urls:
-            raise ProviderError(ProviderErrorCode.RDAP_UNAVAILABLE, f"no RDAP service registered for TLD '.{tld}'")
+            # Permanent, not transient. Roughly a third of TLDs — `.de` and
+            # `.io` among them — publish no RDAP service in IANA's registry at
+            # all, and calling that "unavailable" implied an outage a retry
+            # might clear.
+            raise ProviderError(
+                ProviderErrorCode.RDAP_TLD_NOT_SUPPORTED,
+                f"no RDAP service is registered for TLD '.{tld}'",
+            )
 
         last_error: ProviderError | None = None
         for base_url in base_urls:
@@ -189,7 +196,24 @@ class RealRdapProvider(RdapProvider):
                 continue
 
             if response.status_code == 404:
-                raise ProviderError(ProviderErrorCode.RDAP_NOT_FOUND, f"no RDAP record for '{hostname}'")
+                # The registry was reached and authoritatively reported no such
+                # domain. That is a definitive observation about the domain —
+                # an unregistered name is a real and interesting finding — not
+                # a provider failure. It used to raise, so "this domain is not
+                # registered" and "the registry is down" both surfaced as
+                # "RDAP failed" with no evidence recorded either way.
+                logger.info(
+                    "rdap reports domain not registered",
+                    extra={"hostname": hostname, "rdap_server": base_url},
+                )
+                return RdapResult(
+                    hostname=hostname,
+                    registration_status=RdapRegistrationStatus.NOT_REGISTERED,
+                    registrar=None,
+                    registered_on=None,
+                    domain_age_days=None,
+                    source=EnrichmentSource(provider="rdap", retrieved_at=self._clock.now()),
+                )
             if response.status_code == 429 or response.status_code >= 500:
                 last_error = ProviderError(
                     ProviderErrorCode.RDAP_UNAVAILABLE, f"RDAP server '{base_url}' returned HTTP {response.status_code}"
@@ -223,11 +247,22 @@ class RealRdapProvider(RdapProvider):
             reference = registered_on if registered_on.tzinfo else registered_on.replace(tzinfo=UTC)
             domain_age_days = max((now.astimezone(UTC) - reference.astimezone(UTC)).days, 0)
 
-        nameservers = [
-            str(ns["ldhName"]).lower().rstrip(".")
-            for ns in (data.get("nameservers") or [])
-            if isinstance(ns, dict) and ns.get("ldhName")
-        ]
+        # `ldhName` is the A-label form, and is normalized the same way DNS
+        # nameserver values are so RDAP and DNS cannot produce two identities
+        # for one nameserver. Deduplicated because a registry may list the same
+        # host twice in different cases or with a root dot.
+        nameservers: list[str] = []
+        seen_nameservers: set[str] = set()
+        for entry in data.get("nameservers") or []:
+            if not isinstance(entry, dict):
+                continue
+            raw = entry.get("ldhName")
+            if not raw:
+                continue
+            normalized = str(raw).strip().rstrip(".").lower()
+            if normalized and normalized not in seen_nameservers:
+                seen_nameservers.add(normalized)
+                nameservers.append(normalized)
         status = [str(s) for s in (data.get("status") or []) if s]
 
         return RdapResult(

@@ -19,7 +19,7 @@ from providers.asn.interface import AsnProvider
 from providers.ct.interface import CertificateTransparencyProvider, CertificateTransparencyResult
 from providers.dns.interface import DnsLookupResult, DnsProvider
 from providers.errors import ProviderError
-from providers.rdap.interface import RdapProvider
+from providers.rdap.interface import RdapProvider, RdapRegistrationStatus, RdapResult
 from providers.source import is_simulated_provider
 from providers.tls.interface import TlsCertificateProvider, TlsInspectionResult
 from services.enrichment.models import EnrichmentResult
@@ -45,6 +45,11 @@ def _record_count(result: object) -> int | None:
     """
     if isinstance(result, DnsLookupResult):
         return len(result.records)
+    if isinstance(result, RdapResult):
+        # Zero means the registry answered and there is no registration, which
+        # is what `EMPTY` reports. `None` for a registered domain: one
+        # indivisible answer is not a count comparable to DNS's record tally.
+        return 0 if result.registration_status is RdapRegistrationStatus.NOT_REGISTERED else None
     if isinstance(result, CertificateTransparencyResult | TlsInspectionResult):
         # Certificates, not names on them. Zero here means the lookup
         # completed and found no certificate, which is what `EMPTY` reports.

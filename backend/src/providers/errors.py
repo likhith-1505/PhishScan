@@ -24,6 +24,13 @@ class ProviderErrorCode(StrEnum):
     RDAP_TIMEOUT = "rdap_timeout"
     RDAP_NOT_FOUND = "rdap_not_found"
     RDAP_UNAVAILABLE = "rdap_unavailable"
+    RDAP_TLD_NOT_SUPPORTED = "rdap_tld_not_supported"
+    """No RDAP service is registered for this TLD in IANA's bootstrap registry.
+
+    Distinct from RDAP_UNAVAILABLE because it is permanent, not transient:
+    `.de` and `.io` publish no RDAP service at all, so retrying will never
+    help. Reporting them as "unavailable" implied an outage."""
+
     RDAP_INVALID_RESPONSE = "rdap_invalid_response"
 
     CT_TIMEOUT = "ct_timeout"

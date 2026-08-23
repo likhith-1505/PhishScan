@@ -222,6 +222,62 @@ tests/                   556 tests: 200 covering URL normalization, canonicaliza
 and `get_asn_provider()` are the four functions that switch between mock and real based on
 `PHISHSCAN_ENRICHMENT_MODE` — that's the entire surface a future real detector would touch too.
 
+## RDAP registration enrichment
+
+`providers/rdap/client.py` follows RFC 7484's bootstrap mechanism rather than
+hard-coding a registry: fetch IANA's published TLD-to-RDAP-server registry,
+find the servers for the target's TLD, and query the domain there. The
+bootstrap file is fetched once per process behind a double-checked lock, so
+four concurrent lookups produce one fetch.
+
+**TLD extraction is the single last label**, which is what the registry is
+keyed on. `.co.uk` is not a bootstrap key; `.uk` is, and a `foo.example.co.uk`
+lookup correctly reaches Nominet through it. This is deliberately *not* a
+registered-domain calculation — that needs a public suffix list, and RDAP does
+not require one.
+
+**Three outcomes, kept distinct.** Two were previously conflated with provider
+failure:
+
+| outcome | meaning | reported as |
+| --- | --- | --- |
+| 200 with an RDAP object | registered | `ok` |
+| 404 from the registry | the domain is **not registered** | `empty`, `registration_status: not_registered` |
+| TLD absent from bootstrap | no RDAP service **exists** for this TLD | `failed`, `rdap_tld_not_supported` |
+| 429 / 5xx / timeout / malformed | the registry could not be reached or read | `failed`, its own code |
+
+A 404 used to raise, so "this domain is not registered" and "the registry is
+down" both surfaced as *RDAP failed* with no evidence recorded either way — an
+unregistered domain is a real and interesting observation, not an outage. And
+roughly a third of TLDs, `.de` and `.io` among them, publish no RDAP service at
+all; calling that "unavailable" implied a retry might clear it.
+
+**Parsing degrades safely.** Events are selected by `eventAction`, never by
+array position. Registrar identity comes from an entity with the `registrar`
+role — a registrant, abuse or technical contact is never mistaken for one — and
+its IANA Registrar ID is preferred over the display name for graph identity.
+Registrant data is redacted for most domains under GDPR and is represented as
+absent rather than inferred from another entity. Missing vCards, truncated
+vCards, non-dict entities and malformed timestamps all yield `None` for that
+field and leave the rest intact.
+
+**Nameservers** are read from `ldhName` (the A-label), lowercased,
+root-dot-stripped and deduplicated — normalized identically to DNS nameserver
+values so the two sources cannot produce two identities for one nameserver.
+
+**Registry status is evidence, not threat intelligence.**
+`clientTransferProhibited` and friends are normal locks on well-managed
+domains. They are preserved verbatim and no finding rule reads them.
+
+**Timestamps.** `registered_on`, `expires_on` and `updated_on` are registry
+facts about the past; `source.retrieved_at` is when this lookup ran. They are
+never interchanged — a 1995 registration date must not become an observation
+instant, which is asserted directly against the graph builder.
+
+**SSRF.** The RDAP server origin can only come from IANA's bootstrap data,
+fetched over HTTPS; the hostname reaches the URL path and never the origin.
+Redirects are same-origin and bounded (`providers/http.py`).
+
 ## DNS enrichment
 
 `providers/dns/resolver.py` is the only component that resolves anything.

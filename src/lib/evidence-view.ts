@@ -92,6 +92,10 @@ function failureDetail(errorCode: string | undefined): string {
   if (errorCode.endsWith("_invalid_response")) return "Unreadable response";
   if (errorCode.endsWith("_not_found")) return "No record found";
   if (errorCode === "tls_no_public_address") return "Refused: non-public address";
+  // Permanent rather than transient: roughly a third of TLDs publish no RDAP
+  // service at all, so "unavailable" would suggest a retry could help.
+  if (errorCode === "rdap_tld_not_supported") return "No RDAP service for this TLD";
+  if (errorCode === "ct_rate_limited") return "Rate limited";
   return "Request failed";
 }
 
