@@ -18,10 +18,12 @@ import pytest
 
 from domain.investigation.enums import EnrichmentProvenance
 from domain.investigation.models import InvestigationResult
+from providers.asn.interface import AsnResult
 from providers.dns.interface import DnsLookupResult
 from providers.source import SIMULATED_PROVIDERS, EnrichmentSource, is_simulated_provider
 from repositories.investigation_repository import SqliteInvestigationRepository
 from repositories.sqlite_store import SqliteStore
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
 from services.investigation.orchestrator import InvestigationService
@@ -84,7 +86,7 @@ class TestEnrichmentProvenanceDerivation:
             ),
             rdap=None,
             certificate_transparency=None,
-            asn=None,
+            asn_coverage=AsnCoverage(),
         )
         assert enrichment.provenance is EnrichmentProvenance.OBSERVED
 
@@ -101,12 +103,12 @@ class TestEnrichmentProvenanceDerivation:
             ),
             rdap=None,
             certificate_transparency=None,
-            asn=None,
+            asn_coverage=AsnCoverage(),
         )
         mocked_asn = enrichment.model_copy(
             update={
-                "asn": (
-                    __import__("providers.asn.interface", fromlist=["AsnResult"]).AsnResult(
+                "asn_coverage": AsnCoverage.of(
+                    AsnResult(
                         ip_address="93.184.216.34",
                         asn="AS1",
                         organization="x",
@@ -121,7 +123,7 @@ class TestEnrichmentProvenanceDerivation:
         """With nothing returned there is no evidence to characterize;
         claiming "observed" would be an assertion the data cannot support."""
         enrichment = EnrichmentResult(
-            hostname=LEGITIMATE_HOSTNAME, dns=None, rdap=None, certificate_transparency=None, asn=None
+            hostname=LEGITIMATE_HOSTNAME, dns=None, rdap=None, certificate_transparency=None, asn_coverage=AsnCoverage()
         )
         assert enrichment.provenance is EnrichmentProvenance.UNKNOWN
 

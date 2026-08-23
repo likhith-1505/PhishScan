@@ -25,6 +25,7 @@ from providers.ct.crt_sh import RealCrtShCertificateTransparencyProvider
 from providers.ct.interface import CertificateTransparencyResult
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder
 from utils.clock import FixedClock
@@ -191,7 +192,7 @@ class TestCertificateIdentity:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=None, rdap=None, certificate_transparency=ct,
-                asn=None, live_tls=live,
+                asn_coverage=AsnCoverage(), live_tls=live,
             ),
         )
 
@@ -280,7 +281,7 @@ class TestHistoricalSemantics:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._ct("11" * 32, "Old CA"),
                 live_tls=self._live("22" * 32, "Current CA"),
             ),
@@ -298,7 +299,7 @@ class TestHistoricalSemantics:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._ct("11" * 32, "Logged CA"), live_tls=None,
             ),
         )
@@ -309,7 +310,7 @@ class TestHistoricalSemantics:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._ct("11" * 32, "Logged CA"), live_tls=None,
             ),
         )
@@ -321,7 +322,7 @@ class TestHistoricalSemantics:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._ct("11" * 32, "Logged CA"), live_tls=None,
             ),
         )
@@ -363,7 +364,7 @@ class TestTemporalSafety:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._with_observed_at(observed_at), live_tls=None,
             ),
         )
@@ -376,7 +377,7 @@ class TestTemporalSafety:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._with_observed_at(earlier), live_tls=None,
             ),
         )
@@ -391,7 +392,7 @@ class TestTemporalSafety:
         graph = GraphBuilder(clock=FixedClock(_NOW)).build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None,
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(),
                 certificate_transparency=self._with_observed_at(observed_at), live_tls=None,
             ),
         )

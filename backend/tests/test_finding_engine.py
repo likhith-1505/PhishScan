@@ -19,6 +19,7 @@ from providers.dns.interface import DnsLookupResult
 from providers.rdap.interface import RdapResult
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.findings.engine import FindingEngine
 from tests.conftest import TEST_PROVENANCE
@@ -43,7 +44,7 @@ def _bare_graph() -> InfrastructureGraph:
 
 
 def _empty_enrichment() -> EnrichmentResult:
-    return EnrichmentResult(hostname=_URL.hostname, dns=None, rdap=None, certificate_transparency=None, asn=None)
+    return EnrichmentResult(hostname=_URL.hostname, dns=None, rdap=None, certificate_transparency=None, asn_coverage=AsnCoverage())
 
 
 def _semantic(*feature_names: str) -> SemanticSignal:
@@ -83,12 +84,12 @@ class TestFindingEngine:
                     records=[DnsRecord(type="A", value="203.0.113.5", ttl=300)],
                     source=EnrichmentSource(provider="dns_resolver", retrieved_at=_NOW),
                 ),
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="203.0.113.5",
                     asn="AS64500",
                     organization="Example Networks",
                     source=EnrichmentSource(provider="team_cymru", retrieved_at=_NOW),
-                ),
+                )),
             }
         )
 

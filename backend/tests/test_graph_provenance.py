@@ -26,6 +26,7 @@ from providers.dns.interface import DnsLookupResult
 from providers.rdap.interface import RdapResult
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder, subject_node_id
 from utils.clock import FixedClock
@@ -126,7 +127,12 @@ def _enrichment(
         else None
     )
     return EnrichmentResult(
-        hostname=hostname, dns=dns, rdap=rdap, certificate_transparency=ct, asn=asn, live_tls=tls
+        hostname=hostname,
+        dns=dns,
+        rdap=rdap,
+        certificate_transparency=ct,
+        asn_coverage=AsnCoverage.of(asn) if asn else AsnCoverage(),
+        live_tls=tls,
     )
 
 

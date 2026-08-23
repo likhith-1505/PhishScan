@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from domain.infrastructure.snapshot import build_graph_snapshot
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder, subject_node_id
 from services.graph.context import GraphContextCalculator
@@ -15,7 +16,7 @@ _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _empty_enrichment(hostname: str) -> EnrichmentResult:
-    return EnrichmentResult(hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn=None)
+    return EnrichmentResult(hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn_coverage=AsnCoverage())
 
 
 class TestGraphSnapshot:

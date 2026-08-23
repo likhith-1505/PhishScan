@@ -185,12 +185,22 @@ def _technical_evidence(investigation: InvestigationResult) -> list[TechnicalEvi
             rows=[TechnicalEvidenceRow(label="IP address", value=infra.ip_address)],
         ),
         TechnicalEvidenceSection(
+            # These rows describe the primary address named in the section
+            # above, not the domain's hosting as a whole — a domain can resolve
+            # into several networks. "Networks observed" makes that explicit
+            # rather than leaving a single ASN to be read as the only one.
             heading="ASN",
             rows=[
                 TechnicalEvidenceRow(label="ASN", value=infra.asn),
                 TechnicalEvidenceRow(label="Organization", value=infra.asn_organization),
                 TechnicalEvidenceRow(label="Country", value=infra.country),
                 TechnicalEvidenceRow(label="Hosting provider", value=infra.hosting_provider),
+                TechnicalEvidenceRow(
+                    label="Networks observed",
+                    value=(
+                        str(infra.observed_asn_count) if infra.observed_asn_count > 1 else None
+                    ),
+                ),
             ],
         ),
         TechnicalEvidenceSection(
@@ -282,7 +292,14 @@ def _evidence_sources(investigation: InvestigationResult) -> list[EvidenceSource
         )
     if infra.asn:
         sources.append(
-            EvidenceSourceEntry(source="ASN", contribution="Network operator attribution for the hosting IP.")
+            EvidenceSourceEntry(
+                source="ASN",
+                contribution=(
+                    "Network operator attribution for each resolved address."
+                    if infra.observed_asn_count > 1
+                    else "Network operator attribution for the hosting IP."
+                ),
+            )
         )
     return sources
 

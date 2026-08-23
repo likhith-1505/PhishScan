@@ -62,6 +62,7 @@ from domain.infrastructure.identity import (
 from domain.infrastructure.models import InfrastructureEdge, InfrastructureGraph, InfrastructureNode
 from domain.infrastructure.provenance import EvidenceProvenance, EvidenceSource
 from domain.investigation.enums import SignalSeverity
+from providers.asn.interface import AsnResult
 from services.enrichment.models import EnrichmentResult
 from utils.clock import Clock, SystemClock
 
@@ -206,7 +207,7 @@ class GraphBuilder:
         )
 
         ip_nodes_by_address = self._add_dns_nodes(acc, subject_id, enrichment)
-        self._add_asn_node(acc, ip_nodes_by_address, enrichment)
+        self._add_asn_nodes(acc, ip_nodes_by_address, enrichment)
         self._add_registrar_node(acc, subject_id, enrichment)
         self._add_nameserver_nodes(acc, subject_id, enrichment)
         # Live TLS first, so that when the same certificate is both served
@@ -270,15 +271,32 @@ class GraphBuilder:
 
         return ip_nodes_by_address
 
-    def _add_asn_node(
+    def _add_asn_nodes(
         self,
         acc: _GraphAccumulator,
         ip_nodes_by_address: dict[str, str],
         enrichment: EnrichmentResult,
     ) -> None:
-        asn = enrichment.asn
-        if not asn:
-            return
+        """An `ANNOUNCED_BY` edge for every address that got an ASN observation.
+
+        This used to build a single node from a single `AsnResult`, because
+        enrichment only ever looked up the first resolved address. A domain
+        resolving into several networks now gets an edge per address, each
+        independently supported by its own observation.
+
+        Two addresses announced by one AS converge on one node — the ASN is one
+        entity and duplicating it would misrepresent two edges into one network
+        as two networks. Two addresses in different networks stay two nodes;
+        those are genuinely distinct identities and must not be merged.
+        """
+        for observation in enrichment.asn_coverage.successful:
+            asn = observation.result
+            assert asn is not None  # guaranteed by AsnObservation's invariant
+            self._add_one_asn(acc, ip_nodes_by_address, asn)
+
+    def _add_one_asn(
+        self, acc: _GraphAccumulator, ip_nodes_by_address: dict[str, str], asn: AsnResult
+    ) -> None:
         try:
             node_id = asn_node_id(asn.asn)
         except ValueError:
@@ -303,6 +321,9 @@ class GraphBuilder:
             )
             return
 
+        # Provenance is this observation's own — the lookup that established
+        # *this* address's network, not a single aggregate source stamped
+        # across every ASN edge in the graph.
         provenance = EvidenceProvenance.from_source(EvidenceSource.ASN, asn.source)
         observed_at = provenance.observed_at
         acc.add_node(
@@ -311,8 +332,8 @@ class GraphBuilder:
                 type=NodeType.ASN,
                 label=asn.asn,
                 metadata={
-                    # The AS name when the provider reported one, and the ASN
-                    # itself when it did not — never the ASN restated under the
+                    # The AS name when the provider reported one, and a generic
+                    # label when it did not — never the ASN restated under the
                     # key `organization`, which read as an operator name.
                     "description": asn.organization or "Announcing network",
                     "asn": asn.asn,

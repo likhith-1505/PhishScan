@@ -35,6 +35,7 @@ from providers.asn.interface import AsnResult
 from providers.dns.interface import DnsLookupResult
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.source import EnrichmentSource
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder
 from utils.clock import FixedClock
@@ -394,7 +395,7 @@ class TestCanonicalIdentity:
 # ==========================================================================
 
 
-def _graph(dns_addresses: list[str], asn: AsnResult | None) -> object:
+def _graph(dns_addresses: list[str], *asns: AsnResult) -> object:
     dns_result = (
         DnsLookupResult(
             hostname="example.com",
@@ -410,7 +411,7 @@ def _graph(dns_addresses: list[str], asn: AsnResult | None) -> object:
             hostname="example.com",
             dns=dns_result,
             rdap=None,
-            asn=asn,
+            asn_coverage=AsnCoverage.of(*asns),
             certificate_transparency=None,
         ),
     )
@@ -440,7 +441,7 @@ class TestGraphIntegration:
         assert any(n.type is NodeType.IP for n in graph.nodes)  # type: ignore[attr-defined]
 
     def test_a_failed_asn_lookup_leaves_the_ip_node_intact(self) -> None:
-        graph = _graph(["1.1.1.1"], None)
+        graph = _graph(["1.1.1.1"])
         assert any(n.id == "ip:1.1.1.1" for n in graph.nodes)  # type: ignore[attr-defined]
         assert not any(n.type is NodeType.ASN for n in graph.nodes)  # type: ignore[attr-defined]
 
@@ -539,12 +540,13 @@ class TestOnlyObservedAddressesAreQueried:
                 raise ProviderError(ProviderErrorCode.TLS_UNAVAILABLE, "not part of this test")
 
         service = EnrichmentService(Dns(), Absent(), Absent(), Asn(), Absent())  # type: ignore[arg-type]
-        await service.enrich("example.com")
+        result = await service.enrich("example.com")
 
-        # Exactly one lookup, and for an address DNS actually returned. The
-        # single-lookup limitation is pinned here so changing it is deliberate.
-        assert len(queried) == 1
-        assert queried[0] in addresses
+        # One lookup per resolved address, and only for addresses DNS returned.
+        # This previously asserted exactly one lookup, pinning the
+        # single-address limitation; closing that gap is what this change is.
+        assert sorted(queried) == sorted(addresses)
+        assert [o.ip_address for o in result.asn_coverage.observations] == addresses
 
 
 class TestConcurrencyAndIsolation:
@@ -630,13 +632,13 @@ class TestTimestampSemantics:
                 ),
                 rdap=None,
                 certificate_transparency=None,
-                asn=AsnResult(
+                asn_coverage=AsnCoverage.of(AsnResult(
                     ip_address="1.1.1.1",
                     asn="AS13335",
                     origin_asns=("AS13335",),
                     organization="CLOUDFLARENET",
                     source=EnrichmentSource(provider="team_cymru", retrieved_at=asn_at),
-                ),
+                )),
             ),
         )
         ip_node = next(n for n in graph.nodes if n.type is NodeType.IP)

@@ -17,6 +17,7 @@ from providers.ct.interface import CertificateTransparencyResult
 from providers.dns.interface import DnsLookupResult
 from providers.rdap.interface import RdapResult
 from providers.source import EnrichmentSource
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder, subject_node_id
 from utils.clock import FixedClock
@@ -31,7 +32,7 @@ def _source(provider: str, retrieved_at: datetime = _NOW) -> EnrichmentSource:
 
 def _empty_enrichment(hostname: str) -> EnrichmentResult:
     return EnrichmentResult(
-        hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn=None
+        hostname=hostname, dns=None, rdap=None, certificate_transparency=None, asn_coverage=AsnCoverage()
     )
 
 
@@ -166,12 +167,12 @@ class TestGraphBuilder:
                     ],
                     source=_source("dns_resolver"),
                 ),
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="5.6.7.8",
                     asn="AS123",
                     organization="Example Org",
                     source=_source("team_cymru"),
-                ),
+                )),
             }
         )
 
@@ -196,12 +197,12 @@ class TestGraphBuilder:
         builder = GraphBuilder(clock=FixedClock(_NOW))
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="1.2.3.4",
                     asn="AS123",
                     organization="Example Org",
                     source=_source("team_cymru"),
-                )
+                ))
             }
         )
 
@@ -221,12 +222,12 @@ class TestGraphBuilder:
                     records=[DnsRecord(type="A", value="1.2.3.4", ttl=300)],
                     source=_source("dnspython"),
                 ),
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="1.2.3.4",
                     asn="as 0123",
                     organization="Example Org",
                     source=_source("team_cymru"),
-                ),
+                )),
             }
         )
 
@@ -673,12 +674,12 @@ class TestPartialEnrichment:
                     domain_age_days=100,
                     source=_source("rdap"),
                 ),
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="1.2.3.4",
                     asn="AS123",
                     organization="Example Org",
                     source=_source("team_cymru"),
-                ),
+                )),
                 # certificate_transparency intentionally left None — CT unavailable
             }
         )
@@ -736,7 +737,7 @@ class TestPartialEnrichment:
         builder = GraphBuilder(clock=FixedClock(_NOW))
         enrichment = _empty_enrichment("example.com").model_copy(
             update={
-                "asn": AsnResult(ip_address="1.2.3.4", asn="AS123", organization="Example Org")
+                "asn_coverage": AsnCoverage.of(AsnResult(ip_address="1.2.3.4", asn="AS123", organization="Example Org"))
                 # dns intentionally left None — DNS unavailable, even though ASN carries an IP string
             }
         )
@@ -802,12 +803,12 @@ class TestEvidenceProvenance:
                     records=[DnsRecord(type="A", value="1.2.3.4", ttl=300)],
                     source=_source("dns_resolver"),
                 ),
-                "asn": AsnResult(
+                "asn_coverage": AsnCoverage.of(AsnResult(
                     ip_address="1.2.3.4",
                     asn="AS123",
                     organization="Example Org",
                     source=_source("team_cymru"),
-                ),
+                )),
             }
         )
 

@@ -46,7 +46,25 @@ export function TechnicalAnalysis({ investigation, defaultExpanded = false }: Te
   const rows: FieldRow[] = [
     { label: "Domain", value: investigation.domain, copyLabel: "domain" },
     { label: "IP address", value: infrastructure.ipAddress, copyLabel: "IP address" },
-    { label: "ASN", value: infrastructure.asn && infrastructure.asnOrganization ? `${infrastructure.asn} — ${infrastructure.asnOrganization}` : infrastructure.asn },
+    // The ASN of the primary address — the one "IP address" above names, not
+    // the domain's hosting as a whole. When its other addresses are announced
+    // by different networks the row says so, because presenting one network
+    // unqualified would read as the only one.
+    {
+      label: "ASN",
+      value: infrastructure.asn
+        ? [
+            infrastructure.asnOrganization
+              ? `${infrastructure.asn} — ${infrastructure.asnOrganization}`
+              : infrastructure.asn,
+            (infrastructure.observedAsnCount ?? 0) > 1
+              ? `(1 of ${infrastructure.observedAsnCount} networks observed)`
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : infrastructure.asn,
+    },
     { label: "Registrar", value: infrastructure.registrar },
     { label: "Nameservers", value: nameservers.length > 0 ? nameservers.join(", ") : undefined },
     { label: "Live certificate issuer", value: certificate?.issuer },

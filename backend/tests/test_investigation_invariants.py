@@ -164,8 +164,14 @@ class TestProviderDiagnosticsReflectRealExecution:
     async def test_one_diagnostic_per_provider_call(self, investigation_service: InvestigationService) -> None:
         result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
         providers = [p.provider for p in result.diagnostics.providers]
-        assert sorted(providers) == sorted({"dns", "rdap", "certificate_transparency", "asn", "live_tls"})
-        assert len(providers) == len(set(providers)), "a provider was called more than once per investigation"
+        # `provider:detail` rows are per-attempt detail sitting *alongside* the
+        # provider's own row, not extra provider calls — certificate
+        # transparency records one per CT service tried, ASN one per resolved
+        # address. The invariant is about the base providers.
+        base = [p for p in providers if ":" not in p]
+        assert sorted(base) == sorted({"dns", "rdap", "certificate_transparency", "asn", "live_tls"})
+        assert len(base) == len(set(base)), "a provider was called more than once per investigation"
+        assert len(providers) == len(set(providers)), "a duplicate diagnostic row was emitted"
 
     async def test_mock_mode_reports_every_provider_as_simulated(
         self, investigation_service: InvestigationService

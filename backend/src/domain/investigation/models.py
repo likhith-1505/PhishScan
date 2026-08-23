@@ -35,7 +35,17 @@ from domain.investigation.url import NormalizedUrl
 
 
 class InvestigationSummary(BaseModel):
-    """Registration/hosting facts about the target — what `TechnicalAnalysis` renders."""
+    """Registration/hosting facts about the target — what `TechnicalAnalysis` renders.
+
+    The hosting fields below (`ip_address`, `asn`, `asn_organization`,
+    `country`, `hosting_provider`) all describe **one address**: the first
+    address DNS returned. They are a coherent block about the target's primary
+    address, not a summary of its hosting as a whole — a domain can resolve
+    into several networks, and `observed_asn_count` says when it does.
+
+    Anything reasoning about the domain's hosting in full reads the
+    infrastructure graph, which carries an `ANNOUNCED_BY` edge per address.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -47,6 +57,15 @@ class InvestigationSummary(BaseModel):
     asn_organization: str | None = None
     country: str | None = None
     hosting_provider: str | None = None
+    observed_asn_count: int = 0
+    """How many *distinct* networks were observed announcing this domain's
+    addresses, across all of them.
+
+    Exists so the fields above cannot be misread as the whole picture. Greater
+    than one means `asn` is the primary address's network and not the only one,
+    and no consumer may describe the domain as "hosted by" it alone. Zero means
+    no address yielded an ASN — which is not the same as the domain having no
+    hosting, only that none was observed."""
 
 
 class InvestigationResult(BaseModel):

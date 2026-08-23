@@ -143,6 +143,12 @@ function technicalEvidence(investigation: InvestigationResult): TechnicalEvidenc
         row("Organization", infra.asnOrganization),
         row("Country", infra.country),
         row("Hosting provider", infra.hostingProvider),
+        // Only when there is more than one — otherwise the row would assert a
+        // count on records that never reported it.
+        row(
+          "Networks observed",
+          (infra.observedAsnCount ?? 0) > 1 ? String(infra.observedAsnCount) : undefined,
+        ),
       ],
     },
     {

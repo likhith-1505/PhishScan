@@ -26,6 +26,7 @@ from providers.errors import ProviderError, ProviderErrorCode
 from providers.tls.hostname_match import certificate_covers_hostname
 from providers.tls.interface import CertificateValidity
 from providers.tls.live import RealTlsCertificateProvider
+from services.enrichment.asn_coverage import AsnCoverage
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -368,7 +369,7 @@ class TestLiveTlsAndCertificateTransparencyStaySeparate:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=None, rdap=None, certificate_transparency=None,
-                asn=None, live_tls=live,
+                asn_coverage=AsnCoverage(), live_tls=live,
             ),
         )
         presents = [e for e in graph.edges if e.type is EdgeType.PRESENTS_CERT]
@@ -385,7 +386,7 @@ class TestLiveTlsAndCertificateTransparencyStaySeparate:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=None, rdap=None, certificate_transparency=None,
-                asn=None, live_tls=None,
+                asn_coverage=AsnCoverage(), live_tls=None,
             ),
         )
         assert not any(e.type is EdgeType.PRESENTS_CERT for e in graph.edges)

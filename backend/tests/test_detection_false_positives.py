@@ -35,6 +35,7 @@ from providers.tls.interface import TlsInspectionResult
 from services.detection.fusion import WeightedFusion
 from services.detection.graph import StructuralGraphDetector
 from services.detection.semantic import LexicalSemanticDetector
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder, subject_node_id
 from services.graph.context import GraphContextCalculator
@@ -58,7 +59,7 @@ def _enrichment_with_sans(hostname: str, san_count: int) -> EnrichmentResult:
         ),
         rdap=None,
         certificate_transparency=None,
-        asn=None,
+        asn_coverage=AsnCoverage(),
         live_tls=TlsInspectionResult(
             hostname=hostname,
             certificate=CertificateInfo(

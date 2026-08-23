@@ -164,10 +164,16 @@ class InvestigationSummarySchema(_CamelModel):
     registered_on: datetime | None = None
     domain_age_days: int | None = None
     ip_address: str | None = None
+    # These hosting fields describe the target's *primary* address — the one
+    # `ip_address` names. `observed_asn_count` reports how many distinct
+    # networks were observed across all resolved addresses, so a single ASN
+    # here can never be read as the domain's only hosting network. Per-address
+    # attribution is in the infrastructure graph's `announced_by` edges.
     asn: str | None = None
     asn_organization: str | None = None
     country: str | None = None
     hosting_provider: str | None = None
+    observed_asn_count: int = 0
 
 
 class EvidenceSignalSchema(_CamelModel):
@@ -395,6 +401,7 @@ def _infrastructure_summary(summary: InvestigationSummary) -> InvestigationSumma
         ip_address=summary.ip_address,
         asn=summary.asn,
         asn_organization=summary.asn_organization,
+        observed_asn_count=summary.observed_asn_count,
         country=summary.country,
         hosting_provider=summary.hosting_provider,
     )

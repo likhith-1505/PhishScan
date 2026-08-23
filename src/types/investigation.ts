@@ -260,6 +260,17 @@ export interface InvestigationSummary {
   asnOrganization?: string;
   country?: string;
   hostingProvider?: string;
+  /**
+   * How many *distinct* networks were observed announcing this domain's
+   * addresses, across all of them.
+   *
+   * The hosting fields above all describe one address — the first one DNS
+   * returned, the one `ipAddress` names. This exists so they cannot be read as
+   * the whole picture: greater than one means `asn` is the primary address's
+   * network and not the only one. Per-address attribution is in the
+   * infrastructure graph's `announced_by` edges.
+   */
+  observedAsnCount?: number;
 }
 
 /** One enrichment provider call's real, measured outcome — see backend/src/services/enrichment/service.py's `_safe_call`. */

@@ -183,6 +183,10 @@ const investigationSummarySchema = z.object({
   asnOrganization: z.string().optional(),
   country: z.string().optional(),
   hostingProvider: z.string().optional(),
+  // Absent on records persisted before this field existed; those cannot say
+  // how many networks were observed, and 0 reads as "not reported" rather
+  // than asserting a count that was never measured.
+  observedAsnCount: z.number().nonnegative().optional(),
 });
 
 const providerDiagnosticSchema = z.object({

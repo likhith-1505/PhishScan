@@ -45,10 +45,12 @@ from domain.investigation.signals import EvidenceSignal, StructuredReason
 from domain.investigation.url import NormalizedUrl
 from domain.models.detection import SemanticSignal
 from providers.ct.interface import CertificateTransparencyStatus
+from providers.source import is_simulated_provider
 from repositories.investigation_repository import InvestigationRepository
 from services.detection.fusion import FusionDetector
 from services.detection.graph import GraphDetector
 from services.detection.semantic import SemanticDetector
+from services.enrichment.asn_coverage import AsnObservationStatus
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
 from services.findings.engine import FindingEngine
@@ -89,6 +91,51 @@ def _certificate_transparency_attempts(enrichment: EnrichmentResult) -> list[Pro
         )
         for attempt in ct.attempts
     ]
+
+_ASN_OBSERVATION_STATUS: dict[AsnObservationStatus, ProviderStatus] = {
+    AsnObservationStatus.OK: ProviderStatus.OK,
+    AsnObservationStatus.NO_DATA: ProviderStatus.EMPTY,
+    AsnObservationStatus.NOT_APPLICABLE: ProviderStatus.EMPTY,
+    AsnObservationStatus.TIMEOUT: ProviderStatus.FAILED,
+    AsnObservationStatus.PROVIDER_ERROR: ProviderStatus.FAILED,
+}
+
+
+def _asn_observations(enrichment: EnrichmentResult) -> list[ProviderDiagnostic]:
+    """One diagnostic row per address an ASN lookup was attempted for.
+
+    ASN enrichment is now per-address — every resolved IP gets its own lookup —
+    so the single `asn` row `EnrichmentService` records cannot say which
+    addresses were attributed and which were not. These rows sit alongside it,
+    exactly as the CT per-service rows do above, and they are what makes a
+    partially-covered domain legible: one address timing out is visible as that
+    address timing out rather than as the ASN stage failing.
+    """
+    observations = enrichment.asn_coverage.observations
+    if len(observations) <= 1:
+        # Nothing the single `asn` row does not already say.
+        return []
+    rows: list[ProviderDiagnostic] = []
+    for observation in observations:
+        status = _ASN_OBSERVATION_STATUS[observation.status]
+        # Read from the identity of the provider that actually answered, the
+        # same rule `EnrichmentService._safe_call` and `EnrichmentResult
+        # .provenance` use. A rollup or a derived row must never upgrade
+        # simulated work to a real lookup.
+        source = observation.result.source if observation.result is not None else None
+        if source is not None and is_simulated_provider(source.provider):
+            status = ProviderStatus.SIMULATED
+        rows.append(
+            ProviderDiagnostic(
+                provider=f"asn:{observation.ip_address}",
+                status=status,
+                duration_ms=observation.duration_ms,
+                record_count=1 if observation.result is not None else 0,
+                error_code=observation.error_code,
+            )
+        )
+    return rows
+
 
 _FINDING_SEVERITY_TO_SIGNAL_SEVERITY: dict[Severity, SignalSeverity] = {
     Severity.LOW: SignalSeverity.LOW,
@@ -209,7 +256,11 @@ class InvestigationService:
             completed_at = self._clock.now()
             total_duration_ms = round((time.monotonic() - started_at) * 1000, 1)
             diagnostics = InvestigationDiagnostics(
-                providers=[*enrichment.diagnostics, *_certificate_transparency_attempts(enrichment)],
+                providers=[
+                    *enrichment.diagnostics,
+                    *_certificate_transparency_attempts(enrichment),
+                    *_asn_observations(enrichment),
+                ],
                 graph_construction_duration_ms=graph_construction_duration_ms,
                 total_duration_ms=total_duration_ms,
                 graph_node_count=len(graph.nodes),
@@ -429,16 +480,23 @@ class InvestigationService:
             network_label = organization or enrichment.asn.asn
             haystack = (organization or "").lower()
             is_bulk_host = "bulk" in haystack or "anonymiz" in haystack
+            # When the domain's addresses span several networks this sentence
+            # is about one of them, and says so. Naming a single network
+            # unqualified would assert that it hosts the domain, which the
+            # evidence does not support once a second network is observed.
+            others = len(enrichment.asn_coverage.distinct_asns) - 1
+            scope = f" (1 of {others + 1} networks observed)" if others > 0 else ""
             signals.append(
                 EvidenceSignal(
                     id=new_signal_id("sig"),
                     category=SignalCategory.INFRASTRUCTURE,
                     label="Hosting reputation",
                     description=(
-                        f"Hosting network ({network_label}) is disproportionately used for "
+                        f"Hosting network ({network_label}){scope} is disproportionately used for "
                         "disposable infrastructure."
                         if is_bulk_host
-                        else f"Hosting network ({network_label}) has no significant history of abuse reports."
+                        else f"Hosting network ({network_label}){scope} has no significant history "
+                        "of abuse reports."
                     ),
                     severity=SignalSeverity.SUSPICIOUS if is_bulk_host else SignalSeverity.INFO,
                 )
@@ -467,10 +525,14 @@ class InvestigationService:
             registered_on=enrichment.rdap.registered_on if enrichment.rdap else None,
             domain_age_days=enrichment.rdap.domain_age_days if enrichment.rdap else None,
             ip_address=enrichment.dns.ip_addresses[0] if enrichment.dns and enrichment.dns.ip_addresses else None,
+            # `enrichment.asn` is explicitly the primary address's observation
+            # — the same address `ip_address` above names, so this block stays
+            # internally consistent. See `EnrichmentResult.asn`.
             asn=enrichment.asn.asn if enrichment.asn else None,
             asn_organization=enrichment.asn.organization if enrichment.asn else None,
             country=enrichment.asn.country if enrichment.asn else None,
             hosting_provider=enrichment.asn.organization if enrichment.asn else None,
+            observed_asn_count=len(enrichment.asn_coverage.distinct_asns),
         )
 
     def _evidence_coverage(self, enrichment: EnrichmentResult) -> float:
@@ -491,7 +553,7 @@ class InvestigationService:
             coverage += 20
         if enrichment.live_tls and enrichment.live_tls.certificate:
             coverage += 20
-        if enrichment.asn:
+        if enrichment.asn_coverage.successful:
             coverage += 20
         return coverage
 

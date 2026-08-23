@@ -17,6 +17,7 @@ from domain.infrastructure.models import CertificateInfo, DnsRecord
 from providers.ct.interface import CertificateTransparencyResult
 from providers.dns.interface import DnsLookupResult
 from providers.source import EnrichmentSource
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.graph.builder import GraphBuilder
 from services.investigation.url_normalization import normalize_url
@@ -115,7 +116,7 @@ class TestObservationTimestampsAreTemporallyPossible:
                 source=EnrichmentSource(provider="dns_resolver", retrieved_at=_NOW),
             ),
             rdap=None,
-            asn=None,
+            asn_coverage=AsnCoverage(),
             live_tls=None,
             certificate_transparency=CertificateTransparencyResult(
                 hostname="example.com",

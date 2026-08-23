@@ -19,6 +19,7 @@ import pytest
 
 from providers.dns.resolver import RealDnsProvider, ResolvedRecordSet, normalize_record_value
 from providers.errors import ProviderError, ProviderErrorCode
+from services.enrichment.asn_coverage import AsnCoverage
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -308,7 +309,7 @@ class TestGraphIntegrationUsesTheDnsEvidence:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=dns_result, rdap=None, certificate_transparency=None,
-                asn=None, live_tls=None,
+                asn_coverage=AsnCoverage(), live_tls=None,
             ),
         )
 
@@ -332,7 +333,7 @@ class TestGraphIntegrationUsesTheDnsEvidence:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=dns_result, rdap=None, certificate_transparency=None,
-                asn=None, live_tls=None,
+                asn_coverage=AsnCoverage(), live_tls=None,
             ),
         )
         assert {n.label for n in graph.nodes if n.type.value == "ip"} == {"192.0.2.10"}

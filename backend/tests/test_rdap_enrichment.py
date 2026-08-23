@@ -17,6 +17,7 @@ import pytest
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.rdap.client import RealRdapProvider
 from providers.rdap.interface import RdapRegistrationStatus
+from services.enrichment.asn_coverage import AsnCoverage
 from utils.clock import FixedClock
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -316,7 +317,7 @@ class TestTimestampSemantics:
             "example.com",
             EnrichmentResult(
                 hostname="example.com", dns=None, rdap=rdap, certificate_transparency=None,
-                asn=None, live_tls=None,
+                asn_coverage=AsnCoverage(), live_tls=None,
             ),
         )
         registrar = next(n for n in graph.nodes if n.type.value == "registrar")
@@ -421,7 +422,7 @@ class TestNameserversAndStatus:
             url,
             EnrichmentResult(
                 hostname="example.com", dns=None, rdap=rdap, certificate_transparency=None,
-                asn=None, live_tls=None,
+                asn_coverage=AsnCoverage(), live_tls=None,
             ),
             InfrastructureGraph(nodes=[], edges=[]),
             SemanticSignal(score=0.0, confidence=None, features=[]),

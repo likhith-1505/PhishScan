@@ -39,6 +39,7 @@ from providers.ct.interface import (
 from providers.dns.interface import DnsLookupResult, DnsProvider
 from providers.errors import ProviderError, ProviderErrorCode
 from providers.source import EnrichmentSource
+from services.enrichment.asn_coverage import AsnCoverage
 from services.enrichment.models import EnrichmentResult
 from services.enrichment.service import EnrichmentService
 from services.graph.builder import GraphBuilder
@@ -677,7 +678,7 @@ class TestMalformedSanEntriesAreNotDomains:
         graph = GraphBuilder().build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None, certificate_transparency=result
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(), certificate_transparency=result
             ),
         )
         domains = {n.id for n in graph.nodes if n.type.value == "domain"}
@@ -811,7 +812,7 @@ class TestCtEvidenceIsNotLiveEvidence:
         graph = GraphBuilder().build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None, certificate_transparency=result
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(), certificate_transparency=result
             ),
         )
         edge_types = {e.type.value for e in graph.edges}
@@ -826,7 +827,7 @@ class TestCtEvidenceIsNotLiveEvidence:
         graph = GraphBuilder().build(
             "example.com",
             EnrichmentResult(
-                hostname="example.com", dns=None, rdap=None, asn=None, certificate_transparency=result
+                hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(), certificate_transparency=result
             ),
         )
         cert_nodes = [n for n in graph.nodes if n.type.value == "tls_certificate"]
@@ -849,7 +850,7 @@ class TestCtEvidenceIsNotLiveEvidence:
             _json_client(200, [_sh(1, ["example.com"], "2026-05-01T00:00:00", "2026-09-01T00:00:00")])
         ).lookup("example.com")
         enrichment = EnrichmentResult(
-            hostname="example.com", dns=None, rdap=None, asn=None, certificate_transparency=result
+            hostname="example.com", dns=None, rdap=None, asn_coverage=AsnCoverage(), certificate_transparency=result
         )
         assert enrichment.live_tls is None
         assert enrichment.certificate_transparency is not None
@@ -895,7 +896,7 @@ class TestOneCertificateSeenBothWaysIsOneNode:
                 hostname="example.com",
                 dns=None,
                 rdap=None,
-                asn=None,
+                asn_coverage=AsnCoverage(),
                 live_tls=TlsInspectionResult(
                     hostname="example.com",
                     certificate=certificate,
