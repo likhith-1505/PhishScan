@@ -46,8 +46,10 @@ _ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
         "Runs the full investigation pipeline for a URL — normalization, enrichment, "
         "infrastructure graph construction, semantic and graph analysis, fusion, and "
         "finding generation — and returns the completed result synchronously.\n\n"
-        "Every provider and model in this build is a deterministic mock (see `isMock` on "
-        "the response); the pipeline shape and API contract are what's real."
+        "Enrichment runs against real providers (DNS, RDAP, live TLS, certificate "
+        "transparency, ASN); `enrichmentProvenance` on the response reports whether "
+        "the evidence returned was actually observed. Detection is heuristic and not "
+        "a validated production model — `modelStatus` reports that separately."
     ),
     responses={**_ERROR_RESPONSES, 201: {"description": "The completed investigation result."}},
 )

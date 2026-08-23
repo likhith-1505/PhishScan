@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from domain.errors import InvalidUrlError, InvestigationNotFoundError
-from domain.investigation.enums import Classification, RiskCategory
+from domain.investigation.enums import Classification, ModelStatus, RiskCategory
 from services.investigation.orchestrator import InvestigationService
 from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME
 
@@ -14,7 +14,7 @@ class TestInvestigate:
 
         assert result.domain == PHISHING_HOSTNAME
         assert result.url == f"https://{PHISHING_HOSTNAME}/login"
-        assert result.is_mock is True
+        assert result.model_status is ModelStatus.EXPERIMENTAL
         assert result.id.startswith("inv_")
 
     async def test_rejects_an_invalid_url_before_touching_the_pipeline(

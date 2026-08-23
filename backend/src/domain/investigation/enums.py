@@ -134,12 +134,17 @@ class GraphContextStrength(StrEnum):
 class EnrichmentProvenance(StrEnum):
     """Whether an investigation's infrastructure evidence was really observed.
 
-    Distinct from `InvestigationResult.is_mock`, which is about the
-    *detectors* (no trained model is deployed, so that is always true).
-    This is about the *evidence*: in `PHISHSCAN_ENRICHMENT_MODE=mock` the
-    DNS records, registrar, certificate and ASN are fabricated by
-    deterministic simulators, and a fabricated IP must never be presented
-    as a resolved one.
+    The authoritative answer to that question, and the only one — derived from
+    the identity of the provider that actually returned each result, never from
+    configuration. A fabricated IP must never be presented as a resolved one.
+
+    Distinct from `ModelStatus`, which is about the *detectors*. The production
+    data path has no simulated providers wired into it at all (the simulators
+    live in `tests/fixtures/simulated/` and are reachable only from tests), so
+    a real deployment reports `OBSERVED` whenever any provider returned data.
+    `SIMULATED` remains in the vocabulary because the field must be able to say
+    so if that ever stops being true — a provenance field that cannot express
+    "this was fabricated" is not a provenance field.
     """
 
     OBSERVED = "observed"
@@ -150,6 +155,27 @@ class EnrichmentProvenance(StrEnum):
 
     UNKNOWN = "unknown"
     """No provider returned data, or the record predates this field."""
+
+
+class ModelStatus(StrEnum):
+    """Whether the assessment came from a validated production model.
+
+    Today this is always `EXPERIMENTAL`: the semantic, graph and fusion
+    detectors in this build are heuristic and no trained fused detector has
+    been validated and deployed. `PRODUCTION` exists so the contract does not
+    have to change the day one ships.
+
+    This is a statement about the **detector**, and is deliberately separate
+    from `EnrichmentProvenance`, which is a statement about the **evidence**.
+    The two used to be entangled in a single `is_mock` boolean that was
+    hardcoded `True` on every response — so a real investigation, running real
+    providers against real infrastructure, reported itself as mock. Splitting
+    them means neither question can be answered by accident: whether the model
+    is validated has nothing to do with whether DNS actually resolved.
+    """
+
+    EXPERIMENTAL = "experimental"
+    PRODUCTION = "production"
 
 
 class SignalCategory(StrEnum):

@@ -359,8 +359,17 @@ export interface InvestigationResult {
   relatedDomainsTotal: number;
   /** Of the related domains, how many carry a Suspicious-or-worse risk category. */
   suspiciousNeighborsCount: number;
-  /** True when this record was produced by mock data, not a real backend. */
-  isMock: true;
+  /**
+   * Whether the *detector* behind this assessment is a validated production
+   * model — see `ModelStatus`. Always `Experimental` today.
+   *
+   * Replaces `isMock: true`, a hardcoded literal that claimed every result was
+   * mock data. It was false after the mock purge, and it was answering the
+   * wrong question anyway: every consumer rendered it as this
+   * experimental/production distinction. Whether the *evidence* is real is
+   * `enrichmentProvenance` below, and only that.
+   */
+  modelStatus: ModelStatus;
   /** Whether the infrastructure evidence in this result was really observed or fabricated — see `EnrichmentProvenance`. */
   enrichmentProvenance: EnrichmentProvenance;
   diagnostics: InvestigationDiagnostics;

@@ -17,6 +17,7 @@ import {
 import { sourceLabel } from "@/lib/evidence-source";
 import { formatPercent } from "@/lib/format";
 import { InvestigationResult } from "@/types/investigation";
+import { ModelStatus } from "@/types/investigation-enums";
 
 interface AssessmentTabProps {
   investigation: InvestigationResult;
@@ -45,6 +46,7 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
   const counts = useMemo(() => evidenceCounts(investigation), [investigation]);
   const providers = useMemo(() => providerAvailability(investigation.diagnostics), [investigation.diagnostics]);
   const supportMatrix = useMemo(() => findingSupportMatrix(investigation), [investigation]);
+  const isExperimental = investigation.modelStatus === ModelStatus.Experimental;
   const graph = investigation.infrastructureGraph;
 
   return (
@@ -57,10 +59,10 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
         />
         <Notice
           icon={<FlaskConical className="size-4" aria-hidden />}
-          tone={investigation.isMock ? "warning" : "success"}
-          title={investigation.isMock ? "Experimental" : "Production"}
+          tone={isExperimental ? "warning" : "success"}
+          title={isExperimental ? "Experimental" : "Production"}
         >
-          {investigation.isMock
+          {isExperimental
             ? "The current assessment models are under development and have not yet been validated as the final hybrid detector."
             : "This investigation was produced by a validated production assessment."}
         </Notice>

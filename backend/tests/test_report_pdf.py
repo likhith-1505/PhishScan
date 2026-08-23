@@ -97,7 +97,7 @@ class TestPdfHandlesMissingAndSparseData:
         self, investigation_service: InvestigationService
     ) -> None:
         result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
-        report = ReportBuilder().build(result.model_copy(update={"is_mock": False}))
+        report = ReportBuilder().build(result.model_copy(update={"model_status": ModelStatus.PRODUCTION}))
         assert report.assessment.model_status is ModelStatus.PRODUCTION
 
         pdf_bytes = PdfRenderer().render(report)

@@ -139,13 +139,17 @@ export enum InvestigationTrackingStatus {
 /**
  * Whether an investigation's infrastructure evidence was really observed.
  *
- * Distinct from `InvestigationResult.isMock`, which is about the
- * *detectors* (no trained model is deployed, so that is always true). This
- * is about the *evidence*: with the backend in `PHISHSCAN_ENRICHMENT_MODE=mock`,
- * or on the frontend's own built-in demo engine, the DNS records,
- * registrar, certificate and ASN are fabricated by deterministic
- * simulators — and a fabricated IP must never be presented as a resolved
- * one.
+ * The authoritative answer to that question, and the only one — the backend
+ * derives it from the identity of the provider that actually returned each
+ * result, never from configuration. A fabricated IP must never be presented as
+ * a resolved one.
+ *
+ * Distinct from `ModelStatus`, which is about the *detectors*. Neither the
+ * backend's production data path nor this frontend has any simulated provider
+ * wired into it — the frontend's built-in demo engine was deleted rather than
+ * gated, and the backend's simulators live under `tests/`. `Simulated` remains
+ * in the vocabulary because the field has to be able to say so if that ever
+ * stops being true.
  */
 export enum EnrichmentProvenance {
   /** Every provider that returned data was a real one. */
@@ -157,8 +161,13 @@ export enum EnrichmentProvenance {
 }
 
 /**
- * Whether the assessment behind a report came from a validated production
- * model. Today this is always `Experimental` — see `InvestigationResult.isMock`.
+ * Whether an assessment came from a validated production model. Today this is
+ * always `Experimental`: detection is heuristic and no trained fused detector
+ * has been validated and deployed.
+ *
+ * Carried by both `InvestigationResult.modelStatus` and a report's assessment.
+ * A statement about the *detector* — what the evidence is worth is
+ * `EnrichmentProvenance`, and the two are deliberately not the same field.
  */
 export enum ModelStatus {
   Experimental = "experimental",

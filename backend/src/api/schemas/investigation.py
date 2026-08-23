@@ -12,7 +12,6 @@ guide the rest.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -247,10 +246,21 @@ class InvestigationResultSchema(_CamelModel):
     related_domains: list[RelatedDomainSchema]
     related_domains_total: int
     suspicious_neighbors_count: int
-    is_mock: Literal[True] = True
+    # "experimental" | "production" — whether the *detector* behind this
+    # assessment is a validated production model. See
+    # `domain/investigation/enums.py`'s `ModelStatus`.
+    #
+    # Replaces `is_mock: Literal[True] = True`, which asserted on every
+    # response that the investigation was mock. That was hardcoded, and after
+    # the mock purge it was simply false: these are real providers querying
+    # real infrastructure. It was also answering the wrong question — every
+    # consumer rendered it as the experimental/production distinction above.
+    model_status: str
     # "observed" | "simulated" | "unknown" — whether the infrastructure
-    # evidence in this result was really observed. See
-    # `domain/investigation/enums.py`'s `EnrichmentProvenance`.
+    # evidence in this result was really observed. The authoritative answer to
+    # that question, and the only one: nothing else in this schema describes
+    # data provenance. See `domain/investigation/enums.py`'s
+    # `EnrichmentProvenance`.
     enrichment_provenance: str
     diagnostics: InvestigationDiagnosticsSchema
 
@@ -467,7 +477,7 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         related_domains=[_related_domain(r) for r in result.related_domains],
         related_domains_total=result.related_domains_total,
         suspicious_neighbors_count=result.suspicious_neighbors_count,
-        is_mock=True,
+        model_status=result.model_status.value,
         enrichment_provenance=result.enrichment_provenance.value,
         diagnostics=_diagnostics(result.diagnostics),
     )

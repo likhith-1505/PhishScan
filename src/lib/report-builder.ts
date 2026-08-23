@@ -253,7 +253,9 @@ function executiveSummary(investigation: InvestigationResult, context: GraphCont
 
 export function buildSecurityReport(investigation: InvestigationResult): SecurityReport {
   const context = graphContextSummary(investigation);
-  const modelStatus = investigation.isMock ? ModelStatus.Experimental : ModelStatus.Production;
+  // Read straight off the investigation — a report must never disagree with
+  // the investigation it describes about which detector produced it.
+  const modelStatus = investigation.modelStatus;
 
   const findings: ReportFinding[] = [...investigation.findings]
     .sort((a, b) => SEVERITY_ORDER.indexOf(b.severity) - SEVERITY_ORDER.indexOf(a.severity))

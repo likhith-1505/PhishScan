@@ -50,7 +50,8 @@ _REQUIRED_TOP_LEVEL_FIELDS = {
     "relatedDomains",
     "relatedDomainsTotal",
     "suspiciousNeighborsCount",
-    "isMock",
+    "modelStatus",
+    "enrichmentProvenance",
     "diagnostics",
 }
 
@@ -64,7 +65,11 @@ class TestCreateInvestigation:
         assert response.status_code == 201
         body = response.json()
         assert _REQUIRED_TOP_LEVEL_FIELDS.issubset(body.keys())
-        assert body["isMock"] is True
+        # A statement about the detector, not about the data. The wire used to
+        # carry `isMock: true` here, hardcoded, on a result produced by real
+        # providers querying real infrastructure.
+        assert body["modelStatus"] == "experimental"
+        assert "isMock" not in body
         # No fabricated confidence reaches the wire.
         assert body.get("modelConfidence") is None
         assert body["domain"] == "secure-paypal-verify-account.xyz"

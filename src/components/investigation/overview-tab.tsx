@@ -15,6 +15,7 @@ import { allEvidence, providerAvailability } from "@/lib/evidence-view";
 import { formatPercent } from "@/lib/format";
 import { SEVERITY_ORDER } from "@/types/investigation";
 import { InvestigationResult } from "@/types/investigation";
+import { ModelStatus } from "@/types/investigation-enums";
 
 interface OverviewTabProps {
   investigation: InvestigationResult;
@@ -157,7 +158,7 @@ export function OverviewTab({
           <div className="mt-5 flex items-center gap-6">
             <div>
               <p className="text-metadata">Model status</p>
-              <p className="text-technical mt-1 text-2xl">{investigation.isMock ? "Experimental" : "Production"}</p>
+              <p className="text-technical mt-1 text-2xl">{investigation.modelStatus === ModelStatus.Experimental ? "Experimental" : "Production"}</p>
             </div>
             <div>
               <p className="text-metadata">Evidence coverage</p>
@@ -179,7 +180,7 @@ export function OverviewTab({
         graphContextStrength={investigation.graphContextStrength}
         graph={investigation.infrastructureGraph}
         relatedDomainCount={investigation.relatedDomains.length}
-        isMock={investigation.isMock}
+        modelStatus={investigation.modelStatus}
       />
     </div>
   );

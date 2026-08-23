@@ -239,7 +239,10 @@ export const investigationResultSchema = z.object({
   relatedDomains: z.array(relatedDomainSchema),
   relatedDomainsTotal: z.number().nonnegative(),
   suspiciousNeighborsCount: z.number().nonnegative(),
-  isMock: z.literal(true),
+  // Absent on records persisted before this field existed; those predate any
+  // validated model, so Experimental is the accurate reading rather than a
+  // fallback that invents optimism.
+  modelStatus: z.enum(ModelStatus).catch(ModelStatus.Experimental).default(ModelStatus.Experimental),
   // Absent on records persisted before this field existed — those genuinely
   // cannot be characterized either way, so they read as Unknown rather than
   // being assumed observed.

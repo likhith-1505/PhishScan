@@ -114,7 +114,7 @@ export function InvestigationHeader({
             <span className="text-technical text-[11px] text-muted-foreground">
               Analyzed {formatDateTime(investigation.completedAt ?? investigation.submittedAt)}
             </span>
-            <ModelStatusBadge isMock={investigation.isMock} />
+            <ModelStatusBadge modelStatus={investigation.modelStatus} />
             <EnrichmentProvenanceBadge provenance={investigation.enrichmentProvenance} />
           </div>
 

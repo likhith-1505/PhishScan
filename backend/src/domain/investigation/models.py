@@ -26,6 +26,7 @@ from domain.investigation.enums import (
     EnrichmentProvenance,
     GraphContextStrength,
     InvestigationStatus,
+    ModelStatus,
     ResultStatus,
     RiskCategory,
 )
@@ -93,12 +94,23 @@ class InvestigationResult(BaseModel):
     related_domains: list[RelatedDomain] = Field(default_factory=list)
     related_domains_total: int = 0
     suspicious_neighbors_count: int = 0
-    is_mock: bool = True
-    # Whether the infrastructure evidence above was really observed or was
-    # fabricated by the mock providers. Distinct from `is_mock`, which is
-    # about the detectors. Defaults to UNKNOWN so records persisted before
-    # this field existed load without claiming either.
+    model_status: ModelStatus = ModelStatus.EXPERIMENTAL
+    """Whether the *detector* that produced this assessment is a validated
+    production model. Always `EXPERIMENTAL` today — see `ModelStatus`.
+
+    Replaces an `is_mock: bool = True` that was hardcoded `True` on every
+    completed investigation and on every API response, so a real investigation
+    running real providers against real infrastructure reported itself as mock.
+    Its only consumers were rendering it as this exact experimental/production
+    distinction, which is what it now says."""
+
     enrichment_provenance: EnrichmentProvenance = EnrichmentProvenance.UNKNOWN
+    """Whether the infrastructure evidence above was really observed — the
+    authoritative answer to that question, read from the provider identity that
+    actually returned each result. A statement about the *evidence*, entirely
+    separate from `model_status` above, which is about the *detector*. Defaults
+    to UNKNOWN so records persisted before this field existed load without
+    claiming either."""
     diagnostics: InvestigationDiagnostics
 
 

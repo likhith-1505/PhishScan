@@ -1,12 +1,16 @@
 import { FlaskConical } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ModelStatus } from "@/types/investigation-enums";
 
 interface ModelStatusBadgeProps {
-  /** `InvestigationResult.isMock` — today, always `true`: detection (semantic,
-   * graph, and fusion scoring) is still a deterministic mock in this build,
-   * independent of whether infrastructure enrichment itself is real. See
-   * `backend/README.md`'s "What this build deliberately does not do". */
-  isMock: boolean;
+  /** `InvestigationResult.modelStatus` — today, always `Experimental`:
+   * detection (semantic, graph, and fusion scoring) is heuristic in this
+   * build, independent of whether infrastructure enrichment itself is real.
+   * See `backend/README.md`'s "What this build deliberately does not do".
+   *
+   * Was a boolean named `isMock`, which read as a claim about the *data*.
+   * The data is real; the detector is what is experimental. */
+  modelStatus: ModelStatus;
   className?: string;
 }
 
@@ -18,8 +22,8 @@ interface ModelStatusBadgeProps {
  * this flag. Never rendered as an inline claim of accuracy either way —
  * just an honest state.
  */
-export function ModelStatusBadge({ isMock, className }: ModelStatusBadgeProps) {
-  if (!isMock) return null;
+export function ModelStatusBadge({ modelStatus, className }: ModelStatusBadgeProps) {
+  if (modelStatus !== ModelStatus.Experimental) return null;
 
   return (
     <Tooltip>

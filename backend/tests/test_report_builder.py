@@ -110,11 +110,19 @@ class TestMetadata:
 
         assert report.metadata.generated_at == fixed_instant
 
-    async def test_model_status_reflects_is_mock_flag(self, investigation_service: InvestigationService) -> None:
+    async def test_model_status_is_carried_from_the_investigation(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        """The report reports what the investigation recorded — it does not
+        re-derive it, which is how the two could have disagreed."""
         result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
 
-        mock_report = ReportBuilder().build(result.model_copy(update={"is_mock": True}))
-        real_report = ReportBuilder().build(result.model_copy(update={"is_mock": False}))
+        mock_report = ReportBuilder().build(
+            result.model_copy(update={"model_status": ModelStatus.EXPERIMENTAL})
+        )
+        real_report = ReportBuilder().build(
+            result.model_copy(update={"model_status": ModelStatus.PRODUCTION})
+        )
 
         assert mock_report.assessment.model_status is ModelStatus.EXPERIMENTAL
         assert real_report.assessment.model_status is ModelStatus.PRODUCTION

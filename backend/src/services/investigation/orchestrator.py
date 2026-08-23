@@ -29,6 +29,7 @@ from domain.investigation.diagnostics import (
 )
 from domain.investigation.enums import (
     InvestigationStatus,
+    ModelStatus,
     ResultStatus,
     RiskCategory,
     SignalCategory,
@@ -242,7 +243,11 @@ class InvestigationService:
                 related_domains=related_domains,
                 related_domains_total=len(related_domains),
                 suspicious_neighbors_count=sum(1 for d in related_domains if d.risk_category != RiskCategory.LOW),
-                is_mock=True,
+                # A property of the detectors, not of this investigation:
+                # no validated fused detector is deployed in this build. The
+                # question of whether the *evidence* is real is answered
+                # separately and authoritatively, on the next line.
+                model_status=ModelStatus.EXPERIMENTAL,
                 enrichment_provenance=enrichment.provenance,
                 diagnostics=diagnostics,
             )

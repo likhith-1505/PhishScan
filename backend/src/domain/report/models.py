@@ -17,30 +17,25 @@ model inference. See that module's docstring for the "why".
 from __future__ import annotations
 
 from datetime import datetime
-from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from domain.findings.enums import Severity
 from domain.findings.models import Evidence
 from domain.infrastructure.models import InfrastructureGraph
-from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
+from domain.investigation.enums import (
+    Classification,
+    GraphContextStrength,
+    ModelStatus,
+    RiskCategory,
+)
+
+# Re-exported: `ModelStatus` describes the detector that produced an
+# assessment, so it belongs with the investigation vocabulary. Report code has
+# always imported it from here, and continues to.
+__all__ = ["ModelStatus"]
 
 REPORT_VERSION = "PhishScan Report v1.0"
-
-
-class ModelStatus(StrEnum):
-    """Whether the assessment behind this report came from a validated production model.
-
-    Today this is always `EXPERIMENTAL` — see `InvestigationResult.is_mock`,
-    which every completed investigation currently sets `True`.
-    `PRODUCTION` exists so the report contract doesn't need to change the
-    day a real fused detector ships; nothing in this build can produce it
-    yet.
-    """
-
-    EXPERIMENTAL = "experimental"
-    PRODUCTION = "production"
 
 
 class ReportMetadata(BaseModel):

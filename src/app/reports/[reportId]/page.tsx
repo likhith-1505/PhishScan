@@ -20,7 +20,7 @@ import { InfrastructureGraph } from "@/components/investigation/infrastructure-g
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
 import { formatDateTime, NOT_AVAILABLE } from "@/lib/format";
 import { useReport, useDownloadReport } from "@/hooks/use-investigation";
-import { ModelStatus, SEVERITY_ORDER } from "@/types/investigation";
+import { SEVERITY_ORDER } from "@/types/investigation";
 
 interface ReportPreviewPageProps {
   params: Promise<{ reportId: string }>;
@@ -120,7 +120,7 @@ export default function ReportPreviewPage({ params }: ReportPreviewPageProps) {
               <ConfidenceMeter label="Confidence" value={report.assessment.modelConfidence} />
             ) : null}
             <ConfidenceMeter label="Evidence coverage" value={report.assessment.evidenceCoverage} />
-            <ModelStatusBadge isMock={report.assessment.modelStatus === ModelStatus.Experimental} />
+            <ModelStatusBadge modelStatus={report.assessment.modelStatus} />
           </div>
         </div>
       </div>

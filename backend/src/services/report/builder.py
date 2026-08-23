@@ -345,7 +345,10 @@ class ReportBuilder:
 
     def build(self, investigation: InvestigationResult) -> SecurityReport:
         context = _graph_context_summary(investigation)
-        model_status = ModelStatus.EXPERIMENTAL if investigation.is_mock else ModelStatus.PRODUCTION
+        # Read straight off the investigation — one source of truth. This used
+        # to re-derive it from `is_mock`, which is exactly how a report could
+        # have disagreed with the investigation it describes.
+        model_status = investigation.model_status
 
         findings = [
             ReportFinding(
