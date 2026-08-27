@@ -14,6 +14,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict
 from tests.fixtures.simulated.seed import seed_for
 
+from services.detection.heuristics import hostname_tokens
+
 SUSPICIOUS_KEYWORDS = (
     "login",
     "secure",
@@ -95,13 +97,25 @@ def matched_brand_for(hostname: str) -> str | None:
 
     Returns `None` when the hostname sits inside the brand's own domain — that
     is the entire difference between "references a brand" and "impersonates
-    one". Known limitation: a brand's *other* registrable domains are not
-    known here, so a legitimate host like `login.microsoftonline.com` still
-    matches. Enumerating them would reintroduce a hardcoded allow-list; the
-    honest answer is that distinguishing them needs the labelled dataset.
+    one".
+
+    Matching is on whole tokens, via the production tokenizer
+    (`services.detection.heuristics.hostname_tokens`) rather than a second
+    copy of the rule. This file had its own `token in hostname` substring
+    test, which carried the identical false-positive bug the production rule
+    did — `pineapple.example` matching `apple` — and, because
+    `tests/test_detection_false_positives.py` imports *this* function rather
+    than the shipped one, those tests were asserting brand-matching
+    correctness against a copy that does not ship. Sharing the tokenizer is
+    what stops the two drifting again.
+
+    Known limitation, same as production: a brand's *other* registrable
+    domains are not known here, so recognising them needs the labelled
+    dataset rather than a hardcoded allow-list.
     """
+    tokens = hostname_tokens(hostname)
     for token, official_domain in BRAND_LOOKALIKES:
-        if token in hostname and not _is_within(hostname, official_domain):
+        if token in tokens and not _is_within(hostname, official_domain):
             return token
     return None
 
@@ -114,7 +128,7 @@ def build_domain_profile(hostname: str) -> DomainMockProfile:
     is_known_brand = bare in LONG_ESTABLISHED_DOMAINS
     matched_brand = matched_brand_for(hostname)
     has_brand_lookalike = matched_brand is not None
-    has_suspicious_keyword = any(keyword in hostname for keyword in SUSPICIOUS_KEYWORDS)
+    has_suspicious_keyword = any(keyword in hostname_tokens(hostname) for keyword in SUSPICIOUS_KEYWORDS)
     uses_free_tld = any(hostname.endswith(tld) for tld in FREE_TLDS)
     # Fixture-only, and fabricated. Never read by `score` below — see the
     # comment there.

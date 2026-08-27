@@ -460,8 +460,17 @@ class InvestigationService:
                         id=new_signal_id("sig"),
                         category=SignalCategory.URL_SEMANTICS,
                         label="Credential-harvesting keyword",
-                        description="Path or hostname contains a keyword commonly used in phishing lures.",
+                        # "Hostname", not "Path or hostname": the semantic
+                        # detector reads `NormalizedUrl.hostname` and nothing
+                        # else — no path, query, fragment, port or scheme
+                        # reaches `assess_hostname`. Naming the path as a
+                        # possible source described evidence that was never
+                        # examined. `detail` names the token that actually
+                        # matched, so the signal says which condition fired
+                        # rather than only that one did.
+                        description="The hostname contains a keyword commonly used in phishing lures.",
                         severity=SignalSeverity.SUSPICIOUS,
+                        detail=feature.value,
                     )
                 )
             elif feature.name == "low_cost_tld":
@@ -480,7 +489,17 @@ class InvestigationService:
                         id=new_signal_id("sig"),
                         category=SignalCategory.URL_SEMANTICS,
                         label="Subdomain depth",
-                        description=f"Hostname resolves at {feature.value} subdomain level(s), consistent with typical usage.",
+                        # A count, with no verdict attached. It previously
+                        # closed with "consistent with typical usage", which
+                        # this rule has no basis to assert — the depth is
+                        # never scored, and the sentence read as reassurance
+                        # at any depth, including one that is not typical at
+                        # all. It also reported `count(".")`, so it called
+                        # `example.com` one level deep when it has none.
+                        description=(
+                            f"Hostname has {feature.value} subdomain level(s) in front of its "
+                            "registrable domain. Reported for context; it does not contribute to the score."
+                        ),
                         severity=SignalSeverity.INFO,
                     )
                 )
