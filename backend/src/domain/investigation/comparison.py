@@ -82,7 +82,16 @@ def compare_investigations(
     if a.domain != b.domain:
         raise TargetMismatchError("Investigation comparison is only available for the same target.")
 
-    earlier, later = (a, b) if a.submitted_at <= b.submitted_at else (b, a)
+    # Ordered by `submitted_at`, with the investigation id as a stable
+    # tie-breaker: two investigations of the same target *can* carry an
+    # identical `submitted_at` (a `FixedClock` in tests; in principle two real
+    # submissions landing in the same clock tick), and without the secondary
+    # key `compare(a, b)` and `compare(b, a)` would disagree on which is
+    # `earlier` — flipping the added/removed sets purely with argument order,
+    # the one thing this function's contract promises never happens.
+    earlier, later = (
+        (a, b) if (a.submitted_at, a.id) <= (b.submitted_at, b.id) else (b, a)
+    )
 
     added_nodes, removed_nodes, unchanged_node_count = _diff_nodes(
         earlier.infrastructure_graph, later.infrastructure_graph

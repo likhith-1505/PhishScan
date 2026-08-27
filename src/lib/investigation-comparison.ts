@@ -59,7 +59,16 @@ function diffEdges(
 export function compareInvestigationResults(a: InvestigationResult, b: InvestigationResult): InvestigationComparison {
   if (a.domain !== b.domain) throw new ComparisonTargetMismatchError();
 
-  const [earlier, later] = new Date(a.submittedAt) <= new Date(b.submittedAt) ? [a, b] : [b, a];
+  // Ordered by `submittedAt`, with the investigation id as a stable
+  // tie-breaker — mirrors the backend's `compare_investigations`. Two
+  // investigations of the same target can carry an identical `submittedAt`,
+  // and without the secondary key `compare(a, b)` and `compare(b, a)` would
+  // disagree on which is `earlier`, flipping the added/removed sets purely
+  // with argument order.
+  const aTime = new Date(a.submittedAt).getTime();
+  const bTime = new Date(b.submittedAt).getTime();
+  const aIsEarlier = aTime < bTime || (aTime === bTime && a.id <= b.id);
+  const [earlier, later] = aIsEarlier ? [a, b] : [b, a];
 
   const nodes = diffNodes(earlier.infrastructureGraph, later.infrastructureGraph);
   const edges = diffEdges(earlier.infrastructureGraph, later.infrastructureGraph);

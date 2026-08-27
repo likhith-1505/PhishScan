@@ -135,6 +135,31 @@ class TestSameTargetComparison:
         assert reversed_args.later_investigation_id == "inv_b"
         assert forward == reversed_args
 
+    def test_equal_submitted_at_still_orders_deterministically_by_id(self) -> None:
+        """Two investigations of the same target *can* share a `submitted_at`
+        (a `FixedClock`, or two real submissions in one clock tick). Without a
+        tie-breaker, `compare(a, b)` and `compare(b, a)` disagreed on which is
+        `earlier` — the exact argument-order dependence the contract forbids.
+        """
+        ts = datetime(2026, 1, 1, tzinfo=UTC)
+        a = _result(
+            result_id="inv_a", domain="example.com", submitted_at=ts,
+            nodes=[_node("ip:1.1.1.1")], edges=[],
+        )
+        b = _result(
+            result_id="inv_b", domain="example.com", submitted_at=ts,
+            nodes=[_node("ip:1.1.1.1"), _node("ip:2.2.2.2")], edges=[],
+        )
+
+        forward = compare_investigations(a, b)
+        reversed_args = compare_investigations(b, a)
+
+        assert forward == reversed_args
+        assert forward.earlier_investigation_id == "inv_a"
+        assert forward.later_investigation_id == "inv_b"
+        assert [n.id for n in forward.added_nodes] == ["ip:2.2.2.2"]
+        assert forward.removed_nodes == []
+
     def test_identical_graphs_produce_zero_changes(self) -> None:
         nodes = [_node("ip:1.1.1.1")]
         edges = [_edge("edge:1", "target", "ip:1.1.1.1")]
