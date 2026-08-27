@@ -536,9 +536,6 @@ class GraphBuilder:
             return
 
         cert = ct.certificate
-        provenance = EvidenceProvenance.from_source(
-            EvidenceSource.CERTIFICATE_TRANSPARENCY, ct.source, historical_at=ct.observed_at
-        )
         retrieved_at = ct.source.retrieved_at if ct.source else None
         if ct.observed_at is not None and _precedes(ct.observed_at, retrieved_at):
             # Two genuinely distinct instants: when the log recorded it, and
@@ -569,6 +566,20 @@ class GraphBuilder:
                 )
             cert_first_seen = retrieved_at
             cert_last_seen = None
+
+        # Derived from the *guarded* instant above, never from the raw
+        # `ct.observed_at`. Computing this from the raw value meant the guard
+        # only ever protected `first_seen`/`last_seen`: the discarded
+        # timestamp still reached `provenance.observed_at` on the certificate
+        # node, its SAN-sibling domain nodes, and the `observed_in_ct` and
+        # `shares_san` edges — so a CT log entry claiming a future
+        # `entry_timestamp` was serialized to the API as an observation
+        # instant in the future, on the same node whose `first_seen` had just
+        # been corrected, and the warning logged above said the value had
+        # been discarded when it had not. One instant, one derivation.
+        provenance = EvidenceProvenance.from_source(
+            EvidenceSource.CERTIFICATE_TRANSPARENCY, ct.source, historical_at=cert_first_seen
+        )
 
         # The DER digest first, exactly as the live-TLS branch does. A CT
         # provider's record id identifies *its own log entry*, not the

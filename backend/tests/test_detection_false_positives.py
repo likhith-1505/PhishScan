@@ -27,8 +27,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from domain.infrastructure.models import CertificateInfo, DnsRecord
-from domain.investigation.enums import Classification
+from domain.infrastructure.enums import NodeType
+from domain.infrastructure.models import (
+    CertificateInfo,
+    DnsRecord,
+    InfrastructureGraph,
+    InfrastructureNode,
+)
+from domain.infrastructure.provenance import EvidenceProvenance, EvidenceSource
+from domain.investigation.enums import Classification, SignalSeverity
 from providers.dns.interface import DnsLookupResult
 from providers.source import EnrichmentSource
 from providers.tls.interface import TlsInspectionResult
@@ -186,6 +193,93 @@ class TestNoFabricatedValueInfluencesAScore:
         for p in (young, old):
             assert not p.has_brand_lookalike and not p.has_suspicious_keyword and not p.uses_free_tld
         assert abs(young.base_score - old.base_score) < 15
+
+
+class TestOneObservationIsScoredOnce:
+    """A single self-signed certificate used to score twice.
+
+    `GraphBuilder` assigns a severity to exactly one kind of node — a TLS
+    certificate node, `HIGH_RISK` when the certificate is self-signed (SAN
+    siblings deliberately carry none; see `test_san_siblings_carry_no_severity`
+    above). `StructuralGraphDetector` counted every severity-bearing non-subject
+    node as a "suspicious neighbour" *and* separately detected the self-signed
+    certificate, so one observation contributed under both terms: 12 + 20 = 32.
+
+    The same certificate observed both live and in a CT log is two nodes, so it
+    reached 24 + 20 = 44 — a second provider seeing the same certificate raised
+    the domain's risk, which is a property of our collection, not of the domain.
+    """
+
+    @staticmethod
+    def _graph(*certificate_severities: SignalSeverity, flagged_domains: int = 0) -> InfrastructureGraph:
+        provenance = EvidenceProvenance.from_source(
+            EvidenceSource.LIVE_TLS, EnrichmentSource(provider="live_tls", retrieved_at=_NOW)
+        )
+        nodes = [
+            InfrastructureNode(
+                id="domain:subject.test",
+                type=NodeType.DOMAIN,
+                label="subject.test",
+                is_subject=True,
+                provenance=provenance,
+            )
+        ]
+        nodes += [
+            InfrastructureNode(
+                id=f"certificate:c{i}",
+                type=NodeType.TLS_CERTIFICATE,
+                label=f"CA {i}",
+                severity=severity,
+                provenance=provenance,
+            )
+            for i, severity in enumerate(certificate_severities)
+        ]
+        nodes += [
+            InfrastructureNode(
+                id=f"domain:flagged{i}.test",
+                type=NodeType.DOMAIN,
+                label=f"flagged{i}.test",
+                severity=SignalSeverity.SUSPICIOUS,
+                provenance=provenance,
+            )
+            for i in range(flagged_domains)
+        ]
+        return InfrastructureGraph(nodes=nodes, edges=[])
+
+    async def _score(self, graph: InfrastructureGraph) -> tuple[float, dict[str, str]]:
+        context = GraphContextCalculator().calculate(graph, "domain:subject.test")
+        signal = await StructuralGraphDetector().predict("subject.test", graph, context)
+        return signal.score, {f.name: f.value for f in signal.features}
+
+    async def test_a_self_signed_certificate_is_not_counted_as_its_own_neighbour(self) -> None:
+        score, features = await self._score(self._graph(SignalSeverity.HIGH_RISK))
+        assert features["self_signed_certificate"] == "true"
+        assert features["suspicious_neighbours"] == "0", "the certificate is not a neighbouring domain"
+        assert score == 20.0, "the self-signed signal must carry its own weight exactly once"
+
+    async def test_the_same_certificate_seen_twice_does_not_raise_risk(self) -> None:
+        """Live TLS and CT observing one certificate is two nodes. How many
+        providers saw it is a fact about us, never about the domain."""
+        once, _ = await self._score(self._graph(SignalSeverity.HIGH_RISK))
+        twice, features = await self._score(
+            self._graph(SignalSeverity.HIGH_RISK, SignalSeverity.HIGH_RISK)
+        )
+        assert twice == once
+        assert features["suspicious_neighbours"] == "0"
+
+    async def test_a_genuinely_flagged_neighbour_domain_still_counts(self) -> None:
+        """The fix must not disable the neighbour term itself."""
+        score, features = await self._score(
+            self._graph(SignalSeverity.HIGH_RISK, flagged_domains=1)
+        )
+        assert features["suspicious_neighbours"] == "1"
+        assert score == 32.0  # 20 self-signed + 12 for the one flagged neighbour
+
+    async def test_a_normal_certificate_contributes_nothing(self) -> None:
+        score, features = await self._score(self._graph(SignalSeverity.INFO))
+        assert features["self_signed_certificate"] == "false"
+        assert features["suspicious_neighbours"] == "0"
+        assert score == 0.0
 
 
 class TestSemanticSignalStillSeparatesPhishingFromLegitimate:

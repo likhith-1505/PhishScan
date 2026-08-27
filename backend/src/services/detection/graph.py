@@ -43,8 +43,25 @@ class StructuralGraphDetector(GraphDetector):
     async def predict(self, hostname: str, graph: InfrastructureGraph, context: GraphContext) -> GraphSignal:
         del hostname  # the score is a property of the graph, not of the name
 
+        # Certificate nodes are excluded: the only severity `GraphBuilder`
+        # ever assigns is `HIGH_RISK` on a *self-signed certificate* node
+        # (SAN-sibling domains deliberately carry none — see
+        # `tests/test_detection_false_positives.py`), so counting them here
+        # scored one self-signed certificate twice, once as a "suspicious
+        # neighbour" and again under `self_signed` below: 12 + 20 = 32 points
+        # for a single observation. Worse, the same certificate observed both
+        # live and in a CT log is two nodes, which pushed it to 24 + 20 = 44
+        # — a provider seeing the certificate twice raised the domain's risk.
+        # `self_signed` already carries this signal at its own documented
+        # weight; this term is about independently-flagged *neighbours*, which
+        # is what `_PER_SUSPICIOUS_NEIGHBOUR` and the breadth cap below exist
+        # for.
         suspicious_neighbours = sum(
-            1 for node in graph.nodes if not node.is_subject and node.severity in _SUSPICIOUS_OR_WORSE
+            1
+            for node in graph.nodes
+            if not node.is_subject
+            and node.type is not NodeType.TLS_CERTIFICATE
+            and node.severity in _SUSPICIOUS_OR_WORSE
         )
         certificate_node = next(
             (n for n in graph.nodes if n.type == NodeType.TLS_CERTIFICATE and n.severity == SignalSeverity.HIGH_RISK),
