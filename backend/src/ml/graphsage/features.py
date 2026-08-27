@@ -83,19 +83,28 @@ any post-hoc classifier output.
 
 TEMPORAL FILTERING
 ====================
-`encode_graph(graph, reference_time)` excludes any node or edge whose
-`first_seen` is known and falls *after* `reference_time` — see
-`is_observed_by`. Anything with `first_seen is None` is conservatively
-*included*, because an unknown timestamp isn't evidence of a future
-observation. This is a real, documented limitation of the current graph
-model, not a solved problem: the subject domain node's own `first_seen` is
-always set to "when the graph was built" (see `GraphBuilder.build`), and
-several enrichment-derived fields don't yet carry per-observation
-timestamps precise enough for exact historical replay. `reference_time`
-gives correct behavior for the case this milestone's acceptance tests
-target — an explicit future edge/node with a known timestamp — but does
-not claim perfect temporal fidelity for every field. See
-`tests/ml/test_temporal_leakage.py` and `backend/README.md`.
+`encode_graph(graph, reference_time)` keeps a node or edge only when its
+`first_seen` is known and at or before `reference_time` — see
+`is_observed_by`. Anything with `first_seen is None` is *excluded*: this
+function reconstructs what was provably knowable at a past instant, and an
+entity carrying no observation date proves nothing about that instant.
+Admitting it would let evidence of unknown vintage sit in a historical
+reconstruction indistinguishable from evidence that genuinely predates it.
+
+That exclusion applies to historical reconstruction only. The live
+investigation graph is built by `GraphBuilder.build`, which never calls
+`is_observed_by`, so an entity whose provider reported no observation time
+still appears normally in the current graph and the API response.
+
+This is still not perfect temporal fidelity, and does not claim to be: the
+subject domain node's own `first_seen` is set to "when the graph was built"
+(see `GraphBuilder.build`), and several enrichment-derived fields don't yet
+carry per-observation timestamps precise enough for exact historical
+replay. What changed is the direction of the residual error — an unknown
+timestamp now shrinks the historical graph rather than silently enlarging
+it. Missing timestamps are never backfilled with a substitute instant;
+unknown stays unknown. See `tests/ml/test_temporal_leakage.py` and
+`backend/README.md`.
 """
 
 from __future__ import annotations
@@ -216,8 +225,18 @@ class EncodedGraph:
     target_index: int
     reference_time: datetime
     context: GraphEncodingContext
-    excluded_future_node_count: int = 0
-    excluded_future_edge_count: int = 0
+    excluded_node_count: int = 0
+    """Nodes dropped by the temporal filter — those first seen after
+    `reference_time` *and* those with no known observation time at all.
+
+    Named without "future" deliberately: it counted only future-dated
+    entities when an unknown `first_seen` was admitted, and now covers both
+    reasons an entity cannot be shown to have existed at `reference_time`.
+    A name that still said "future" would misreport why a sample thinned."""
+
+    excluded_edge_count: int = 0
+    """Edges dropped by the temporal filter, for either reason above or
+    because an endpoint was itself dropped."""
 
 
 def _scale_count(value: float) -> float:
@@ -260,9 +279,37 @@ def _days_between(later: datetime, earlier: datetime) -> float:
 
 
 def is_observed_by(first_seen: datetime | None, reference_time: datetime) -> bool:
-    """True unless `first_seen` is known and strictly after `reference_time`
-    — see the module docstring's TEMPORAL FILTERING section for exactly what
-    this does and does not guarantee.
+    """Whether an entity is *proven* to have been observable by `reference_time`.
+
+    True only when `first_seen` is known and at or before `reference_time`.
+    The boundary is inclusive: an entity first seen exactly at
+    `reference_time` was observable then.
+
+    An unknown `first_seen` returns **False**. This is the question this
+    predicate actually answers — "can we prove this was observable at T" —
+    and an entity with no observation time proves nothing. It used to return
+    True, on the reasoning that an unknown timestamp is not evidence of a
+    *future* observation. That is true but answers a different question: it
+    made unknown time mean "present at every reference time in history",
+    which is the strongest possible claim about an entity we have no
+    observation date for, and it is silently wrong in the one direction that
+    matters here. `graph_at_time` and `encode_graph` reconstruct what was
+    knowable at a past instant so a model can be trained and evaluated on
+    it; an entity of unknown vintage admitted into a 2020 reconstruction is
+    indistinguishable from evidence that genuinely existed in 2020, and any
+    leakage it carries is unattributable after the fact.
+
+    Excluding it is the conservative direction: the cost is a smaller
+    historical graph, which is visible in `TemporalFilterResult`'s exclusion
+    counts and degrades a sample honestly. The cost of including it is
+    contaminated training data that looks clean.
+
+    This governs *historical reconstruction only*. It is not consulted when
+    building the live graph for an investigation (`GraphBuilder.build` never
+    calls it), so an entity whose provider did not report an observation
+    time still appears normally in the current graph, the API response and
+    the report. "In the current graph" and "proven observable at past time
+    T" are different questions and this only answers the second.
 
     Public (not module-private) because it's the one canonical definition of
     "was this observed by time T" — `ml.dataset.temporal.graph_at_time`
@@ -270,7 +317,7 @@ def is_observed_by(first_seen: datetime | None, reference_time: datetime) -> boo
     graph layer, which would risk the two definitions drifting apart.
     """
     if first_seen is None:
-        return True
+        return False
     return first_seen <= reference_time
 
 
@@ -337,8 +384,8 @@ class GraphFeatureEncoder:
             edges=encoded_edges,
             target_index=index_of[target_node.id],
             reference_time=reference_time,
-            excluded_future_node_count=excluded_node_count,
-            excluded_future_edge_count=excluded_edge_count,
+            excluded_node_count=excluded_node_count,
+            excluded_edge_count=excluded_edge_count,
             context=GraphEncodingContext(node_count=len(visible_nodes), edge_count=len(visible_edges)),
         )
 

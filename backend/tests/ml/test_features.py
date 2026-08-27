@@ -170,12 +170,17 @@ class TestInvalidGraphInput:
 
 
 class TestTemporalFilteringBasics:
-    def test_unknown_first_seen_is_conservatively_included(self) -> None:
-        """See features.py's TEMPORAL FILTERING docstring section for why."""
+    def test_unknown_first_seen_is_excluded_from_a_historical_encoding(self) -> None:
+        """An entity with no observation date cannot be shown to have existed
+        at `reference_time`, so it is excluded rather than admitted into the
+        reconstruction. This assertion is inverted from what it was: the
+        encoder used to include unknown-time entities, which made "we do not
+        know when this was seen" mean "it was present at every instant in
+        history". See features.py's TEMPORAL FILTERING section."""
         graph = InfrastructureGraph(
             nodes=[
                 make_domain_node("example.com", is_subject=True),
-                InfrastructureNode(provenance=TEST_PROVENANCE, 
+                InfrastructureNode(provenance=TEST_PROVENANCE,
                     id="ip:1.2.3.4", type=NodeType.IP, label="1.2.3.4", first_seen=None, metadata={"address": "1.2.3.4"}
                 ),
             ],
@@ -184,8 +189,10 @@ class TestTemporalFilteringBasics:
 
         encoded = GraphFeatureEncoder().encode_graph(graph, REFERENCE_TIME)
 
-        assert len(encoded.node_ids) == 2
-        assert encoded.excluded_future_node_count == 0
+        # Only the subject survives; it carries a known first_seen.
+        assert list(encoded.node_ids) == ["domain:example.com"]
+        assert encoded.excluded_node_count == 1
+        assert encoded.excluded_edge_count == 1
 
     def test_a_node_first_seen_after_reference_time_is_excluded(self) -> None:
         graph = InfrastructureGraph(
@@ -199,5 +206,5 @@ class TestTemporalFilteringBasics:
         encoded = GraphFeatureEncoder().encode_graph(graph, REFERENCE_TIME)
 
         assert len(encoded.node_ids) == 1
-        assert encoded.excluded_future_node_count == 1
-        assert encoded.excluded_future_edge_count == 1
+        assert encoded.excluded_node_count == 1
+        assert encoded.excluded_edge_count == 1

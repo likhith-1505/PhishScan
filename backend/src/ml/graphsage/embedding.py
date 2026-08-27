@@ -31,6 +31,6 @@ class GraphEmbeddingResult(BaseModel):
     reference_time: datetime
     metadata: dict[str, Any] = Field(default_factory=dict)
     """Non-authoritative, for observability/debugging — e.g. node_count,
-    edge_count, excluded_future_node_count, model config summary. Never
+    edge_count, excluded_node_count, model config summary. Never
     parsed by anything downstream; see `inference.py` for exactly what's
     populated here."""

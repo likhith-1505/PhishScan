@@ -45,12 +45,23 @@ class TemporalFilterResult:
 
 
 def graph_at_time(graph: InfrastructureGraph, reference_time: datetime) -> TemporalFilterResult:
-    """`graph`, restricted to nodes/edges observed at or before
-    `reference_time` — never the reverse. A node with `first_seen is None`
-    is conservatively kept (see `is_observed_by`); an edge is kept only if
-    it is itself observed by `reference_time` *and* both of its endpoints
-    survived the node filter, so a filtered-out node can never leave a
-    dangling edge behind.
+    """`graph`, restricted to nodes/edges *proven* observable at or before
+    `reference_time` — never the reverse.
+
+    A node or edge with `first_seen is None` is excluded (see
+    `is_observed_by`): an entity with no observation date cannot be shown to
+    have existed at `reference_time`, and admitting it into a historical
+    reconstruction makes it indistinguishable from evidence that genuinely
+    predates that instant.
+
+    An edge is kept only if it is itself observed by `reference_time` *and*
+    both of its endpoints survived the node filter, so a filtered-out node
+    can never leave a dangling edge behind, and a relationship is never
+    inferred from the mere co-existence of its endpoints.
+
+    Exclusions are counted rather than hidden — see `TemporalFilterResult` —
+    so a caller can see how much of a graph was unusable at `reference_time`
+    instead of discovering a silently thinner sample later.
     """
     visible_nodes = [n for n in graph.nodes if is_observed_by(n.first_seen, reference_time)]
     visible_ids = {n.id for n in visible_nodes}

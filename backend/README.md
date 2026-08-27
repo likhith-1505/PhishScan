@@ -1476,17 +1476,29 @@ own structure (degree counts) — never a phishing label, a suspicious-neighbour
 severity, or any classifier output. No training sample's loss ever reads a label either — see
 "Training interface" below.
 
-**Temporal reference time.** `GraphFeatureEncoder.encode_graph(graph, reference_time)` excludes any
-node or edge whose `first_seen` is known and falls *after* `reference_time`. A node/edge with
-`first_seen is None` is conservatively *included* — an unknown timestamp isn't evidence of a future
-observation. `tests/ml/test_temporal_leakage.py` proves this deterministically: a graph with a node
+**Temporal reference time.** `GraphFeatureEncoder.encode_graph(graph, reference_time)` keeps a node or
+edge only when its `first_seen` is *known* and falls at or before `reference_time` (the boundary is
+inclusive). A node/edge with `first_seen is None` is **excluded**: this is a historical
+reconstruction, and an entity carrying no observation date proves nothing about the instant being
+reconstructed. Admitting it — which is what this did previously, reasoning that `None` isn't evidence
+of a *future* observation — made "we don't know when this was seen" resolve as "it was present at
+every instant in history", so evidence of unknown vintage sat in a past reconstruction
+indistinguishable from evidence that genuinely predated it, and any leakage it carried was
+unattributable afterwards. Exclusions are counted (`EncodedGraph.excluded_node_count`,
+`TemporalFilterResult.excluded_node_count`) rather than hidden, so a thinned sample is visible.
+This filtering applies to historical reconstruction only: the live investigation graph is built by
+`GraphBuilder.build`, which never consults `is_observed_by`, so an entity whose provider reported no
+observation time still appears normally in the current graph and the API response. Missing timestamps
+are never backfilled with a substitute instant — unknown stays unknown.
+`tests/ml/test_temporal_leakage.py` proves the future-node case deterministically (a graph with a node
 timestamped after `reference_time` produces the identical embedding whether or not that node is
-present in the input at all, plus a negative control confirming the test would actually catch a
-regression. This is a genuine, documented limitation and not a fully general point-in-time replay
-engine: the subject domain node's own `first_seen` is always "when the graph was built," and several
-enrichment-derived fields don't carry per-observation timestamps precise enough for exact historical
-reconstruction. `reference_time` gives correct behavior for the case the acceptance test targets — an
-explicit future node/edge with a known timestamp — not a claim of perfect fidelity for every field.
+present at all, plus a negative control), and
+`tests/ml/dataset/test_unknown_timestamp_leakage.py` proves the unknown-timestamp case. This is still
+not a fully general point-in-time replay engine: the subject domain node's own `first_seen` is always
+"when the graph was built," and several enrichment-derived fields don't carry per-observation
+timestamps precise enough for exact historical reconstruction. What the change above fixes is the
+*direction* of the residual error — an unknown timestamp now shrinks the historical graph rather than
+silently enlarging it.
 
 **Neighbour sampling.** `sampling.py::sample_neighbors` is a bounded, deterministic, per-layer sampler:
 for every node acting as a message target, at most `fanout_per_layer[layer]` incoming edges are kept,
@@ -1727,7 +1739,8 @@ milestone's spec asks for, rather than an arbitrary fixed date chosen without lo
 ### The `graph_at_time` concept
 
 `ml.dataset.temporal.graph_at_time(graph, reference_time)` restricts an `InfrastructureGraph` to
-nodes/edges observed at or before `reference_time` — the product-graph-level counterpart to
+nodes/edges *proven* observed at or before `reference_time` — an unknown `first_seen` is excluded,
+not admitted; see "Temporal reference time" above — the product-graph-level counterpart to
 `GraphFeatureEncoder`'s own filtering, both built on the exact same `is_observed_by` rule
 (`ml/graphsage/features.py`) so there's one definition of "observed by time T" in the codebase, not
 two that could drift apart. `TemporalSampleBuilder` (`temporal.py`) is the pipeline stage that applies
@@ -1748,6 +1761,12 @@ described:
   future-dated node/edge that the filtered graph must not contain, plus a negative control proving the
   same evidence *would* have been included at a later `reference_time` (so the positive test isn't
   vacuous).
+- **An observation of unknown vintage treated as historical.** An entity whose `first_seen` is unknown
+  is excluded from every historical reconstruction — it cannot be shown to have existed at
+  `reference_time`, and admitting it would make it indistinguishable from evidence that genuinely
+  did. `tests/ml/dataset/test_unknown_timestamp_leakage.py` is the adversarial case: an undated
+  observation absent from a 2026 reconstruction, against a byte-identical graph whose only difference
+  is a known 2024 timestamp, which is present.
 - **A feature computed from all observations through "now" instead of through T.** `GraphFeatureEncoder`
   (see "GraphSAGE" above) re-applies the identical `is_observed_by` filter during feature encoding —
   belt-and-suspenders with `graph_at_time`, not a second independent implementation of the rule.

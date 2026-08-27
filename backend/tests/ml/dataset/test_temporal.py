@@ -75,7 +75,15 @@ class TestGraphAtTime:
         assert "ip:9.9.9.9" in {n.id for n in result.graph.nodes}
         assert "future-edge" in {e.id for e in result.graph.edges}
 
-    def test_unknown_first_seen_is_conservatively_included(self) -> None:
+    def test_unknown_first_seen_is_excluded_not_assumed_historical(self) -> None:
+        """Inverted from what this asserted before, deliberately.
+
+        `graph_at_time` reconstructs what was provably observable at an
+        instant. An entity with no observation date proves nothing about that
+        instant, so admitting it made "we do not know when this was seen"
+        silently mean "it was present at every instant in history" — the
+        strongest possible claim about the one thing we have no date for.
+        """
         subject = make_domain_node("example.com", is_subject=True)
         unknown_ip = make_ip_node("2.2.2.2", first_seen=None)  # type: ignore[arg-type]
         edge = make_edge("domain:example.com", "ip:2.2.2.2", EdgeType.RESOLVES_TO, first_seen=None)  # type: ignore[arg-type]
@@ -83,7 +91,23 @@ class TestGraphAtTime:
 
         result = graph_at_time(graph, REFERENCE_TIME)
 
-        assert "ip:2.2.2.2" in {n.id for n in result.graph.nodes}
+        assert "ip:2.2.2.2" not in {n.id for n in result.graph.nodes}
+        assert result.graph.edges == []
+        # The subject, which has a known first_seen, is unaffected.
+        assert {n.id for n in result.graph.nodes} == {"domain:example.com"}
+        # Exclusions are reported, never hidden.
+        assert result.excluded_node_count == 1
+        assert result.excluded_edge_count == 1
+
+    def test_an_unknown_timestamp_entity_is_still_present_in_the_unfiltered_graph(self) -> None:
+        """The fix is to historical filtering only. The canonical graph an
+        investigation produces still carries the entity — `graph_at_time` is
+        what declines to place it at a past instant, not the graph itself."""
+        subject = make_domain_node("example.com", is_subject=True)
+        unknown_ip = make_ip_node("2.2.2.2", first_seen=None)  # type: ignore[arg-type]
+        graph = InfrastructureGraph(nodes=[subject, unknown_ip], edges=[])
+
+        assert "ip:2.2.2.2" in {n.id for n in graph.nodes}
 
     def test_filtering_out_a_node_never_leaves_a_dangling_edge(self) -> None:
         subject = make_domain_node("example.com", is_subject=True)

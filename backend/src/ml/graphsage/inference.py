@@ -97,8 +97,8 @@ class GraphSAGEInferenceService:
         metadata: dict[str, Any] = {
             "node_count": encoded.context.node_count,
             "edge_count": encoded.context.edge_count,
-            "excluded_future_node_count": encoded.excluded_future_node_count,
-            "excluded_future_edge_count": encoded.excluded_future_edge_count,
+            "excluded_node_count": encoded.excluded_node_count,
+            "excluded_edge_count": encoded.excluded_edge_count,
             "embedding_dimension": resolved_model.config.embedding_dimension,
             "num_layers": resolved_model.config.num_layers,
             "inference_duration_ms": duration_ms,
