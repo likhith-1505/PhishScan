@@ -292,6 +292,7 @@ class InvestigationService:
                 evidence_coverage=evidence_coverage,
                 semantic_score=semantic_signal.score,
                 graph_signal=graph_signal.score,
+                graph_evaluation_state=graph_signal.evaluation_state,
                 graph_context_strength=context.strength,
                 submitted_at=submitted_at,
                 completed_at=completed_at,

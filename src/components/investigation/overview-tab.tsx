@@ -177,6 +177,7 @@ export function OverviewTab({
       <ModelEvidence
         semanticScore={investigation.semanticScore}
         graphSignal={investigation.graphSignal}
+        graphEvaluationState={investigation.graphEvaluationState}
         graphContextStrength={investigation.graphContextStrength}
         graph={investigation.infrastructureGraph}
         relatedDomainCount={investigation.relatedDomains.length}

@@ -131,6 +131,47 @@ class GraphContextStrength(StrEnum):
     RICH = "rich"
 
 
+class GraphEvaluationState(StrEnum):
+    """Whether there was any observed infrastructure for the graph detector to assess.
+
+    Separate from both the graph score and `GraphContextStrength`, and it
+    answers a different question from either:
+
+      * `GraphEvaluationState` — was there anything to evaluate?
+      * `GraphContextStrength` — how much was there?
+      * graph score — what did evaluating it find?
+
+    A score of `0.0` is ambiguous on its own, which is why this exists. It
+    means "assessed, and nothing raised the score" for a domain whose DNS,
+    RDAP, TLS and CT all answered, and it equally means "there was nothing to
+    assess" for a domain whose providers all failed — the graph then holds
+    only the submitted target. Those are opposite epistemic situations
+    reported by one number, and the second must never read as the first.
+
+    Deliberately *not* a confidence, a probability or a percentage: it is a
+    statement about evidence availability. And deliberately not a safety
+    signal — `NO_OBSERVED_INFRASTRUCTURE` is neither reassuring nor adverse.
+    """
+
+    EVALUATED = "evaluated"
+    """The graph carried at least one observed entity beyond the submitted
+    target, so the structural rules had something to run against. The score is
+    then a real finding about that infrastructure, `0.0` included."""
+
+    NO_OBSERVED_INFRASTRUCTURE = "no_observed_infrastructure"
+    """The graph was built successfully but holds only the target node: no
+    provider contributed an IP, ASN, registrar, nameserver or certificate. The
+    score is `0.0` because nothing was assessed, not because the assessment
+    came back clean.
+
+    There is deliberately no third "graph construction failed" state.
+    `GraphBuilder.build` always returns a graph containing at least the
+    subject node and has no failure path — a genuine exception fails the whole
+    investigation rather than yielding a graph-less result — so such a state
+    would be unreachable, and an enum member that can never be produced is
+    worse than absent."""
+
+
 class EnrichmentProvenance(StrEnum):
     """Whether an investigation's infrastructure evidence was really observed.
 

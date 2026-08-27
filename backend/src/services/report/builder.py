@@ -17,7 +17,12 @@ from __future__ import annotations
 
 from domain.findings.enums import SEVERITY_ORDER
 from domain.infrastructure.models import CertificateInfo, InfrastructureGraph
-from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
+from domain.investigation.enums import (
+    Classification,
+    GraphContextStrength,
+    GraphEvaluationState,
+    RiskCategory,
+)
 from domain.investigation.models import InvestigationResult
 from domain.report.models import (
     Assessment,
@@ -143,6 +148,7 @@ def _graph_context_summary(
                 target_degree += 1
 
     return GraphContextSummary(
+        evaluation_state=investigation.graph_evaluation_state,
         strength=investigation.graph_context_strength,
         node_count=len(graph.nodes),
         edge_count=len(graph.edges),
@@ -160,6 +166,14 @@ def _infrastructure_observations(investigation: InvestigationResult, context: Gr
             f"{'s were' if context.edge_count != 1 else ' was'} observed connecting the target to "
             f"{context.neighbor_count} distinct piece{'s' if context.neighbor_count != 1 else ''} of "
             "infrastructure."
+        )
+    elif investigation.graph_evaluation_state is GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE:
+        # Not the same sentence as "no relationships were observed": here no
+        # infrastructure was observed at all, so the infrastructure signal is
+        # the absence of an assessment rather than the result of one.
+        observations.append(
+            "No infrastructure was observed for the target, so its infrastructure could not be "
+            "assessed. This is not a statement that the target has none."
         )
     else:
         observations.append("No infrastructure relationships were observed for the target.")

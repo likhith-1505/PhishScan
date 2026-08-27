@@ -106,6 +106,18 @@ export enum GraphContextStrength {
   Rich = "rich",
 }
 
+/**
+ * Whether the infrastructure graph had anything to assess — separate from how
+ * much context there was (`GraphContextStrength`) and from what assessing it
+ * found (`graphSignal`). Not a confidence and not a percentage.
+ */
+export enum GraphEvaluationState {
+  /** Observed infrastructure existed beyond the target, so `graphSignal` is a real finding — 0 included. */
+  Evaluated = "evaluated",
+  /** Only the submitted target was in the graph: `graphSignal` is 0 because nothing was assessed. */
+  NoObservedInfrastructure = "no_observed_infrastructure",
+}
+
 export enum InvestigationStatus {
   Idle = "idle",
   Pending = "pending",

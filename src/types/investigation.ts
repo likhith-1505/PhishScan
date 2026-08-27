@@ -16,6 +16,7 @@ import {
   Classification,
   EnrichmentProvenance,
   GraphContextStrength,
+  GraphEvaluationState,
   InvestigationStatus,
   InvestigationTrackingStatus,
   ModelStatus,
@@ -29,6 +30,7 @@ export {
   Classification,
   EnrichmentProvenance,
   GraphContextStrength,
+  GraphEvaluationState,
   InvestigationStatus,
   InvestigationTrackingStatus,
   ModelStatus,
@@ -339,6 +341,13 @@ export interface InvestigationResult {
   semanticScore: number;
   /** 0-100, strength of the infrastructure/graph model's signal. */
   graphSignal: number;
+  /**
+   * Whether there was any observed infrastructure for `graphSignal` to be a
+   * finding about. `graphSignal: 0` is ambiguous alone — it is both "assessed,
+   * nothing raised the score" and "every provider failed, so nothing was
+   * assessed". Not a confidence and not a percentage.
+   */
+  graphEvaluationState: GraphEvaluationState;
   /** How much usable infrastructure context was available (not a safety signal). */
   graphContextStrength: GraphContextStrength;
   submittedAt: string;

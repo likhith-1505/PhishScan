@@ -26,6 +26,7 @@ from domain.investigation.assessment import apply_evidence_floor
 from domain.investigation.enums import (
     Classification,
     GraphContextStrength,
+    GraphEvaluationState,
     RiskCategory,
     risk_category_from_score,
 )
@@ -325,3 +326,109 @@ class TestDeterminism:
         first = _fuse(10.0, 10.0, GraphContextStrength.LIMITED)
         _fuse(100.0, 100.0, GraphContextStrength.RICH)
         assert _fuse(10.0, 10.0, GraphContextStrength.LIMITED) == first
+
+
+class TestGraphEvaluationStateIsDistinctFromScoreZero:
+    """§17: `graph score 0` and `graph unavailable` must not be one state.
+
+    A score of 0.0 is the honest result for a domain whose providers all
+    answered and whose graph held nothing suspicious. It is also what a domain
+    gets when every provider failed and the graph holds only the submitted
+    target. The first is an assessment; the second is the absence of one.
+    """
+
+    @staticmethod
+    def _graph_signal(state: GraphEvaluationState, score: float, strength: GraphContextStrength) -> GraphSignal:
+        return GraphSignal(score=score, context_strength=strength, evaluation_state=state)
+
+    def test_evaluated_with_score_zero_still_carries_graph_weight(self) -> None:
+        """It found nothing, and that is a real finding that lowers the score."""
+        result = asyncio.run(
+            WeightedFusion().predict(
+                SemanticSignal(score=80.0),
+                self._graph_signal(GraphEvaluationState.EVALUATED, 0.0, GraphContextStrength.RICH),
+                _context(GraphContextStrength.RICH),
+            )
+        )
+        assert result.graph_weight == 0.5
+        assert result.risk_score == 40.0
+
+    def test_no_observed_infrastructure_carries_no_weight_at_all(self) -> None:
+        """Nothing was assessed, so the absent modality contributes nothing —
+        the score becomes exactly what the available evidence says."""
+        result = asyncio.run(
+            WeightedFusion().predict(
+                SemanticSignal(score=80.0),
+                self._graph_signal(
+                    GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE, 0.0, GraphContextStrength.LIMITED
+                ),
+                _context(GraphContextStrength.LIMITED),
+            )
+        )
+        assert result.graph_weight == 0.0
+        assert result.semantic_weight == 1.0
+        assert result.risk_score == 80.0
+
+    def test_the_two_states_produce_different_scores_from_identical_numbers(self) -> None:
+        """The whole point: same score, same context bucket, different meaning."""
+        evaluated = asyncio.run(
+            WeightedFusion().predict(
+                SemanticSignal(score=80.0),
+                self._graph_signal(GraphEvaluationState.EVALUATED, 0.0, GraphContextStrength.LIMITED),
+                _context(GraphContextStrength.LIMITED),
+            )
+        )
+        unavailable = asyncio.run(
+            WeightedFusion().predict(
+                SemanticSignal(score=80.0),
+                self._graph_signal(
+                    GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE, 0.0, GraphContextStrength.LIMITED
+                ),
+                _context(GraphContextStrength.LIMITED),
+            )
+        )
+        assert evaluated.risk_score == 66.0
+        assert unavailable.risk_score == 80.0
+        assert evaluated.risk_score != unavailable.risk_score
+
+    def test_an_unavailable_graph_never_raises_risk_above_the_available_evidence(self) -> None:
+        """§4: unavailable is neither suspicious nor reassuring. The result is
+        the semantic score exactly — nothing is added for the missing side."""
+        for semantic in (0.0, 25.0, 50.0, 100.0):
+            result = asyncio.run(
+                WeightedFusion().predict(
+                    SemanticSignal(score=semantic),
+                    self._graph_signal(
+                        GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE, 0.0, GraphContextStrength.LIMITED
+                    ),
+                    _context(GraphContextStrength.LIMITED),
+                )
+            )
+            assert result.risk_score == semantic
+
+    @pytest.mark.parametrize(
+        "score,strength",
+        [
+            (40.0, GraphContextStrength.LIMITED),  # nothing assessed, yet a finding
+            (0.1, GraphContextStrength.LIMITED),
+            (0.0, GraphContextStrength.RICH),  # nothing assessed, yet rich context
+            (0.0, GraphContextStrength.MODERATE),
+        ],
+    )
+    def test_inconsistent_availability_states_are_rejected(
+        self, score: float, strength: GraphContextStrength
+    ) -> None:
+        """§19: reject contradictory combinations rather than silently
+        normalizing them into a plausible-looking verdict."""
+        with pytest.raises(ValidationError):
+            GraphSignal(
+                score=score,
+                context_strength=strength,
+                evaluation_state=GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE,
+            )
+
+    def test_the_state_defaults_to_evaluated_for_records_predating_the_field(self) -> None:
+        assert (
+            GraphSignal(score=0.0, context_strength=GraphContextStrength.RICH).evaluation_state
+            is GraphEvaluationState.EVALUATED
+        )

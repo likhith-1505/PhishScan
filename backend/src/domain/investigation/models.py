@@ -25,6 +25,7 @@ from domain.investigation.enums import (
     Classification,
     EnrichmentProvenance,
     GraphContextStrength,
+    GraphEvaluationState,
     InvestigationStatus,
     ModelStatus,
     ResultStatus,
@@ -88,6 +89,18 @@ class InvestigationResult(BaseModel):
     evidence_coverage: float = Field(ge=0, le=100)
     semantic_score: float = Field(ge=0, le=100)
     graph_signal: float = Field(ge=0, le=100)
+    graph_evaluation_state: GraphEvaluationState = GraphEvaluationState.EVALUATED
+    """Whether there was any observed infrastructure for `graph_signal` to be
+    a finding *about*.
+
+    Without this, `graph_signal: 0.0` is ambiguous: it is the honest result
+    for a domain whose DNS, RDAP, TLS and CT all answered and whose graph
+    contained nothing suspicious, and it is equally what a domain gets when
+    every provider failed and the graph holds only the submitted target. The
+    first is an assessment; the second is the absence of one. Defaults to
+    `EVALUATED` so records persisted before this field existed keep loading —
+    those predate the distinction and cannot be re-derived after the fact."""
+
     graph_context_strength: GraphContextStrength
     submitted_at: datetime
     completed_at: datetime | None = None

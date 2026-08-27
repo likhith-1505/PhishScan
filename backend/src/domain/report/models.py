@@ -26,6 +26,7 @@ from domain.infrastructure.models import InfrastructureGraph
 from domain.investigation.enums import (
     Classification,
     GraphContextStrength,
+    GraphEvaluationState,
     ModelStatus,
     RiskCategory,
 )
@@ -108,6 +109,11 @@ class GraphContextSummary(BaseModel):
     doc comment: a statement about data availability, never about safety."""
 
     model_config = ConfigDict(frozen=True)
+
+    evaluation_state: GraphEvaluationState = GraphEvaluationState.EVALUATED
+    """Whether there was any observed infrastructure to assess. A report must
+    not present "assessed, nothing found" and "nothing was there to assess" as
+    the same result — see `GraphEvaluationState`."""
 
     strength: GraphContextStrength
     node_count: int

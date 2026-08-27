@@ -1234,18 +1234,66 @@ have, and guessing at a rule would repeat the mistakes above.
   which is the graph model's job. *Needs: GraphSAGE.*
 - **Fusion is a weighted mean, so a strong signal is diluted by a neutral
   one.** A hostname scoring 83 semantically lands at ~45 fused when the graph
-  is unremarkable, because "no suspicious infrastructure found" votes at full
-  weight for legitimacy. *Needs: the trained fusion model.*
-- **A zero-evidence investigation still reports `classification: legitimate`.**
-  The honest signals are present — `evidenceCoverage: 0`, an `Insufficient
-  Evidence` finding, and a summary saying the domain has not been assessed —
-  but `Classification` has no value for "unassessed". *Needs: a vocabulary
-  change, deferred so it lands with the model rather than twice.*
+  *was evaluated* and found nothing, because "no suspicious infrastructure
+  found" votes at full weight for legitimacy. That is a real finding voting,
+  and it is deliberate. It no longer happens when the graph could not be
+  evaluated at all — see "Graph availability vs. context vs. score" below.
+  *Needs: the trained fusion model.*
 - **In mock mode only, one property drives both signals.** The fixture's
   `is_self_signed` is derived from `uses_free_tld`, which also adds to the
   semantic score, so those two signals are correlated in mock mode. In real
   mode `is_self_signed` comes from the actual certificate and the correlation
   does not exist.
+
+### Graph availability vs. context vs. score
+
+Three separate questions, deliberately carried as three separate fields,
+because one number cannot answer all of them and `graphSignal: 0` on its own
+answers the first two wrongly:
+
+| Field | Question | Values |
+| --- | --- | --- |
+| `graphEvaluationState` | Was there anything to assess? | `evaluated`, `no_observed_infrastructure` |
+| `graphContextStrength` | How much was there? | `limited`, `moderate`, `rich` |
+| `graphSignal` | What did assessing it find? | 0-100 |
+
+- **`graphSignal: 0` with `evaluated`** means the graph was assessed and
+  nothing raised the score. That is a finding, it is real evidence, and it
+  legitimately pulls the fused score down at its context-scaled weight.
+- **`no_observed_infrastructure`** means the graph holds only the submitted
+  target — every provider failed, or none contributed an IP, ASN, registrar,
+  nameserver or certificate. The score is 0 because nothing was assessed, not
+  because the assessment came back clean.
+- **`limited` context** means the graph exists and has some content, but not
+  much. It is a statement about data availability, never about safety.
+
+None of the three is a confidence or a probability, and none is exposed as a
+percentage of anything.
+
+**What fusion does with them.** The score is always
+`semantic * w_s + graph * w_g` with `w_s + w_g == 1`:
+
+```
+evaluated                    w_g = clamp(0.5 * ctx_multiplier, 0.15, 0.85)
+                             ctx_multiplier: limited 0.35, moderate 0.7, rich 1.0
+no_observed_infrastructure   w_g = 0.0, w_s = 1.0
+```
+
+The second case is renormalization onto the modality that has evidence, not a
+special score. Previously the unavailable case kept its context-scaled weight
+and multiplied a graph score of `0.0` by it, which is not neutral: it dragged
+the result toward zero in proportion to `w_g`, so a hostname the semantic
+rules scored 80 came out at 66 purely because its providers had failed —
+absence of graph evidence reported as partial reassurance. It is not the
+reverse error either: nothing is added for the missing modality, so an
+unavailable graph can neither raise nor lower the result.
+
+Whether the *investigation as a whole* collected enough to be assessed is a
+separate question with a separate answer — the evidence floor in
+`domain/investigation/assessment.py`, which turns a clean verdict on zero
+coverage into `INSUFFICIENT_EVIDENCE` / `UNASSESSED`. A graph that could not
+be evaluated does not by itself make an investigation insufficient: DNS
+failing while RDAP succeeds still yields a useful, partially-covered result.
 
 ### What was checked and found sound
 

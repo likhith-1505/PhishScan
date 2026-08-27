@@ -6,12 +6,13 @@ import { ModelStatusBadge } from "@/components/investigation/model-status-badge"
 import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { GRAPH_CONTEXT_DISPLAY } from "@/lib/risk";
-import { GraphContextStrength, InfrastructureGraph } from "@/types/investigation";
+import { GraphContextStrength, GraphEvaluationState, InfrastructureGraph } from "@/types/investigation";
 import { ModelStatus } from "@/types/investigation-enums";
 
 interface ModelEvidenceProps {
   semanticScore: number;
   graphSignal: number;
+  graphEvaluationState: GraphEvaluationState;
   graphContextStrength: GraphContextStrength;
   graph: InfrastructureGraph;
   relatedDomainCount: number;
@@ -48,6 +49,7 @@ function SignalSegments({ value }: { value: number }) {
 export function ModelEvidence({
   semanticScore,
   graphSignal,
+  graphEvaluationState,
   graphContextStrength,
   graph,
   relatedDomainCount,
@@ -55,6 +57,10 @@ export function ModelEvidence({
 }: ModelEvidenceProps) {
   const context = GRAPH_CONTEXT_DISPLAY[graphContextStrength];
   const relationshipCount = graph.edges.length;
+  // "0%" would read as "the infrastructure was assessed and scored zero". When
+  // nothing was observed there was no assessment at all, and the two must not
+  // render identically — see `GraphEvaluationState`.
+  const graphEvaluated = graphEvaluationState === GraphEvaluationState.Evaluated;
 
   return (
     <Card className="p-6">
@@ -73,13 +79,24 @@ export function ModelEvidence({
           <SignalSegments value={semanticScore} />
         </div>
         <div className="py-4 sm:px-6 sm:py-0">
-          <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {formatPercent(graphSignal)}
-          </p>
+          {graphEvaluated ? (
+            <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+              {formatPercent(graphSignal)}
+            </p>
+          ) : (
+            <p className="text-2xl font-semibold tracking-tight text-muted-foreground">Not evaluated</p>
+          )}
           <p className="mt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Infrastructure signal
           </p>
-          <SignalSegments value={graphSignal} />
+          {graphEvaluated ? (
+            <SignalSegments value={graphSignal} />
+          ) : (
+            <p className="mt-2 text-xs text-muted-foreground">
+              No infrastructure was observed, so there was nothing to assess. This is not a statement that the
+              target has none.
+            </p>
+          )}
         </div>
         <div className="pt-4 sm:px-6 sm:pt-0">
           <p className={cn("text-2xl font-semibold tracking-tight", context.textClassName)}>{context.label}</p>

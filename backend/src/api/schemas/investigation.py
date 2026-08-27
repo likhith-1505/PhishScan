@@ -232,6 +232,13 @@ class InvestigationResultSchema(_CamelModel):
     evidence_coverage: float
     semantic_score: float
     graph_signal: float
+    # "evaluated" | "no_observed_infrastructure" — whether there was any
+    # observed infrastructure for `graphSignal` to be a finding about. Without
+    # it, `graphSignal: 0` is ambiguous: it is both "the graph was assessed and
+    # nothing raised the score" and "every provider failed, so the graph holds
+    # only the target and nothing was assessed". Not a confidence and not a
+    # percentage — see `domain/investigation/enums.py`'s `GraphEvaluationState`.
+    graph_evaluation_state: str
     graph_context_strength: str
     submitted_at: datetime
     completed_at: datetime | None = None
@@ -464,6 +471,7 @@ def to_api_result(result: InvestigationResult) -> InvestigationResultSchema:
         evidence_coverage=result.evidence_coverage,
         semantic_score=result.semantic_score,
         graph_signal=result.graph_signal,
+        graph_evaluation_state=result.graph_evaluation_state.value,
         graph_context_strength=result.graph_context_strength.value,
         submitted_at=result.submitted_at,
         completed_at=result.completed_at,

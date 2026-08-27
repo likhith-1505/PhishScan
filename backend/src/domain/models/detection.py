@@ -8,9 +8,13 @@ the shapes are what a real detector would need to fill in.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from domain.investigation.enums import Classification, GraphContextStrength
+from domain.investigation.enums import (
+    Classification,
+    GraphContextStrength,
+    GraphEvaluationState,
+)
 
 
 class SignalFeature(BaseModel):
@@ -84,7 +88,39 @@ class GraphSignal(BaseModel):
     which the UI rendered as model confidence.
     """
     context_strength: GraphContextStrength
+
+    evaluation_state: GraphEvaluationState = GraphEvaluationState.EVALUATED
+    """Whether there was any observed infrastructure to assess at all.
+
+    Carried alongside `score` rather than encoded into it, because no numeric
+    sentinel can express "nothing was assessed" without also being a value the
+    score could legitimately take. See `GraphEvaluationState`.
+    """
+
     features: list[SignalFeature] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _reject_inconsistent_availability(self) -> GraphSignal:
+        """A state that says nothing was assessed cannot carry a finding.
+
+        Rejected rather than silently normalized: a detector reporting
+        `NO_OBSERVED_INFRASTRUCTURE` with a positive score is internally
+        contradictory, and quietly zeroing it (or quietly trusting it) would
+        let a broken detector produce a verdict that looks reasonable.
+        """
+        if self.evaluation_state is GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE:
+            if self.score != 0.0:
+                raise ValueError(
+                    "GraphSignal: evaluation_state is no_observed_infrastructure, which means "
+                    f"nothing was assessed, but score is {self.score} — a score can only come "
+                    "from assessing something"
+                )
+            if self.context_strength is not GraphContextStrength.LIMITED:
+                raise ValueError(
+                    "GraphSignal: evaluation_state is no_observed_infrastructure, so the graph "
+                    f"holds only the target and context cannot be {self.context_strength.value}"
+                )
+        return self
 
 
 class FusionResult(BaseModel):

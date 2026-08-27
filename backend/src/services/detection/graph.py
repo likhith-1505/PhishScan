@@ -16,7 +16,7 @@ from abc import ABC, abstractmethod
 
 from domain.infrastructure.enums import NodeType
 from domain.infrastructure.models import InfrastructureGraph
-from domain.investigation.enums import SignalSeverity
+from domain.investigation.enums import GraphEvaluationState, SignalSeverity
 from domain.models.detection import GraphContext, GraphSignal, SignalFeature
 
 _SUSPICIOUS_OR_WORSE = (SignalSeverity.SUSPICIOUS, SignalSeverity.HIGH_RISK, SignalSeverity.CRITICAL)
@@ -42,6 +42,19 @@ class StructuralGraphDetector(GraphDetector):
 
     async def predict(self, hostname: str, graph: InfrastructureGraph, context: GraphContext) -> GraphSignal:
         del hostname  # the score is a property of the graph, not of the name
+
+        # Whether there was anything to assess, decided from the graph's own
+        # contents rather than from the score: a graph holding only the
+        # submitted target has no observed infrastructure in it, so the 0.0
+        # below is the absence of an assessment rather than the result of one.
+        # Read from node membership, never inferred from `score == 0` — that
+        # inference is exactly the ambiguity this state exists to remove.
+        observed_infrastructure = [node for node in graph.nodes if not node.is_subject]
+        evaluation_state = (
+            GraphEvaluationState.EVALUATED
+            if observed_infrastructure
+            else GraphEvaluationState.NO_OBSERVED_INFRASTRUCTURE
+        )
 
         # Certificate nodes are excluded: the only severity `GraphBuilder`
         # ever assigns is `HIGH_RISK` on a *self-signed certificate* node
@@ -83,5 +96,9 @@ class StructuralGraphDetector(GraphDetector):
         # No confidence, for the same reason as the semantic detector: a count
         # of observed structure carries no calibrated probability.
         return GraphSignal(
-            score=score, confidence=None, context_strength=context.strength, features=features
+            score=score,
+            confidence=None,
+            context_strength=context.strength,
+            evaluation_state=evaluation_state,
+            features=features,
         )
