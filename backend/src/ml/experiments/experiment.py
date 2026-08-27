@@ -24,13 +24,13 @@ from ml.dataset.graph_provider import GraphProvider
 from ml.dataset.labels import Label
 from ml.dataset.splits import SplitAssignment, TemporalSplitConfig, chronological_split
 from ml.dataset.types import GraphSample, NormalizedSample
-from ml.experiments.alignment import AlignmentResult, align_samples
+from ml.experiments.alignment import AlignmentResult, align_samples, reject_duplicate_sample_ids
 from ml.experiments.config import ComparisonExperimentConfig
 from ml.experiments.coverage import CoverageReport, compute_coverage
 from ml.experiments.disagreement import DisagreementReport, compute_disagreement
 from ml.experiments.errors import ComparisonError, ComparisonErrorCode
 from ml.experiments.manifest import ManifestEntry, build_manifest
-from ml.experiments.predictions import PredictionRow
+from ml.experiments.predictions import ModalityPredictionRow, PredictionRow
 from ml.experiments.stats import (
     CalibrationDiagnostic,
     CorrelationReport,
@@ -104,6 +104,16 @@ class ComparisonExperimentResult:
     semantic_truncation_rate: float
 
     prediction_rows: list[PredictionRow]
+    """Joint subset only — the fusion-experiment input. For the per-sample
+    backing of the *full-coverage* metrics above, see
+    `graph_test_predictions` / `semantic_test_predictions`."""
+    graph_test_predictions: list[ModalityPredictionRow]
+    """One row per test sample the graph branch evaluated (its full
+    available subset) — makes `graph_test_metrics` independently
+    reconstructible from an artifact."""
+    semantic_test_predictions: list[ModalityPredictionRow]
+    """One row per test sample the semantic branch evaluated (all of
+    them) — makes `semantic_test_metrics` independently reconstructible."""
     disagreement: DisagreementReport
     correlation: CorrelationReport
     graph_calibration: CalibrationDiagnostic
@@ -138,6 +148,49 @@ def _semantic_predict(model: SemanticOnlyModel, batches: list[SemanticBatch]) ->
     return [float(model.predict_proba(batch)[0].item()) for batch in batches]
 
 
+def _join_by_id[V](sample_ids: list[str], values: list[V], wanted_ids: list[str]) -> list[V]:
+    """Join `values` (parallel to `sample_ids`, in whatever order the
+    modality happened to produce them) to `wanted_ids` **by sample id**,
+    never by position. A modality that evaluates its test samples in a
+    different order still lines up correctly against the joint subset —
+    shuffling one modality's prediction order cannot change any joint
+    metric, disagreement count, or correlation.
+    """
+    by_id = dict(zip(sample_ids, values, strict=True))
+    if len(by_id) != len(sample_ids):
+        raise ComparisonError(
+            ComparisonErrorCode.ALIGNMENT_MISMATCH,
+            f"per-id join found {len(by_id)} distinct sample ids among {len(sample_ids)} rows "
+            "— a duplicate sample id reached the comparison layer (should have been rejected by align_samples)",
+        )
+    return [by_id[i] for i in wanted_ids]
+
+
+def _modality_prediction_rows(
+    sample_ids: list[str],
+    target_domains: list[str],
+    labels: list[int],
+    probabilities: list[float],
+    *,
+    modality: str,
+    threshold: float,
+) -> list[ModalityPredictionRow]:
+    return [
+        ModalityPredictionRow(
+            sample_id=sample_id,
+            target_domain=target_domain,
+            label=Label.PHISHING if label == 1 else Label.LEGITIMATE,
+            modality=modality,
+            probability=probability,
+            threshold=threshold,
+            prediction=probability >= threshold,
+        )
+        for sample_id, target_domain, label, probability in zip(
+            sample_ids, target_domains, labels, probabilities, strict=True
+        )
+    ]
+
+
 def _metrics_by_group[K](
     probabilities_by_id: dict[str, float], labels_by_id: dict[str, int], groups: dict[K, list[str]], threshold: float
 ) -> dict[K, ClassificationMetrics | None]:
@@ -160,6 +213,7 @@ def run_comparison_experiment(
 ) -> ComparisonExperimentResult:
     if not normalized_samples:
         raise ComparisonError(ComparisonErrorCode.NO_SAMPLES, "no samples to compare")
+    reject_duplicate_sample_ids(normalized_samples)
 
     assignment = chronological_split(normalized_samples, split_config)
     if not assignment.train or not assignment.validation:
@@ -232,6 +286,14 @@ def run_comparison_experiment(
 
     graph_test_labels = _graph_labels(graph_test)
     graph_test_metrics = evaluate(graph_test_probabilities, graph_test_labels, threshold=graph_threshold_selection.threshold)
+    graph_test_predictions = _modality_prediction_rows(
+        [s.sample_id for s in graph_test],
+        [s.target_domain for s in graph_test],
+        graph_test_labels,
+        graph_test_probabilities,
+        modality="graph",
+        threshold=graph_threshold_selection.threshold,
+    )
 
     tokenize_started = time.perf_counter()
     semantic_test_batches = _build_semantic_batches(semantic_test, semantic_tokenizer, semantic_input_builder)
@@ -245,6 +307,14 @@ def run_comparison_experiment(
     semantic_test_metrics = evaluate(
         semantic_test_probabilities, semantic_test_labels, threshold=semantic_threshold_selection.threshold
     )
+    semantic_test_predictions = _modality_prediction_rows(
+        [s.sample_id for s in semantic_test],
+        [s.target_domain for s in semantic_test],
+        semantic_test_labels,
+        semantic_test_probabilities,
+        modality="semantic",
+        threshold=semantic_threshold_selection.threshold,
+    )
 
     aggregation_started = time.perf_counter()
 
@@ -255,9 +325,11 @@ def run_comparison_experiment(
     semantic_probabilities_by_id = dict(zip([s.sample_id for s in semantic_test], semantic_test_probabilities, strict=True))
     semantic_labels_by_id = dict(zip([s.sample_id for s in semantic_test], semantic_test_labels, strict=True))
 
-    joint_graph_probabilities = [graph_probabilities_by_id[i] for i in joint_ids]
-    joint_labels = [graph_labels_by_id[i] for i in joint_ids]
-    joint_semantic_probabilities = [semantic_probabilities_by_id[i] for i in joint_ids]
+    graph_test_ids = [s.sample_id for s in graph_test]
+    semantic_test_ids = [s.sample_id for s in semantic_test]
+    joint_graph_probabilities = _join_by_id(graph_test_ids, graph_test_probabilities, joint_ids)
+    joint_labels = _join_by_id(graph_test_ids, graph_test_labels, joint_ids)
+    joint_semantic_probabilities = _join_by_id(semantic_test_ids, semantic_test_probabilities, joint_ids)
 
     joint_graph_test_metrics = evaluate(joint_graph_probabilities, joint_labels, threshold=graph_threshold_selection.threshold)
     joint_semantic_test_metrics = evaluate(
@@ -355,6 +427,8 @@ def run_comparison_experiment(
         semantic_metrics_by_truncation=semantic_metrics_by_truncation,
         semantic_truncation_rate=semantic_truncation_rate,
         prediction_rows=prediction_rows,
+        graph_test_predictions=graph_test_predictions,
+        semantic_test_predictions=semantic_test_predictions,
         disagreement=disagreement,
         correlation=correlation,
         graph_calibration=graph_calibration,

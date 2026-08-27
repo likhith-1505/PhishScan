@@ -41,6 +41,12 @@ class DatasetErrorCode(StrEnum):
     `target_domain` — a `GraphSample` should never exist in this state,
     so this indicates a bug in whatever constructed it."""
 
+    ARTIFACT_COLLISION = "artifact_collision"
+    """The target experiment artifact directory already exists and is not
+    empty. Writing into it would interleave this run's artifacts with a
+    previous run's; refused unless the caller explicitly opts into
+    overwriting. See `ml.dataset.artifacts.write_experiment_artifacts`."""
+
 
 class DatasetError(Exception):
     def __init__(self, code: DatasetErrorCode, message: str) -> None:

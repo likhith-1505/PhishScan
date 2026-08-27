@@ -104,3 +104,47 @@ class TestCategorizeSamples:
         rows = [_row("a", Label.PHISHING, True, False), _row("b", Label.PHISHING, True, True)]
         ids = categorize_samples(rows)
         assert ids.disagreement_ids == ["a"]
+
+
+class TestPredictionOrderInvariance:
+    """Spec sections 9 & 11: disagreement/error categories are computed
+    *per sample row* — each `PredictionRow` already carries its own label
+    and both predictions — so the order rows arrive in cannot change any
+    count. If shuffling the rows changed a result, the categorisation would
+    be depending on array position. It must not.
+    """
+
+    def _rows(self) -> list[PredictionRow]:
+        return [
+            _row("both-correct-phish", Label.PHISHING, True, True),
+            _row("both-wrong-phish", Label.PHISHING, False, False),
+            _row("graph-only-right", Label.PHISHING, True, False),
+            _row("semantic-only-right", Label.LEGITIMATE, True, False),
+            _row("graph-fp", Label.LEGITIMATE, True, False),
+            _row("semantic-fn", Label.PHISHING, True, False),
+        ]
+
+    def test_compute_disagreement_is_order_invariant(self) -> None:
+        import random
+
+        rows = self._rows()
+        shuffled = rows[:]
+        random.Random(1234).shuffle(shuffled)
+        assert shuffled != rows  # the shuffle actually reordered something
+
+        assert compute_disagreement(shuffled) == compute_disagreement(rows)
+
+    def test_categorize_samples_is_order_invariant_as_sets(self) -> None:
+        import random
+
+        rows = self._rows()
+        shuffled = rows[:]
+        random.Random(99).shuffle(shuffled)
+
+        a = categorize_samples(rows)
+        b = categorize_samples(shuffled)
+        assert set(a.graph_false_positive_ids) == set(b.graph_false_positive_ids)
+        assert set(a.graph_false_negative_ids) == set(b.graph_false_negative_ids)
+        assert set(a.semantic_false_positive_ids) == set(b.semantic_false_positive_ids)
+        assert set(a.semantic_false_negative_ids) == set(b.semantic_false_negative_ids)
+        assert set(a.disagreement_ids) == set(b.disagreement_ids)

@@ -19,11 +19,13 @@ either configuration the caller supplied or a measurement taken during
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from ml.dataset.errors import DatasetError, DatasetErrorCode
 from ml.dataset.experiment import ExperimentResult
 from ml.graphsage.features import EDGE_TYPE_ORDER, NODE_DENSE_FEATURE_NAMES, NODE_TYPE_ORDER
 from ml.graphsage.model_store import GraphSAGEModelStore
@@ -40,9 +42,18 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def write_experiment_artifacts(
-    base_dir: Path, result: ExperimentResult, *, model_store: GraphSAGEModelStore | None = None
+    base_dir: Path, result: ExperimentResult, *, model_store: GraphSAGEModelStore | None = None, overwrite: bool = False
 ) -> Path:
     experiment_dir = Path(base_dir) / "experiments" / result.config.experiment_id
+    if experiment_dir.exists() and any(experiment_dir.iterdir()):
+        if not overwrite:
+            raise DatasetError(
+                DatasetErrorCode.ARTIFACT_COLLISION,
+                f"experiment artifact directory {experiment_dir} already exists and is not empty — a previous run with "
+                f"experiment_id={result.config.experiment_id!r} wrote there. Pass overwrite=True to replace it, or "
+                "choose a new experiment_id.",
+            )
+        shutil.rmtree(experiment_dir)
     experiment_dir.mkdir(parents=True, exist_ok=True)
 
     _write_json(experiment_dir / "config.json", result.config.to_json_dict())

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import pytest
+
 from ml.dataset.graph_provider import SyntheticGraphProvider
-from ml.experiments.alignment import align_samples
+from ml.dataset.labels import Label
+from ml.experiments.alignment import align_samples, reject_duplicate_sample_ids
+from ml.experiments.errors import ComparisonError, ComparisonErrorCode
 from tests.ml.experiments.conftest import graph_with_n_ips, make_normalized_sample, utc
 
 
@@ -75,3 +79,80 @@ class TestMismatchedSampleFixtureCatchesAlignmentBugs:
         result = align_samples([sample], provider)
 
         assert "a" in result.graph_available_ids
+
+
+class TestDuplicateSampleIdRejection:
+    """Sample identity is the seam graph and semantic are joined on
+    (`alignment.py`'s docstring). Two `NormalizedSample`s sharing a
+    `sample_id` — however they arise: a source emitting a non-unique record
+    id, a buggy id derivation — silently collapse into one in every id-keyed
+    structure downstream (`normalized_samples_by_id`, the per-id probability
+    joins, the manifest). `align_samples` rejects them at the door; it never
+    "repairs" the mismatch by keeping one.
+    """
+
+    _T = utc(2020, 1, 1)
+
+    def _provider(self) -> SyntheticGraphProvider:
+        return SyntheticGraphProvider(graphs={})
+
+    def test_identical_id_different_target_is_rejected(self) -> None:
+        # Adversarial case E: same sample_id, different target.
+        samples = [
+            make_normalized_sample(sample_id="dup", url="https://a.example", reference_time=self._T),
+            make_normalized_sample(sample_id="dup", url="https://b.example", reference_time=self._T),
+        ]
+        with pytest.raises(ComparisonError) as exc:
+            align_samples(samples, self._provider())
+        assert exc.value.code is ComparisonErrorCode.DUPLICATE_SAMPLE_ID
+        assert "dup" in str(exc.value)
+
+    def test_identical_id_different_label_is_rejected(self) -> None:
+        # Adversarial case H: same sample_id, different label.
+        samples = [
+            make_normalized_sample(sample_id="dup", url="https://a.example", reference_time=self._T, label=Label.PHISHING),
+            make_normalized_sample(sample_id="dup", url="https://a.example", reference_time=self._T, label=Label.LEGITIMATE),
+        ]
+        with pytest.raises(ComparisonError) as exc:
+            align_samples(samples, self._provider())
+        assert exc.value.code is ComparisonErrorCode.DUPLICATE_SAMPLE_ID
+
+    def test_identical_id_different_reference_time_is_rejected(self) -> None:
+        # Adversarial case G: same sample_id, different reference_time.
+        samples = [
+            make_normalized_sample(sample_id="dup", url="https://a.example", reference_time=utc(2020, 1, 1)),
+            make_normalized_sample(sample_id="dup", url="https://a.example", reference_time=utc(2021, 6, 1)),
+        ]
+        with pytest.raises(ComparisonError) as exc:
+            align_samples(samples, self._provider())
+        assert exc.value.code is ComparisonErrorCode.DUPLICATE_SAMPLE_ID
+
+    def test_distinct_ids_same_target_are_fine_negative_control(self) -> None:
+        # Adversarial case F: same target, different sample_id — legitimate
+        # (a domain observed at two distinct times is two samples). Must NOT
+        # raise.
+        samples = [
+            make_normalized_sample(sample_id="obs-1", url="https://a.example", reference_time=utc(2020, 1, 1)),
+            make_normalized_sample(sample_id="obs-2", url="https://a.example", reference_time=utc(2021, 6, 1)),
+        ]
+        result = align_samples(samples, self._provider())
+        assert set(result.normalized_samples_by_id) == {"obs-1", "obs-2"}
+
+    def test_names_all_offending_ids(self) -> None:
+        samples = [
+            make_normalized_sample(sample_id="x", url="https://a.example", reference_time=self._T),
+            make_normalized_sample(sample_id="x", url="https://b.example", reference_time=self._T),
+            make_normalized_sample(sample_id="y", url="https://c.example", reference_time=self._T),
+            make_normalized_sample(sample_id="y", url="https://d.example", reference_time=self._T),
+        ]
+        with pytest.raises(ComparisonError) as exc:
+            reject_duplicate_sample_ids(samples)
+        assert "x" in str(exc.value) and "y" in str(exc.value)
+
+    def test_unique_ids_pass(self) -> None:
+        reject_duplicate_sample_ids(
+            [
+                make_normalized_sample(sample_id="a", url="https://a.example", reference_time=self._T),
+                make_normalized_sample(sample_id="b", url="https://b.example", reference_time=self._T),
+            ]
+        )

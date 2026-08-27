@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import random
+
+import pytest
+
 from ml.dataset.labels import Label
 from ml.dataset.splits import TemporalSplitConfig
-from ml.experiments.experiment import run_comparison_experiment
+from ml.experiments.errors import ComparisonError, ComparisonErrorCode
+from ml.experiments.experiment import _join_by_id, run_comparison_experiment
+from ml.graphsage.metrics import evaluate
 from tests.ml.experiments.conftest import small_comparison_config, utc
 from tests.ml.experiments.fixtures import build_synthetic_comparison_dataset
 
@@ -70,6 +76,67 @@ class TestColdStartAndTruncationGroupAlignment:
     def test_truncation_groups_are_only_reported_for_semantic(self) -> None:
         result = _run()
         assert set(result.semantic_metrics_by_truncation.keys()) == {True, False}
+
+
+class TestPredictionsAreJoinedByIdNotPosition:
+    """Spec section 9: before any correlation/disagreement is computed, one
+    modality's predictions are joined to the other's *by canonical sample
+    id*. Shuffling one modality's prediction order must leave every joint
+    metric, disagreement count and correlation untouched."""
+
+    def test_join_by_id_ignores_input_order(self) -> None:
+        ids = ["a", "b", "c", "d"]
+        probabilities = [0.1, 0.2, 0.3, 0.4]
+        wanted = ["c", "a", "d"]
+        expected = _join_by_id(ids, probabilities, wanted)
+
+        shuffled = list(zip(ids, probabilities, strict=True))
+        random.Random(0).shuffle(shuffled)
+        shuffled_ids = [i for i, _ in shuffled]
+        shuffled_probabilities = [p for _, p in shuffled]
+        assert shuffled_ids != ids  # order really changed
+
+        assert _join_by_id(shuffled_ids, shuffled_probabilities, wanted) == expected == [0.3, 0.1, 0.4]
+
+    def test_join_by_id_rejects_a_duplicate_id(self) -> None:
+        with pytest.raises(ComparisonError) as exc:
+            _join_by_id(["a", "a", "b"], [0.1, 0.2, 0.3], ["a"])
+        assert exc.value.code is ComparisonErrorCode.ALIGNMENT_MISMATCH
+
+    def test_full_coverage_metrics_are_backed_by_the_per_sample_prediction_rows(self) -> None:
+        """`graph_test_predictions` / `semantic_test_predictions` are the
+        per-sample artifact behind `metrics.json`'s `*_full_coverage` —
+        recomputing the confusion matrix straight from those rows must
+        reproduce the reported metrics exactly."""
+        result = _run()
+
+        for rows, reported, threshold in (
+            (result.graph_test_predictions, result.graph_test_metrics, result.graph_threshold_selection.threshold),
+            (
+                result.semantic_test_predictions,
+                result.semantic_test_metrics,
+                result.semantic_threshold_selection.threshold,
+            ),
+        ):
+            assert rows, "there should be at least one test prediction row"
+            # Each row's own prediction flag is just probability >= threshold.
+            for row in rows:
+                assert row.threshold == threshold
+                assert row.prediction == (row.probability >= threshold)
+            probabilities = [row.probability for row in rows]
+            labels = [1 if row.label is Label.PHISHING else 0 for row in rows]
+            recomputed = evaluate(probabilities, labels, threshold=threshold)
+            assert recomputed == reported
+
+    def test_graph_test_predictions_cover_exactly_the_graph_available_test_set(self) -> None:
+        result = _run()
+        test_ids = {s.sample_id for s in result.split_assignment.test}
+        graph_row_ids = {row.sample_id for row in result.graph_test_predictions}
+        expected = result.alignment.graph_available_ids & test_ids
+        assert graph_row_ids == expected
+
+        semantic_row_ids = {row.sample_id for row in result.semantic_test_predictions}
+        assert semantic_row_ids == test_ids  # semantic can evaluate every test sample
 
 
 class TestMetricEqualityAgainstIndependentComputation:

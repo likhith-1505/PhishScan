@@ -20,6 +20,12 @@ class SemanticErrorCode(StrEnum):
     INVALID_CHECKPOINT = "invalid_checkpoint"
     CONFIG_MISMATCH = "config_mismatch"
 
+    ARTIFACT_COLLISION = "artifact_collision"
+    """The target experiment artifact directory already exists and is not
+    empty. Writing into it would interleave this run's artifacts with a
+    previous run's; refused unless the caller explicitly opts into
+    overwriting. See `ml.semantic.artifacts.write_semantic_experiment_artifacts`."""
+
 
 class SemanticError(Exception):
     def __init__(self, code: SemanticErrorCode, message: str) -> None:

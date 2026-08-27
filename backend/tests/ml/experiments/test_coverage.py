@@ -46,3 +46,72 @@ class TestComputeCoverage:
         report = compute_coverage(alignment, [])
         assert report.total_count == 0
         assert report.graph_available_count == 0
+
+
+class TestCoverageAccountingInvariant:
+    """`joint + graph_only + semantic_only + neither == total`, exactly, for
+    every possible split of graph availability — the spec's section 8
+    invariant. `compute_coverage` enforces it internally; these tests pin
+    that it holds across the range of coverage shapes."""
+
+    def test_invariant_holds_with_partial_graph_coverage(self) -> None:
+        domains = [f"d{i}.example" for i in range(7)]
+        alignment = _alignment({"d0.example", "d3.example", "d6.example"}, domains)
+        report = compute_coverage(alignment, domains)
+        assert (
+            report.joint_available_count
+            + report.graph_only_count
+            + report.semantic_only_count
+            + report.neither_available_count
+            == report.total_count
+        )
+        # Semantic is always available today, so every non-joint sample is
+        # semantic-only and nothing is "neither".
+        assert report.neither_available_count == 0
+        assert report.graph_only_count == 0
+        assert report.semantic_only_count == 4
+
+    def test_invariant_holds_with_no_graph_coverage(self) -> None:
+        domains = ["a.example", "b.example"]
+        alignment = _alignment(set(), domains)
+        report = compute_coverage(alignment, domains)
+        assert report.joint_available_count == 0
+        assert report.semantic_only_count == 2
+        assert (
+            report.joint_available_count
+            + report.graph_only_count
+            + report.semantic_only_count
+            + report.neither_available_count
+            == report.total_count
+        )
+
+    def test_counts_are_never_negative(self) -> None:
+        domains = ["a.example", "b.example", "c.example"]
+        alignment = _alignment({"a.example"}, domains)
+        report = compute_coverage(alignment, domains)
+        for value in (
+            report.joint_available_count,
+            report.graph_only_count,
+            report.semantic_only_count,
+            report.neither_available_count,
+            report.graph_missing_count,
+            report.semantic_invalid_count,
+        ):
+            assert value >= 0
+
+    def test_a_sample_id_not_in_either_modality_counts_as_neither(self) -> None:
+        # `compute_coverage` is asked about an id that is in neither the
+        # graph nor the semantic available set (not in the alignment at all).
+        domains = ["a.example"]
+        alignment = _alignment({"a.example"}, domains)
+        report = compute_coverage(alignment, ["a.example", "ghost"])
+        assert report.total_count == 2
+        assert report.joint_available_count == 1
+        assert report.neither_available_count == 1
+        assert (
+            report.joint_available_count
+            + report.graph_only_count
+            + report.semantic_only_count
+            + report.neither_available_count
+            == report.total_count
+        )

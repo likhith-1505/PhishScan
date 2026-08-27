@@ -109,6 +109,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Graph-only vs semantic-only comparison experiment (see ml/experiments/__init__.py)")
     parser.add_argument("--experiment-id", default=None, help="defaults to comparison-<UTC timestamp>")
     parser.add_argument("--artifacts-dir", default="artifacts")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace an existing artifact directory for this experiment-id instead of refusing (default: refuse)",
+    )
     parser.add_argument("--generic-csv-name", default=None, help="name for an ad hoc GenericCsvAdapter source (e.g. a legitimate-URL CSV)")
     parser.add_argument("--generic-csv-path", default=None, help="path for the --generic-csv-name source")
     parser.add_argument("--seed", type=int, default=1337)
@@ -174,7 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Comparison experiment could not run: {exc}", file=sys.stderr)
         return 1
 
-    artifact_dir = write_comparison_artifacts(Path(args.artifacts_dir), result)
+    try:
+        artifact_dir = write_comparison_artifacts(Path(args.artifacts_dir), result, overwrite=args.overwrite)
+    except ComparisonError as exc:
+        print(f"Could not write artifacts: {exc}", file=sys.stderr)
+        return 1
     print(f"Wrote comparison artifacts to {artifact_dir}")
     return 0
 
