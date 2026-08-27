@@ -77,8 +77,18 @@ def _certificate_transparency_attempts(enrichment: EnrichmentResult) -> list[Pro
     Certificate transparency is the only enrichment source with more than one
     implementation behind it (see `providers/ct/failover.py`), so the single
     `certificate_transparency` row `EnrichmentService` records cannot explain
-    *which* service answered — or, when none did, which ones were tried. These
-    rows sit alongside it rather than replacing it.
+    *which* service answered, or — when the stage produced a result but no
+    certificate — which ones were tried. These rows sit alongside it rather
+    than replacing it.
+
+    Known limitation: when *every* CT service fails, the failover raises and
+    `EnrichmentService._safe_call` collapses that to `certificate_transparency
+    = None` with a single `failed` / `ct_unavailable` diagnostic row. The
+    per-service `CertificateTransparencyAttempt` records the failover built are
+    not recoverable here, so the individual failure modes (one timed out, one
+    was rate-limited) survive only in the application logs — see
+    `FailoverCertificateTransparencyProvider._attempt`. The stage-level
+    outcome is still correct and distinct: `ct_unavailable`, never `no_data`.
     """
     ct = enrichment.certificate_transparency
     if ct is None:

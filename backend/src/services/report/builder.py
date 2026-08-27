@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from domain.findings.enums import SEVERITY_ORDER
 from domain.infrastructure.models import CertificateInfo, InfrastructureGraph
+from domain.infrastructure.provenance import EvidenceSource
 from domain.investigation.enums import (
     Classification,
     GraphContextStrength,
@@ -122,6 +123,48 @@ def _ct_evidence_logged(ct_certificate: CertificateInfo) -> str:
     this sentence exists to avoid.
     """
     return f"A certificate transparency log entry was found for this domain, issued by {ct_certificate.issuer}."
+
+
+# The CT stage has two independent services behind it (see
+# `providers/ct/failover.py`): crt.sh is the primary, and the failover queries
+# Cert Spotter whenever crt.sh returns no certificate — which, with crt.sh
+# returning 502s for extended periods, is routine. The evidence-source entry
+# must name the service that actually answered: a Cert Spotter certificate
+# labelled "crt.sh" attributes real evidence to a service that returned an
+# error. The answering provider's identity rides on the graph's CT certificate
+# node provenance (`EnrichmentSource.provider`, never configuration).
+_CT_EVIDENCE_SOURCE_LABELS: dict[str, str] = {
+    "crt_sh": "Certificate Transparency (crt.sh)",
+    "cert_spotter": "Certificate Transparency (Cert Spotter)",
+}
+_CT_EVIDENCE_SOURCE_FALLBACK = "Certificate Transparency"
+
+
+def _ct_evidence_source_label(investigation: InvestigationResult) -> str:
+    """Name the CT service that supplied the certificate this report describes.
+
+    Read from the graph's certificate-transparency node, whose provenance
+    carries the identity of the provider that actually answered. Falls back to
+    the bare category when that identity is unavailable (a record persisted
+    before provenance carried it) or when the data was simulated — in neither
+    case may the report claim a specific real service.
+    """
+    graph = investigation.infrastructure_graph
+    for node in graph.nodes:
+        if node.provenance.source is EvidenceSource.CERTIFICATE_TRANSPARENCY:
+            return _CT_EVIDENCE_SOURCE_LABELS.get(
+                node.provenance.provider or "", _CT_EVIDENCE_SOURCE_FALLBACK
+            )
+    # When the CT certificate is byte-identical to the one served live, the two
+    # observations merge into a single node that keeps the directly-observed
+    # (live TLS) provenance — the CT attribution then rides on the
+    # `observed_in_ct` edge instead. See `GraphBuilder.build`.
+    for edge in graph.edges:
+        if edge.provenance.source is EvidenceSource.CERTIFICATE_TRANSPARENCY:
+            return _CT_EVIDENCE_SOURCE_LABELS.get(
+                edge.provenance.provider or "", _CT_EVIDENCE_SOURCE_FALLBACK
+            )
+    return _CT_EVIDENCE_SOURCE_FALLBACK
 
 
 def _subject_node_id(graph: InfrastructureGraph) -> str | None:
@@ -325,10 +368,15 @@ def _evidence_sources(investigation: InvestigationResult) -> list[EvidenceSource
             EvidenceSourceEntry(source="RDAP", contribution="Registration, registrar, and registrant details.")
         )
     # Gated on the CT record, not the live certificate — this line reports
-    # what crt.sh contributed, and crt.sh never observes a live handshake.
+    # what a CT log search contributed, and that search never observes a live
+    # handshake. `source` names the service that actually answered (crt.sh or
+    # its Cert Spotter fallback), read from provenance rather than assumed.
     if investigation.certificate_transparency_certificate:
         sources.append(
-            EvidenceSourceEntry(source="crt.sh", contribution="Certificate issuance and validity details.")
+            EvidenceSourceEntry(
+                source=_ct_evidence_source_label(investigation),
+                contribution="Certificate issuance and validity details.",
+            )
         )
     if infra.asn:
         sources.append(

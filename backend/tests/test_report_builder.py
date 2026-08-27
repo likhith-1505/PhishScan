@@ -16,6 +16,14 @@ from tests.conftest import LEGITIMATE_HOSTNAME, PHISHING_HOSTNAME, TEST_PROVENAN
 from utils.clock import FixedClock
 
 
+def _is_ct_evidence_source(source: str) -> bool:
+    """The report's certificate-transparency evidence-source entry, whichever
+    service supplied it. The label names the answering provider now (crt.sh or
+    its Cert Spotter fallback) rather than a hardcoded "crt.sh" — see
+    `services/report/builder.py::_ct_evidence_source_label`."""
+    return source == "crt.sh" or source.startswith("Certificate Transparency")
+
+
 class TestSeveritySorting:
     async def test_findings_are_sorted_highest_severity_first(
         self, investigation_service: InvestigationService
@@ -153,7 +161,7 @@ class TestMissingEvidence:
         cert_section = next(s for s in report.technical_evidence if s.heading == "TLS Certificate")
         assert cert_section.rows[0].value is None  # renders as "Not available"
 
-        assert not any(entry.source == "crt.sh" for entry in report.evidence_sources)
+        assert not any(_is_ct_evidence_source(entry.source) for entry in report.evidence_sources)
 
     async def test_missing_registrar_and_asn_render_as_none_not_fabricated(
         self, investigation_service: InvestigationService
@@ -215,7 +223,7 @@ class TestCertificateTransparencyIsIndependentOfLiveTls:
         cert_section = next(s for s in report.technical_evidence if s.heading == "TLS Certificate")
         assert cert_section.rows[0].value is not None  # the live certificate is still shown
 
-        assert not any(entry.source == "crt.sh" for entry in report.evidence_sources)
+        assert not any(_is_ct_evidence_source(entry.source) for entry in report.evidence_sources)
 
     async def test_ct_record_present_but_no_live_certificate_reports_ct_evidence(
         self, investigation_service: InvestigationService
@@ -233,7 +241,12 @@ class TestCertificateTransparencyIsIndependentOfLiveTls:
         cert_section = next(s for s in report.technical_evidence if s.heading == "TLS Certificate")
         assert cert_section.rows[0].value is None  # no live certificate to show
 
-        assert any(entry.source == "crt.sh" for entry in report.evidence_sources)
+        # The fixture's CT provider is the simulator (`mock_ct`), so the report
+        # must not attribute the record to a specific real service — the entry
+        # is present but generic. `test_ct_failover_provenance.py` covers the
+        # crt.sh / Cert Spotter attribution against the real providers.
+        ct_entries = [e for e in report.evidence_sources if _is_ct_evidence_source(e.source)]
+        assert ct_entries == [e for e in report.evidence_sources if e.source == "Certificate Transparency"]
 
     async def test_ct_row_never_names_the_live_certificates_issuer_when_they_differ(
         self, investigation_service: InvestigationService

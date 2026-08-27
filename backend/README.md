@@ -867,6 +867,52 @@ fail the failover collapses their per-source errors (`ct_rate_limited` vs a 502)
 "Not available" with the "why" carried only by the provider-status grid and the partial-evidence
 banner on the same screen.
 
+### CT failover provenance audit
+
+The chain from a failed crt.sh to the report was traced end to end and instrumented at the
+HTTP layer (`event_hooks` on the shared `httpx` client) plus per-provider `lookup` recorders,
+so "was this service called" is a captured fact, not an inference from the code.
+
+* **Live runtime, both services down.** crt.sh timed out (6s budget) and unauthenticated Cert
+  Spotter returned `429` for every real target tried (`openai.com`, `example.com`, `github.com`).
+  Both `lookup`s ran — two outbound `GET https://crt.sh/?q=<host>&output=json`, two outbound
+  `GET https://api.certspotter.com/v1/issuances?domain=<host>&…` — the failover raised
+  `ct_unavailable`, and the investigation completed with `certificate_transparency = None`, no CT
+  graph node, and the diagnostic `failed / ct_unavailable`. Never `no_data`, never a fabricated
+  certificate. The live TLS certificate for the same host was still reported, in its own section,
+  never promoted into the CT section.
+* **crt.sh success path could not be verified live** (502 on every probe, matching the three
+  prior milestones); the Cert Spotter success path could not be verified live either (the
+  unauthenticated per-day query quota was exhausted for this IP and no API key is configured).
+  Neither was faked. The failover decision, both parsers, and the full
+  provider→graph→API→report chain are instead pinned deterministically in
+  `tests/test_ct_failover_provenance.py`: the production `FailoverCertificateTransparencyProvider`
+  over the production `RealCrtSh…`/`RealCertSpotter…` providers, with only `httpx.MockTransport`
+  standing in for the network — a forced crt.sh 502 paired with a real-shaped Cert Spotter
+  issuances response, and every other row of the fallback table.
+* **Fix — the report no longer hard-codes `crt.sh`.** `_evidence_sources` in
+  `services/report/builder.py` (and its orphaned TypeScript port `src/lib/report-builder.ts`)
+  emitted `source: "crt.sh"` for *any* CT certificate. With crt.sh returning 502s for months, the
+  common real path is the Cert Spotter fallback — so a Cert Spotter certificate was being
+  attributed, in the user-facing report, to a service that returned an error. The label is now
+  read from the CT certificate node's provenance `provider` (or, when that node merged with an
+  identical live-TLS observation, from the `observed_in_ct` edge): `Certificate Transparency
+  (crt.sh)`, `Certificate Transparency (Cert Spotter)`, or the bare category when the provider
+  identity is unavailable or simulated. Two real reports were generated to confirm it —
+  fallback-success names Cert Spotter, both-fail carries no CT evidence-source entry at all.
+* **Graph provenance already correct.** A Cert Spotter certificate node, its `observed_in_ct`
+  edge, its SAN-sibling domain nodes and their `shares_san` edges all carry `provider =
+  cert_spotter`, `status = historical`, `source = certificate_transparency` — derived through
+  `_finalize`'s `model_copy`, which keeps the answering provider's `EnrichmentSource`. The
+  derived `structurally_identical_to` edge stays `derived` / no provider. No live-TLS provenance
+  leaks into a CT entity or vice versa.
+* **Known limitation (unchanged, now pinned).** When *every* CT service fails the per-service
+  `certificate_transparency:crt_sh` / `:cert_spotter` diagnostic rows are not emitted — the
+  failover raises and `_safe_call` collapses the stage to one `ct_unavailable` row. The distinct
+  failure modes survive only in the logs. The stage-level outcome stays correct and is what the
+  security conclusion depends on. Pinned by
+  `test_known_limitation_per_service_rows_are_lost_when_every_service_fails`.
+
 ## Infrastructure graph
 
 `GraphBuilder` (`services/graph/builder.py`) turns one investigation's `EnrichmentResult` into a

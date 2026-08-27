@@ -203,6 +203,37 @@ function technicalEvidence(investigation: InvestigationResult): TechnicalEvidenc
   ];
 }
 
+const CT_EVIDENCE_SOURCE_LABELS: Record<string, string> = {
+  crt_sh: "Certificate Transparency (crt.sh)",
+  cert_spotter: "Certificate Transparency (Cert Spotter)",
+};
+const CT_EVIDENCE_SOURCE_FALLBACK = "Certificate Transparency";
+
+/**
+ * Name the CT service that actually supplied the certificate. crt.sh is the
+ * primary, but the failover queries Cert Spotter whenever crt.sh is
+ * unreachable (see `backend/src/providers/ct/failover.py`), and reporting a
+ * Cert Spotter certificate as "crt.sh" attributes it to a service that
+ * returned an error. The answering provider rides on the graph's CT
+ * certificate node provenance (or, when that node merged with an identical
+ * live-TLS observation, on the `observed_in_ct` edge). Mirrors the backend's
+ * `_ct_evidence_source_label`.
+ */
+function ctEvidenceSourceLabel(investigation: InvestigationResult): string {
+  const graph = investigation.infrastructureGraph;
+  for (const node of graph.nodes) {
+    if (node.provenance.source === "certificate_transparency") {
+      return CT_EVIDENCE_SOURCE_LABELS[node.provenance.provider ?? ""] ?? CT_EVIDENCE_SOURCE_FALLBACK;
+    }
+  }
+  for (const edge of graph.edges) {
+    if (edge.provenance.source === "certificate_transparency") {
+      return CT_EVIDENCE_SOURCE_LABELS[edge.provenance.provider ?? ""] ?? CT_EVIDENCE_SOURCE_FALLBACK;
+    }
+  }
+  return CT_EVIDENCE_SOURCE_FALLBACK;
+}
+
 function evidenceSources(investigation: InvestigationResult): EvidenceSourceEntry[] {
   const infra = investigation.infrastructure;
   const sources: EvidenceSourceEntry[] = [];
@@ -212,8 +243,11 @@ function evidenceSources(investigation: InvestigationResult): EvidenceSourceEntr
   if (infra.registrar || infra.registeredOn) {
     sources.push({ source: "RDAP", contribution: "Registration, registrar, and registrant details." });
   }
-  if (investigation.certificate) {
-    sources.push({ source: "crt.sh", contribution: "Certificate issuance and validity details." });
+  // Gated on the CT record, not the live certificate — the live TLS handshake
+  // and a CT log search are independent observations. `source` names the
+  // service that answered, read from provenance rather than hardcoded.
+  if (investigation.certificateTransparencyCertificate) {
+    sources.push({ source: ctEvidenceSourceLabel(investigation), contribution: "Certificate issuance and validity details." });
   }
   if (infra.asn) {
     sources.push({ source: "ASN", contribution: "Network operator attribution for the hosting IP." });
