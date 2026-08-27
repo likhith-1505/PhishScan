@@ -10,9 +10,26 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 
+from pydantic import ValidationError
+
+from domain.errors import PersistenceCorruptionError
 from domain.report.models import SecurityReport
 from repositories.sqlite_store import SqliteStore
 from utils.clock import Clock, SystemClock
+
+
+def _deserialize(payload: str, record_id: str | None) -> SecurityReport:
+    """Typed-failure counterpart to `SecurityReport.model_validate_json` —
+    see `investigation_repository._deserialize` and
+    `domain.errors.PersistenceCorruptionError`."""
+    try:
+        return SecurityReport.model_validate_json(payload)
+    except ValidationError as exc:
+        which = f" '{record_id}'" if record_id else ""
+        raise PersistenceCorruptionError(
+            f"A stored report record{which} could not be read — the persisted data does not match "
+            "this build's report schema."
+        ) from exc
 
 
 class ReportRepository(ABC):
@@ -78,8 +95,8 @@ class SqliteReportRepository(ReportRepository):
 
     async def get(self, report_id: str) -> SecurityReport | None:
         payload = await self._store.get(self._COLLECTION, report_id)
-        return None if payload is None else SecurityReport.model_validate_json(payload)
+        return None if payload is None else _deserialize(payload, report_id)
 
     async def list(self) -> list[SecurityReport]:
         payloads = await self._store.list(self._COLLECTION)
-        return [SecurityReport.model_validate_json(payload) for payload in payloads]
+        return [_deserialize(payload, None) for payload in payloads]

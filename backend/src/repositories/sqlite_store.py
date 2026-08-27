@@ -13,7 +13,9 @@ via `asyncio.to_thread`, so a slow disk cannot block the event loop, and
 each call opens its own short-lived connection (`sqlite3` connections are
 not safe to share across threads). WAL mode lets reads proceed during a
 write, and `busy_timeout` makes concurrent writers wait rather than raise
-`database is locked`.
+`database is locked`. The per-collection `seq` is assigned by a subquery
+inside the INSERT (see `put`) so concurrent writers cannot hand two records
+the same `seq` and, with it, an unstable `list()` order.
 
 Schema changes are applied idempotently in `_initialize` — `CREATE TABLE IF
 NOT EXISTS` only. Nothing here ever drops or rewrites existing rows.
@@ -91,18 +93,34 @@ class SqliteStore:
             # A monotonically increasing sequence gives a stable
             # "most recent first" ordering that does not depend on parsing
             # timestamps or on rowid reuse.
-            next_seq = connection.execute(
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection = ?", (collection,)
-            ).fetchone()[0]
+            #
+            # `MAX(seq) + 1` is computed as a scalar subquery *inside* the
+            # INSERT, not as a separate `SELECT` first: a bare `SELECT` runs
+            # in autocommit (sqlite3's default deferred isolation begins a
+            # transaction only on the first write), so two concurrent
+            # `put`s would both read the same MAX before either's INSERT
+            # took the write lock, and both would write `MAX + 1` — colliding
+            # `seq` values, and with them an unstable `list()` order for
+            # records created concurrently. The subquery here executes as
+            # part of the INSERT statement, under the write lock SQLite
+            # serializes writers on, so each writer sees the previous
+            # writer's committed `seq`.
+            #
+            # On ON CONFLICT the subquery still runs and its value is
+            # discarded (the DO UPDATE clause never touches `seq`) — one
+            # wasted integer, no correctness cost.
             connection.execute(
                 """
                 INSERT INTO records (collection, id, payload, created_at, updated_at, seq)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (
+                    ?, ?, ?, ?, ?,
+                    (SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection = ?)
+                )
                 ON CONFLICT(collection, id) DO UPDATE SET
                     payload = excluded.payload,
                     updated_at = excluded.updated_at
                 """,
-                (collection, record_id, payload, timestamp, timestamp, next_seq),
+                (collection, record_id, payload, timestamp, timestamp, collection),
             )
 
         await self._run(run)

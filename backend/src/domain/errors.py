@@ -42,3 +42,19 @@ class ReportGenerationFailedError(PhishScanError):
 
 class TargetMismatchError(PhishScanError):
     code = "TARGET_MISMATCH"
+
+
+class PersistenceCorruptionError(PhishScanError):
+    """A stored record could not be reconstructed into its domain object.
+
+    Raised by the repositories when `model_validate_json` rejects a payload
+    — malformed JSON, an enum value this build doesn't know, a missing
+    required field, an out-of-range score. The record is *not* silently
+    repaired or partially loaded (that would present a corrupt investigation
+    as a valid one); it fails loudly, but as this typed error rather than a
+    bare `ValidationError` so the API answers "a stored record is
+    unreadable" instead of a generic "unexpected error", and monitoring can
+    tell persistence corruption apart from an application bug.
+    """
+
+    code = "PERSISTENCE_CORRUPTION"

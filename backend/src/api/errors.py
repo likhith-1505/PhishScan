@@ -18,6 +18,7 @@ from domain.errors import (
     InvalidUrlError,
     InvestigationFailedError,
     InvestigationNotFoundError,
+    PersistenceCorruptionError,
     PhishScanError,
     ReportGenerationFailedError,
     ReportNotFoundError,
@@ -60,6 +61,16 @@ def install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(InvestigationFailedError)
     async def _investigation_failed(_: Request, exc: InvestigationFailedError) -> JSONResponse:
         logger.error("investigation pipeline failure", exc_info=True)
+        return _json_error(status.HTTP_500_INTERNAL_SERVER_ERROR, exc.code, exc.message)
+
+    @app.exception_handler(PersistenceCorruptionError)
+    async def _persistence_corruption(_: Request, exc: PersistenceCorruptionError) -> JSONResponse:
+        # A stored record could not be reconstructed. Server-side data
+        # problem, not a client one — 500 — but with its own code so it is
+        # not confused with an application bug (`INTERNAL_ERROR`). The
+        # message is already generic (see the error's docstring); it names
+        # no field and echoes no `ValidationError` detail.
+        logger.error("persistence corruption", exc_info=True)
         return _json_error(status.HTTP_500_INTERNAL_SERVER_ERROR, exc.code, exc.message)
 
     @app.exception_handler(PhishScanError)

@@ -15,9 +15,27 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 
+from pydantic import ValidationError
+
+from domain.errors import PersistenceCorruptionError
 from domain.investigation.models import Investigation
 from repositories.sqlite_store import SqliteStore
 from utils.clock import Clock, SystemClock
+
+
+def _deserialize(payload: str, record_id: str | None) -> Investigation:
+    """`Investigation.model_validate_json`, but a rejection becomes a typed
+    `PersistenceCorruptionError` instead of a bare `pydantic` `ValidationError`
+    that the API can only render as a generic 500 — see that error's docstring.
+    """
+    try:
+        return Investigation.model_validate_json(payload)
+    except ValidationError as exc:
+        which = f" '{record_id}'" if record_id else ""
+        raise PersistenceCorruptionError(
+            f"A stored investigation record{which} could not be read — the persisted data does not "
+            "match this build's investigation schema."
+        ) from exc
 
 
 class InvestigationRepository(ABC):
@@ -85,7 +103,8 @@ class SqliteInvestigationRepository(InvestigationRepository):
     second, hand-maintained table definition to drift from it. Reading
     back goes through `model_validate_json`, which means a payload written
     by an older build that no longer satisfies the model fails loudly here
-    rather than silently producing a half-populated object.
+    (as `PersistenceCorruptionError`, never a half-populated object) rather
+    than silently producing garbage.
     """
 
     _COLLECTION = "investigation"
@@ -100,7 +119,7 @@ class SqliteInvestigationRepository(InvestigationRepository):
 
     async def get(self, investigation_id: str) -> Investigation | None:
         payload = await self._store.get(self._COLLECTION, investigation_id)
-        return None if payload is None else Investigation.model_validate_json(payload)
+        return None if payload is None else _deserialize(payload, investigation_id)
 
     async def update(self, investigation: Investigation) -> Investigation:
         await self._write(investigation)
@@ -108,7 +127,7 @@ class SqliteInvestigationRepository(InvestigationRepository):
 
     async def list(self) -> list[Investigation]:
         payloads = await self._store.list(self._COLLECTION)
-        return [Investigation.model_validate_json(payload) for payload in payloads]
+        return [_deserialize(payload, None) for payload in payloads]
 
     async def _write(self, investigation: Investigation) -> None:
         await self._store.put(

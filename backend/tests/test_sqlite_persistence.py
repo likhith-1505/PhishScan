@@ -9,6 +9,8 @@ developer's real `var/phishscan.db`.
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
 from datetime import UTC, datetime
 
 import pytest
@@ -104,6 +106,49 @@ class TestInvestigationDurability:
         assert restored is not None
         assert restored.result is not None
         assert restored.result == result
+
+
+class TestConcurrentWritesGetAStableOrder:
+    """`SqliteStore.put` assigns `seq` with a subquery inside the INSERT, so
+    concurrent writers cannot be handed the same `seq` (which they were,
+    when it was a separate `SELECT MAX(seq)` in autocommit before the write
+    lock). A duplicate `seq` makes `list()`'s `ORDER BY seq DESC` fall back
+    to b-tree order for the tied rows — history out of creation order.
+    """
+
+    async def test_many_concurrent_puts_get_distinct_sequential_seqs(self, store: SqliteStore) -> None:
+        n = 200
+        await asyncio.gather(
+            *(
+                store.put("c", f"id{i}", f'{{"i": {i}}}', timestamp="2026-01-01T00:00:00+00:00")
+                for i in range(n)
+            )
+        )
+
+        with sqlite3.connect(store._path) as connection:  # noqa: SLF001 - reading raw rows is the point
+            seqs = [row[0] for row in connection.execute("SELECT seq FROM records WHERE collection = 'c'").fetchall()]
+
+        assert len(seqs) == n
+        assert sorted(seqs) == list(range(1, n + 1)), "every concurrent write must get its own seq, 1..n"
+
+    async def test_list_order_is_a_total_order_and_stable_under_concurrent_creates(
+        self, store: SqliteStore
+    ) -> None:
+        repo = SqliteInvestigationRepository(store)
+        await asyncio.gather(*(repo.create(_tracking(f"inv_{i}", LEGITIMATE_HOSTNAME)) for i in range(50)))
+
+        first = [i.id for i in await repo.list()]
+        second = [i.id for i in await repo.list()]
+
+        assert len(first) == 50
+        assert len(set(first)) == 50, "no record dropped or duplicated"
+        assert first == second, "list order must be a stable total order, not b-tree order over seq ties"
+
+    async def test_sequential_creates_are_listed_newest_first(self, store: SqliteStore) -> None:
+        repo = SqliteInvestigationRepository(store)
+        for i in range(5):
+            await repo.create(_tracking(f"inv_{i}", LEGITIMATE_HOSTNAME))
+        assert [i.id for i in await repo.list()] == ["inv_4", "inv_3", "inv_2", "inv_1", "inv_0"]
 
 
 class TestReportDurability:
