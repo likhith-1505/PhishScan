@@ -830,6 +830,43 @@ provenance from the old `evidence_source` string with status `unavailable`. Deli
 resolved infrastructure from fabricated infrastructure, so upgrading it would quietly relabel
 fabricated data already sitting in people's databases as real.
 
+### Live data truth audit
+
+Fresh real investigations of `openai.com`, `proton.me`, `github.com`, `wikipedia.org`,
+`example.com` and `xn--mnchen-3ya.de` were traced field by field and checked against `dig`,
+`openssl s_client`, Team Cymru whois, RIPEstat, and each registry's own RDAP.
+
+* **DNS, RDAP, ASN, live TLS matched the independent source exactly.** The only transformations
+  are canonicalization: hostnames lowercased and root-dot-stripped, and the certificate serial
+  rendered as canonical minimal-hex — `openssl` prints `05E4DD…`, PhishScan `5E4DD…`, the same
+  integer (`{serial:X}` in `providers/tls/live.py`). DNS answer *order* varies run to run behind a
+  CDN; the graph is order-independent because every identity is content-derived.
+* **Every graph node and edge traced to a concrete observation.** `resolves_to`/`delegated_to`
+  from a DNS record; `announced_by` from the ASN lookup *for that specific IP* (per-address, never
+  IP A's ASN on IP B's node); `registered_with` from an RDAP entity; `presents_cert` from a live
+  handshake only; `shares_san` from a real SAN entry; `structurally_identical_to` marked `derived`,
+  naming no provider. wikipedia.org's 14 related domains are exactly the 14 non-wildcard, non-self
+  SANs on its live certificate.
+* **crt.sh was 502 and Cert Spotter rate-limited throughout.** No fixture was substituted:
+  `certificate_transparency` is `None` and the diagnostic reads `failed / ct_unavailable`, which
+  the UI keeps distinct from "the logs hold nothing" (`ct.py`'s `NO_DATA` vs `UNAVAILABLE`).
+* **`.me` and `.de` have no RDAP endpoint in IANA's bootstrap registry** (verified against
+  `data.iana.org/rdap/dns.json`), so `rdap_tld_not_supported` is correct — `registrar` is absent,
+  not fabricated, and the diagnostic says why.
+* **Controlled failure of each provider** never produced `0`, `empty`, `safe`, or a made-up value:
+  the field goes absent and the diagnostic goes `failed` with its specific `error_code`. Total
+  failure lands at `unassessed` / `insufficient_evidence`, not `low` / `legitimate`.
+* **No production module reaches a fixture, simulator, or hardcoded target table.** The only
+  domain-name literals in `src/` are `BRAND_DOMAINS` / `LOW_COST_TLDS` in
+  `services/detection/heuristics.py` — detection-rule inputs that feed the semantic *score*,
+  disclosed in that module's own docstring, never an observation.
+
+Pinned by `tests/test_live_observation_provenance.py`. Remaining, minor: when *both* CT sources
+fail the failover collapses their per-source errors (`ct_rate_limited` vs a 502) into one
+`ct_unavailable`; and the collapsed Technical Analysis panel renders a failed-RDAP registrar as
+"Not available" with the "why" carried only by the provider-status grid and the partial-evidence
+banner on the same screen.
+
 ## Infrastructure graph
 
 `GraphBuilder` (`services/graph/builder.py`) turns one investigation's `EnrichmentResult` into a

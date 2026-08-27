@@ -12,6 +12,12 @@ htmlcov/
 dist/
 build/
 
+# The default persistence directory (`Settings.persistence_path`,
+# `var/phishscan.db`). A locally-run backend accumulates real investigations
+# here; they must never be committed. `/var/models/` etc. below are covered
+# separately for ML outputs.
+/var/
+
 # ml/graphsage — model checkpoints, training outputs, experiment logs.
 # Tests only ever write these under pytest's tmp_path (auto-cleaned) or
 # equivalent throwaway locations — nothing here should ever need to be
