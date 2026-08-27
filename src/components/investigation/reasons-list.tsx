@@ -9,7 +9,19 @@ interface ReasonsListProps {
   reasons: StructuredReason[];
 }
 
-/** Structured, weighted reasons behind the verdict — "why it was flagged". */
+/**
+ * The findings behind the verdict, ordered by severity — "why it was flagged".
+ *
+ * `reason.weight` is a fixed per-severity ordering value, NOT a share of the
+ * risk score (see `StructuredReason.weight` in the backend). Findings are
+ * generated after fusion has already produced the score and never feed back
+ * into it, so no reason has a contribution to report. Describing the list as
+ * "contributors to the overall risk score" and drawing `weight` as a filled
+ * percentage meter asserted a breakdown the pipeline does not compute: an
+ * investigation scoring 0.0 whose only finding was "No Corroborating
+ * Findings" still showed a filled 15% bar. The bar stays as a severity
+ * indicator; what changed is that it no longer claims to be a score share.
+ */
 export function ReasonsList({ reasons }: ReasonsListProps) {
   const sorted = [...reasons].sort((a, b) => b.weight - a.weight);
 
@@ -17,7 +29,7 @@ export function ReasonsList({ reasons }: ReasonsListProps) {
     <Card className="p-6">
       <SectionHeader
         title="Why it was flagged"
-        description="Ranked contributors to the overall risk score."
+        description="Findings behind this verdict, ordered by severity. Not a risk-score breakdown."
         icon={<ListChecks className="size-4" aria-hidden />}
       />
       <ol className="mt-5 space-y-4">
@@ -32,12 +44,11 @@ export function ReasonsList({ reasons }: ReasonsListProps) {
                 <StatusBadge display={SIGNAL_SEVERITY_DISPLAY[reason.severity]} size="sm" />
               </div>
               <p className="mt-0.5 text-sm text-muted-foreground">{reason.description}</p>
+              {/* A severity indicator, not a score share — the value is a
+                  fixed constant per severity tier. */}
               <div
-                role="meter"
-                aria-label={`${reason.label} contribution weight`}
-                aria-valuenow={Math.round(reason.weight * 100)}
-                aria-valuemin={0}
-                aria-valuemax={100}
+                role="img"
+                aria-label={`Severity: ${reason.severity}`}
                 className="mt-2 h-1 w-full max-w-40 overflow-hidden rounded-full bg-muted"
               >
                 <div

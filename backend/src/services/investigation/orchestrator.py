@@ -145,6 +145,11 @@ _FINDING_SEVERITY_TO_SIGNAL_SEVERITY: dict[Severity, SignalSeverity] = {
     Severity.HIGH: SignalSeverity.HIGH_RISK,
     Severity.CRITICAL: SignalSeverity.CRITICAL,
 }
+# Ordering weight for `StructuredReason`, keyed on severity alone — see that
+# model's `weight` docstring. Deliberately *not* a score contribution: every
+# reason of a severity gets the same number, and findings are generated after
+# fusion has already produced `risk_score`, so none of these can have
+# contributed to it.
 _FINDING_SEVERITY_WEIGHT: dict[Severity, float] = {
     Severity.CRITICAL: 0.4,
     Severity.HIGH: 0.25,
