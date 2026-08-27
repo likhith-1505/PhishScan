@@ -39,12 +39,13 @@ function SignalSegments({ value }: { value: number }) {
 }
 
 /**
- * The independent model signals behind the verdict — semantic, infrastructure,
- * and how much graph context actually backed the infrastructure read. These
- * are model signal strengths, not calibrated probabilities, and are not
- * directly equivalent to one another. Limited graph context is a statement
- * about data availability, not a safety signal — the copy here says so
- * explicitly rather than letting a reader infer it.
+ * The independent heuristic signals behind the verdict — semantic,
+ * infrastructure, and how much graph context actually backed the
+ * infrastructure read. These are rule-based signal strengths, not calibrated
+ * probabilities, and are not directly equivalent to one another. Limited
+ * graph context is a statement about data availability, not a safety
+ * signal — the copy here says so explicitly rather than letting a reader
+ * infer it.
  */
 export function ModelEvidence({
   semanticScore,
@@ -65,8 +66,8 @@ export function ModelEvidence({
   return (
     <Card className="p-6">
       <SectionHeader
-        title="Model evidence"
-        description="Independent signals behind the verdict — not directly comparable probabilities."
+        title="Signal strengths"
+        description="Independent heuristic signals behind the verdict — not directly comparable probabilities."
         icon={<GitCompare className="size-4" aria-hidden />}
         action={<ModelStatusBadge modelStatus={modelStatus} />}
       />

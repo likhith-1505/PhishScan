@@ -63,7 +63,7 @@ export function AssessmentTab({ investigation }: AssessmentTabProps) {
           title={isExperimental ? "Experimental" : "Production"}
         >
           {isExperimental
-            ? "The current assessment models are under development and have not yet been validated as the final hybrid detector."
+            ? "The verdict, risk score and signal strengths come from deterministic heuristics, not a trained or validated detector. A validated hybrid detector is a later milestone."
             : "This investigation was produced by a validated production assessment."}
         </Notice>
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">

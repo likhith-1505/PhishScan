@@ -9,7 +9,7 @@ interface SemanticAnalysisCardProps {
   signals: EvidenceSignal[];
 }
 
-/** URL-semantics model result: a single score plus the plain-language signals behind it. */
+/** URL-semantics heuristic result: a single score plus the plain-language signals behind it. */
 export function SemanticAnalysisCard({ score, signals }: SemanticAnalysisCardProps) {
   return (
     <Card className="p-6">

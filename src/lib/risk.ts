@@ -1,4 +1,4 @@
-import { CircleHelp, ShieldAlert, ShieldCheck, ShieldQuestionMark, type LucideIcon } from "lucide-react";
+import { CircleHelp, Shield, ShieldAlert, ShieldQuestionMark, type LucideIcon } from "lucide-react";
 import { Classification, GraphContextStrength, RiskCategory, Severity, SignalSeverity } from "@/types/investigation";
 
 /**
@@ -57,7 +57,7 @@ export const RISK_CATEGORY_DISPLAY: Record<RiskCategory, SeverityDisplay> = {
   [RiskCategory.Low]: {
     label: "Low",
     shortLabel: "LOW",
-    description: "No meaningful evidence of malicious intent was found.",
+    description: "The current heuristics found no adverse signal — an absence of signal, not a verified all-clear.",
     badgeClassName:
       "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900",
     textClassName: "text-emerald-600 dark:text-emerald-400",
@@ -135,8 +135,14 @@ export const CLASSIFICATION_DISPLAY: Record<Classification, ClassificationDispla
     textClassName: "text-stone-600 dark:text-stone-300",
   },
   [Classification.Legitimate]: {
-    label: "Legitimate",
-    icon: ShieldCheck,
+    // "No adverse signal", not "Legitimate": the heuristics reaching a low
+    // score means their fixed rules did not match, not that the site was
+    // verified legitimate. A plain shield, not `ShieldCheck` — a checkmark
+    // asserts "verified", which the pipeline never establishes. See
+    // `backend/README.md`'s "Credibility audit: the LOW verdict is not a
+    // safety claim".
+    label: "No adverse signal",
+    icon: Shield,
     textClassName: "text-emerald-600 dark:text-emerald-400",
   },
   [Classification.Suspicious]: {

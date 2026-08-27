@@ -346,7 +346,17 @@ def _evidence_sources(investigation: InvestigationResult) -> list[EvidenceSource
 
 def _executive_summary(investigation: InvestigationResult, context: GraphContextSummary) -> ExecutiveSummary:
     verdict_label = _RISK_CATEGORY_LABEL[investigation.risk_category]
-    classification_label = _CLASSIFICATION_LABEL[investigation.classification]
+    # Only stated when the heuristics reached an *adverse* classification.
+    # "classified as legitimate" reads as a determination that the site is
+    # legitimate; all the pipeline knows for a low score is that its fixed
+    # heuristics did not match. "classified as phishing/suspicious" is a real
+    # claim the rules make, and is kept. See `backend/README.md`'s
+    # "Credibility audit: the LOW verdict is not a safety claim".
+    classification_clause = (
+        f" (classified as {_CLASSIFICATION_LABEL[investigation.classification]})"
+        if investigation.classification in (Classification.PHISHING, Classification.SUSPICIOUS)
+        else ""
+    )
     disposition = _RECOMMENDATION[investigation.risk_category]
 
     findings_count = len(investigation.findings)
@@ -371,8 +381,8 @@ def _executive_summary(investigation: InvestigationResult, context: GraphContext
         )
     else:
         narrative = (
-            f"PhishScan investigated {investigation.domain} and assessed it as {verdict_label} "
-            f"(classified as {classification_label}), with a risk score of "
+            f"PhishScan investigated {investigation.domain} and assessed it as {verdict_label} risk"
+            f"{classification_clause}, with a risk score of "
             f"{investigation.risk_score:.0f}/100. {findings_clause}. Infrastructure evidence coverage "
             f"was {investigation.evidence_coverage:.0f}%, with {_GRAPH_CONTEXT_LABEL[context.strength]} "
             f"graph context ({context.node_count} node(s), {context.edge_count} relationship(s), "

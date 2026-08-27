@@ -157,8 +157,8 @@ export function OverviewTab({
           />
           <div className="mt-5 flex items-center gap-6">
             <div>
-              <p className="text-metadata">Model status</p>
-              <p className="text-technical mt-1 text-2xl">{investigation.modelStatus === ModelStatus.Experimental ? "Experimental" : "Production"}</p>
+              <p className="text-metadata">Assessment</p>
+              <p className="text-technical mt-1 text-2xl">{investigation.modelStatus === ModelStatus.Experimental ? "Heuristic" : "Production"}</p>
             </div>
             <div>
               <p className="text-metadata">Evidence coverage</p>

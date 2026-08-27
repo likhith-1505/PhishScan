@@ -1084,6 +1084,39 @@ These rules are not a classifier and are not calibrated. They are labelled
 EXPERIMENTAL because that is what they are, and they will be replaced by the
 trained model.
 
+### Credibility audit: the LOW verdict is not a safety claim
+
+A separate audit traced every user-visible sentence back to the rule that
+produced it and corrected the ones that implied a stronger conclusion than a
+deterministic heuristic scoring 0 can support. `WeightedFusion` labels any
+score below its suspicious threshold `Classification.LEGITIMATE`; on a real
+domain that only means *four lexical rules did not match and the structural
+rules did not fire* — an absence of adverse signal, not a verification.
+
+- **Headline summary.** The LOW line was "not associated with meaningful
+  semantic or infrastructure risk indicators at the time of analysis" — a
+  cleared-verdict reading that also implied a full infrastructure examination
+  which, with CT frequently unavailable, rarely happens. It now says the
+  domain "did not match any of PhishScan's current phishing heuristics …
+  This is an absence of signal, not a verified all-clear."
+- **Verdict badge.** The `Legitimate` classification rendered a green
+  `ShieldCheck`; a checkmark asserts "verified". It is now a plain `Shield`,
+  and the (currently unrendered) display label is "No adverse signal".
+- **"Model assessment · Experimental"** → **"Heuristic assessment ·
+  Experimental"**; the tooltip no longer calls the rules a "development-build
+  model" or mentions a "model confidence" that is never produced. "Model
+  evidence" → "Signal strengths".
+- **"Why it was flagged" / "Risk factors"** retitle to "Checks performed" /
+  "Checks summary" when no finding is Suspicious-or-worse — a clean domain's
+  one finding is the absence observation "No Corroborating Findings", and an
+  absence is not a reason a domain "was flagged" or a risk factor.
+- **Report narrative.** "(classified as legitimate)" is dropped; the clause
+  is kept only for an adverse `phishing`/`suspicious` classification, which
+  is a real claim the rules make.
+
+Pinned by `tests/test_credibility_language.py`. An adverse verdict is
+untouched — the audit's rule was precise language, not uniform caution.
+
 ## Assessment states
 
 An investigation ends in one of four states. Three are verdicts; the fourth is

@@ -675,4 +675,15 @@ class InvestigationService:
             return f"{hostname} has a small number of signals that warrant caution, though no single indicator is conclusive on its own."
         if risk_category == RiskCategory.GUARDED:
             return f"{hostname} shows minor signals worth noting, but nothing that individually or collectively points to malicious intent."
-        return f"{hostname} was not associated with meaningful semantic or infrastructure risk indicators at the time of analysis."
+        # LOW. Deliberately not "was not associated with risk indicators" —
+        # that reads as a cleared verdict and implies a comprehensive
+        # infrastructure examination. The pipeline only knows that a fixed
+        # set of lexical and structural heuristics did not match; that is an
+        # absence of adverse signal, not a verification. See
+        # `backend/README.md`'s "Credibility audit: the LOW verdict is not a
+        # safety claim".
+        return (
+            f"{hostname} did not match any of PhishScan's current phishing heuristics, and no adverse "
+            "indicators were found in the evidence collected. This is an absence of signal, not a "
+            "verified all-clear."
+        )
