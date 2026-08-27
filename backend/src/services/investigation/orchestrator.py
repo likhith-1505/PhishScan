@@ -9,6 +9,8 @@ together in `app/dependencies.py`.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 
@@ -195,6 +197,13 @@ class InvestigationService:
         )
         await self._repository.create(tracking)
 
+        # Tracks the in-flight "record this as completed" write, so a
+        # cancellation landing during it (see the `except CancelledError`
+        # clause below) can wait for *that* write rather than starting a
+        # second, competing one. `None` until the pipeline actually has a
+        # result to persist.
+        result_write: asyncio.Task[Investigation] | None = None
+
         try:
             enrichment = await self._enrichment.enrich(normalized.hostname, investigation_id=investigation_id)
             graph_started = time.monotonic()
@@ -303,7 +312,27 @@ class InvestigationService:
                 diagnostics=diagnostics,
             )
 
-            await self._repository.update(tracking.with_result(result, completed_at=completed_at))
+            # Shielded, and tracked via `result_write` rather than a plain
+            # `await`: `SqliteInvestigationRepository.update` performs its
+            # write on a worker thread (`asyncio.to_thread`), and cancelling
+            # the coroutine that is awaiting a `to_thread` call does not stop
+            # the underlying thread — the write keeps running regardless. A
+            # bare `await` here would let a cancellation landing mid-write
+            # fall into the `except CancelledError` clause below, which would
+            # then start a *second*, independent write recording the
+            # investigation as failed — racing this one for whichever
+            # commits last. That race is real, not hypothetical: it silently
+            # decides whether a caller reading this investigation back later
+            # sees the real, complete result or "interrupted, no result",
+            # and under write contention (this store's `busy_timeout` is 10s)
+            # the window is wide enough to matter. The `except` clause below
+            # awaits this same task instead of starting a competing write, so
+            # the two can never race — see `asyncio.shield`'s documented
+            # cancellation idiom.
+            result_write = asyncio.ensure_future(
+                self._repository.update(tracking.with_result(result, completed_at=completed_at))
+            )
+            await asyncio.shield(result_write)
             logger.info(
                 "investigation completed",
                 extra={
@@ -314,6 +343,47 @@ class InvestigationService:
                 },
             )
             return result
+        except asyncio.CancelledError:
+            # The investigation was cancelled mid-flight (a server shutdown,
+            # a request timeout, a caller abandoning the await). The pipeline
+            # is a single synchronous pass with no resume path, so the
+            # tracking record created above would otherwise sit in `RUNNING`
+            # forever — indistinguishable in history from one that is still
+            # in progress.
+            if result_write is not None:
+                # The completed-result write was already under way (see
+                # above) — wait for that specific write to actually land
+                # instead of starting a second, competing one. This is the
+                # documented `asyncio.shield` pattern: the shield kept
+                # `result_write` running when this task was cancelled, so
+                # awaiting it again here does not repeat any work — it just
+                # blocks until the write already in flight finishes.
+                with contextlib.suppress(Exception):
+                    await result_write
+            else:
+                # No result was ever produced, so there is nothing a second
+                # write could race against — record it as failed on a
+                # best-effort, shielded write (so a second cancellation still
+                # lets the write land), then let the cancellation propagate.
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(
+                        self._repository.update(
+                            tracking.with_failure(
+                                "The investigation was interrupted before it completed.",
+                                completed_at=self._clock.now(),
+                            )
+                        )
+                    )
+            logger.warning(
+                "investigation cancelled",
+                extra={
+                    "investigation_id": investigation_id,
+                    "hostname": normalized.hostname,
+                    "status": "cancelled",
+                    "duration_ms": round((time.monotonic() - started_at) * 1000, 1),
+                },
+            )
+            raise
         except Exception as exc:
             failed_at = self._clock.now()
             await self._repository.update(tracking.with_failure(str(exc), completed_at=failed_at))

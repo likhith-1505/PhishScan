@@ -16,7 +16,7 @@ unit-test without mocking anything external.
 from __future__ import annotations
 
 from domain.findings.enums import SEVERITY_ORDER
-from domain.infrastructure.models import InfrastructureGraph
+from domain.infrastructure.models import CertificateInfo, InfrastructureGraph
 from domain.investigation.enums import Classification, GraphContextStrength, RiskCategory
 from domain.investigation.models import InvestigationResult
 from domain.report.models import (
@@ -102,7 +102,21 @@ _NO_CT_EVIDENCE = (
     "TLS certificate — self-signed and unlogged certificates are not visible to certificate "
     "transparency."
 )
-_CT_EVIDENCE_LOGGED = "A logged certificate was found — see the TLS Certificate section above."
+
+
+def _ct_evidence_logged(ct_certificate: CertificateInfo) -> str:
+    """The CT log entry, not the live certificate — see `_technical_evidence`.
+
+    Deliberately does not say "see the TLS Certificate section above": that
+    section renders `investigation.certificate` (the live handshake), which
+    is routinely a *different* certificate than the one a CT log recorded —
+    a domain that has since rotated CAs still has CT entries naming the
+    previous issuer, and a domain with no live TLS at all can still have CT
+    history. Pointing at a section that may say "Not available" for the
+    domain the CT log just confirmed evidence for is exactly the confusion
+    this sentence exists to avoid.
+    """
+    return f"A certificate transparency log entry was found for this domain, issued by {ct_certificate.issuer}."
 
 
 def _subject_node_id(graph: InfrastructureGraph) -> str | None:
@@ -171,6 +185,11 @@ def _technical_evidence(investigation: InvestigationResult) -> list[TechnicalEvi
     infra = investigation.infrastructure
     nameservers = [record.value for record in investigation.dns_records if record.type == "NS"]
     certificate = investigation.certificate
+    # Deliberately the CT record, not `certificate` above: the two are
+    # independent observations (a live handshake vs. a public log entry) and
+    # are routinely different certificates for the same domain — see
+    # `_ct_evidence_logged`.
+    ct_certificate = investigation.certificate_transparency_certificate
 
     sections = [
         TechnicalEvidenceSection(
@@ -245,11 +264,16 @@ def _technical_evidence(investigation: InvestigationResult) -> list[TechnicalEvi
             # A deliberate exception to "unavailable -> None": the honest
             # distinction between "no CT evidence" and "no TLS certificate"
             # (see the report-engine brief's §24) needs its own sentence,
-            # not a bare "Not available".
+            # not a bare "Not available". Gated on `ct_certificate`, not
+            # `certificate` — the live TLS handshake and the CT log are
+            # independent observations, and were previously conflated here:
+            # a domain with live TLS but no CT history read as "CT evidence
+            # found", and one with CT history but no live TLS read as "no CT
+            # evidence" — both backwards.
             rows=[
                 TechnicalEvidenceRow(
                     label="CT evidence",
-                    value=_CT_EVIDENCE_LOGGED if certificate else _NO_CT_EVIDENCE,
+                    value=_ct_evidence_logged(ct_certificate) if ct_certificate else _NO_CT_EVIDENCE,
                 )
             ],
         ),
@@ -286,7 +310,9 @@ def _evidence_sources(investigation: InvestigationResult) -> list[EvidenceSource
         sources.append(
             EvidenceSourceEntry(source="RDAP", contribution="Registration, registrar, and registrant details.")
         )
-    if investigation.certificate:
+    # Gated on the CT record, not the live certificate — this line reports
+    # what crt.sh contributed, and crt.sh never observes a live handshake.
+    if investigation.certificate_transparency_certificate:
         sources.append(
             EvidenceSourceEntry(source="crt.sh", contribution="Certificate issuance and validity details.")
         )

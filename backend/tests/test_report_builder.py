@@ -135,7 +135,13 @@ class TestMissingEvidence:
         self, investigation_service: InvestigationService
     ) -> None:
         result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
-        report = ReportBuilder().build(result.model_copy(update={"certificate": None}))
+        # Both blanked: the CT row is gated on `certificate_transparency_certificate`,
+        # not `certificate` (see `TestCertificateTransparencyIsIndependentOfLiveTls`
+        # below) — this test is specifically about the case where *neither*
+        # exists, so it has to blank both to still exercise that case.
+        report = ReportBuilder().build(
+            result.model_copy(update={"certificate": None, "certificate_transparency_certificate": None})
+        )
 
         ct_section = next(s for s in report.technical_evidence if s.heading == "Certificate Transparency")
         ct_value = ct_section.rows[0].value
@@ -180,6 +186,74 @@ class TestMissingEvidence:
         assert len(ns_section.rows) == 1
         assert ns_section.rows[0].value is None
         assert not any(entry.source == "DNS" for entry in report.evidence_sources)
+
+
+class TestCertificateTransparencyIsIndependentOfLiveTls:
+    """The live TLS handshake and a public CT log are separate observations —
+    `certificate` and `certificate_transparency_certificate` on
+    `InvestigationResult` — and are routinely different certificates for the
+    same domain (a rotated CA leaves old CT entries; a domain can have
+    live TLS with no CT history at all, or CT history with no live TLS up
+    right now). The report's "Certificate Transparency" row and its `crt.sh`
+    evidence-source entry used to be gated on `certificate` (the live one)
+    instead of `certificate_transparency_certificate`, so they reported the
+    wrong fact whenever the two diverged — see
+    `services/report/builder.py::_ct_evidence_logged`.
+    """
+
+    async def test_live_certificate_present_but_no_ct_record_reports_ct_absence(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
+        assert result.certificate is not None  # the mock investigation has both by default
+        report = ReportBuilder().build(result.model_copy(update={"certificate_transparency_certificate": None}))
+
+        ct_section = next(s for s in report.technical_evidence if s.heading == "Certificate Transparency")
+        assert ct_section.rows[0].value is not None
+        assert "no certificate transparency evidence" in ct_section.rows[0].value.lower()
+
+        cert_section = next(s for s in report.technical_evidence if s.heading == "TLS Certificate")
+        assert cert_section.rows[0].value is not None  # the live certificate is still shown
+
+        assert not any(entry.source == "crt.sh" for entry in report.evidence_sources)
+
+    async def test_ct_record_present_but_no_live_certificate_reports_ct_evidence(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
+        assert result.certificate_transparency_certificate is not None
+        report = ReportBuilder().build(result.model_copy(update={"certificate": None}))
+
+        ct_section = next(s for s in report.technical_evidence if s.heading == "Certificate Transparency")
+        ct_value = ct_section.rows[0].value
+        assert ct_value is not None
+        assert "no certificate transparency evidence" not in ct_value.lower()
+        assert result.certificate_transparency_certificate.issuer in ct_value
+
+        cert_section = next(s for s in report.technical_evidence if s.heading == "TLS Certificate")
+        assert cert_section.rows[0].value is None  # no live certificate to show
+
+        assert any(entry.source == "crt.sh" for entry in report.evidence_sources)
+
+    async def test_ct_row_never_names_the_live_certificates_issuer_when_they_differ(
+        self, investigation_service: InvestigationService
+    ) -> None:
+        """The two certificates can genuinely differ — a rotated CA is the
+        common real-world case. The CT row must describe the CT certificate,
+        never the live one, when they disagree."""
+        result = await investigation_service.investigate(f"https://{LEGITIMATE_HOSTNAME}")
+        assert result.certificate_transparency_certificate is not None
+        assert result.certificate is not None
+        different_ct_cert = result.certificate_transparency_certificate.model_copy(
+            update={"issuer": "Old CA That No Longer Issues For This Domain"}
+        )
+        report = ReportBuilder().build(result.model_copy(update={"certificate_transparency_certificate": different_ct_cert}))
+
+        ct_section = next(s for s in report.technical_evidence if s.heading == "Certificate Transparency")
+        ct_value = ct_section.rows[0].value
+        assert ct_value is not None
+        assert "Old CA That No Longer Issues For This Domain" in ct_value
+        assert result.certificate.issuer not in ct_value
 
 
 def _single_node_graph(domain: str) -> InfrastructureGraph:

@@ -47,9 +47,21 @@ class SqliteStore:
     """A tiny JSON document store: `(collection, id) -> payload`, ordered by insertion."""
 
     def __init__(self, database_path: str) -> None:
+        # `:memory:` cannot work here: every operation opens its own
+        # short-lived connection (the threading model this store depends on),
+        # and each `sqlite3.connect(":memory:")` gets a *private* database, so
+        # the schema created below is gone by the first write and every
+        # operation fails with "no such table". Reject it with a pointer to
+        # the supported way to run without a durable file rather than let it
+        # look supported and then 500 on the first investigation.
+        if database_path == ":memory:":
+            raise ValueError(
+                "SqliteStore does not support ':memory:' (each connection would get its own "
+                "empty database). Set PHISHSCAN_PERSISTENCE=memory for non-durable storage, or "
+                "point PHISHSCAN_PERSISTENCE_PATH at a file."
+            )
         self._path = database_path
-        if database_path != ":memory:":
-            Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:

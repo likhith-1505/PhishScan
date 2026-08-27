@@ -117,44 +117,87 @@ class EnrichmentService:
         knows. Measured: a 2s CT lookup pushed the live TLS connection 2s out
         for no reason at all.
         """
-        dns_task = asyncio.create_task(self._safe_call("dns", hostname, investigation_id, self._dns.lookup(hostname)))
-        rdap_task = asyncio.create_task(self._safe_call("rdap", hostname, investigation_id, self._rdap.lookup(hostname)))
-        ct_task = asyncio.create_task(
-            self._safe_call(
-                "certificate_transparency", hostname, investigation_id, self._certificates.lookup(hostname)
+        # Every provider call is a task scheduled here and tracked in `tasks`,
+        # so `_drain` can guarantee that when `enrich` returns — normally, by
+        # exception, or by cancellation — nothing it started is still running.
+        # A bare `create_task` that is never awaited (which happens on any
+        # early exit: `enrich` cancelled mid-DNS leaves RDAP and CT orphaned)
+        # keeps making real requests against rate-limited third-party services
+        # for an investigation that has already been abandoned.
+        tasks: list[asyncio.Task[Any]] = []
+        try:
+            dns_task = asyncio.create_task(
+                self._safe_call("dns", hostname, investigation_id, self._dns.lookup(hostname))
             )
-        )
+            tasks.append(dns_task)
+            rdap_task = asyncio.create_task(
+                self._safe_call("rdap", hostname, investigation_id, self._rdap.lookup(hostname))
+            )
+            tasks.append(rdap_task)
+            ct_task = asyncio.create_task(
+                self._safe_call(
+                    "certificate_transparency", hostname, investigation_id, self._certificates.lookup(hostname)
+                )
+            )
+            tasks.append(ct_task)
 
-        dns_result, dns_diag = await dns_task
+            dns_result, dns_diag = await dns_task
 
-        addresses = self._unique_addresses(dns_result)
-        asn_task: asyncio.Task[tuple[AsnCoverage, list[ProviderDiagnostic]]] | None = None
-        tls_task: asyncio.Task[tuple[Any, ProviderDiagnostic]] | None = None
-        if addresses:
+            # Always scheduled, even when DNS returned no usable address — a
+            # domain with only MX/TXT records (no A/AAAA) still deserves an
+            # `asn`/`live_tls` diagnostic row saying so, not silence. Gating
+            # task creation on `if addresses:` used to skip scheduling both
+            # entirely, and with no call ever made there was no diagnostic to
+            # append either — the two rows simply vanished from the response,
+            # indistinguishable from a diagnostic that had been dropped.
+            # `_enrich_all_asns` already reports a correct `empty` rollup for
+            # an empty address list (see `AsnCoverageStatus.NO_APPLICABLE_IPS`
+            # in `services/enrichment/asn_coverage.py`), and the real TLS
+            # provider already raises `ProviderError(TLS_NO_ADDRESSES)` for
+            # one (see `providers/tls/live.py`) — both were already correct,
+            # just never reached.
+            addresses = self._unique_addresses(dns_result)
             asn_task = asyncio.create_task(self._enrich_all_asns(hostname, investigation_id, addresses))
+            tasks.append(asn_task)
             tls_task = asyncio.create_task(
                 self._safe_call("live_tls", hostname, investigation_id, self._tls.inspect(hostname, addresses))
             )
+            tasks.append(tls_task)
 
-        (rdap_result, rdap_diag), (ct_result, ct_diag) = await asyncio.gather(rdap_task, ct_task)
-        diagnostics = [dns_diag, rdap_diag, ct_diag]
+            (rdap_result, rdap_diag), (ct_result, ct_diag) = await asyncio.gather(rdap_task, ct_task)
+            diagnostics = [dns_diag, rdap_diag, ct_diag]
 
-        asn_coverage = AsnCoverage()
-        tls_result = None
-        if asn_task is not None and tls_task is not None:
             (asn_coverage, asn_diags), (tls_result, tls_diag) = await asyncio.gather(asn_task, tls_task)
             diagnostics.extend(asn_diags)
             diagnostics.append(tls_diag)
 
-        return EnrichmentResult(
-            hostname=hostname,
-            dns=dns_result,
-            rdap=rdap_result,
-            certificate_transparency=ct_result,
-            asn_coverage=asn_coverage,
-            live_tls=tls_result,
-            diagnostics=diagnostics,
-        )
+            return EnrichmentResult(
+                hostname=hostname,
+                dns=dns_result,
+                rdap=rdap_result,
+                certificate_transparency=ct_result,
+                asn_coverage=asn_coverage,
+                live_tls=tls_result,
+                diagnostics=diagnostics,
+            )
+        finally:
+            await self._drain(tasks)
+
+    @staticmethod
+    async def _drain(tasks: list[asyncio.Task[Any]]) -> None:
+        """Cancel every task that has not finished, then wait for all of them.
+
+        A no-op on the normal path — by the time `enrich` returns its result
+        every task has already been awaited to completion. It only does work
+        when `enrich` exits early (an exception, or the whole investigation
+        being cancelled), and there its job is to make sure no provider call
+        outlives the `enrich` that started it.
+        """
+        unfinished = [task for task in tasks if not task.done()]
+        for task in unfinished:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     @staticmethod
     def _unique_addresses(dns_result: DnsLookupResult | None) -> list[str]:
@@ -286,7 +329,15 @@ class EnrichmentService:
         # A rollup must not upgrade simulated work to a real lookup. Read from
         # the per-address rows, which each derive it from the identity of the
         # provider that actually answered.
-        if per_address and all(d.status is ProviderStatus.SIMULATED for d in per_address):
+        #
+        # `any`, not `all`: with `all`, a stage where one address was answered
+        # by a simulator and another failed reported `ok` — a real successful
+        # ASN lookup — while its own per-address rows said `simulated` and
+        # `failed`, so the rollup contradicted its own detail in the same
+        # response. `any` is also the rule `EnrichmentResult.provenance`
+        # already applies across providers: one fabricated answer makes the
+        # whole thing unable to claim it was observed.
+        if any(d.status is ProviderStatus.SIMULATED for d in per_address):
             status = ProviderStatus.SIMULATED
         failed = [d for d in per_address if d.status is ProviderStatus.FAILED]
         return ProviderDiagnostic(
