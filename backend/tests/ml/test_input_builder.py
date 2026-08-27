@@ -19,13 +19,31 @@ class TestGraphSAGEInputBuilder:
         assert built.x.dtype == torch.float32
 
     def test_edge_index_has_the_expected_shape_and_dtype(self, simple_graph: InfrastructureGraph) -> None:
+        """Two graph relationships become four message-passing edges.
+
+        Each relationship is emitted in both directions so every node
+        aggregates over its full neighbourhood — see `input_builder.py`. This
+        assertion previously expected `(2, 2)`; the change is the fix, not an
+        accommodation of it. With forward-only edges the investigation's
+        subject had a message-passing in-degree of zero and its embedding
+        ignored the graph entirely.
+        """
         encoded = GraphFeatureEncoder().encode_graph(simple_graph, REFERENCE_TIME)
         built = GraphSAGEInputBuilder().build(encoded)
 
-        assert built.edge_index.shape == (2, 2)
+        assert len(encoded.edges) == 2
+        assert built.edge_index.shape == (2, 4)
         assert built.edge_index.dtype == torch.int64
-        assert built.edge_type.shape == (2,)
+        assert built.edge_type.shape == (4,)
         assert built.edge_type.dtype == torch.int64
+
+        # Every forward pair has its reverse, and the reverse carries the
+        # same relationship type.
+        pairs = list(zip(built.edge_index[0].tolist(), built.edge_index[1].tolist(), strict=True))
+        for source, target in pairs:
+            assert (target, source) in pairs
+        types = built.edge_type.tolist()
+        assert types[:2] == types[2:]
 
     def test_bucket_tensors_have_one_entry_per_node(self, simple_graph: InfrastructureGraph) -> None:
         encoded = GraphFeatureEncoder().encode_graph(simple_graph, REFERENCE_TIME)

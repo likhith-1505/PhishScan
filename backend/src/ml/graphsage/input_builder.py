@@ -57,11 +57,52 @@ class GraphSAGEInputBuilder:
         x = torch.tensor([f.dense for f in encoded.features], dtype=torch.float32)
 
         if encoded.edges:
+            # Every relationship is emitted in BOTH directions.
+            #
+            # `TypedSAGEConv` is a `MessagePassing` module with PyG's default
+            # `flow="source_to_target"`: `propagate` aggregates messages from
+            # `edge_index[0]` into `edge_index[1]`, so a node only ever
+            # receives from edges that *point at* it. Every relationship
+            # `GraphBuilder` creates involving the investigation's subject
+            # points away from it — `subject -> ip` (resolves_to),
+            # `subject -> registrar`, `subject -> nameserver`,
+            # `subject -> certificate` (presents_cert / observed_in_ct),
+            # `subject -> sibling` (structurally_identical_to). The subject's
+            # message-passing in-degree was therefore zero, at every layer
+            # depth, so `embed_target` returned a pure function of the
+            # subject node's *own* feature vector and the graph contributed
+            # nothing at all.
+            #
+            # That was silent: the model trained, converged and produced
+            # plausible metrics while being an MLP over the target's own
+            # hostname features. A graph-vs-semantic modality comparison
+            # built on it would not have been comparing what it claimed.
+            # Verified by the regression test that accompanies this: two
+            # graphs differing only in their certificate neighbour produced
+            # bit-identical target embeddings.
+            #
+            # Emitting both directions is the standard GraphSAGE treatment of
+            # a directed graph (`torch_geometric.utils.to_undirected`): the
+            # relationships are directed *semantically*, but a neighbourhood
+            # aggregator is defined over adjacency, and this is what makes
+            # `TypedSAGEConv`'s own contract — "for every node, combine its
+            # own features with an aggregation of its neighbours' features" —
+            # actually hold for every node.
+            #
+            # The reverse copy carries the same `edge_type`, so orientation
+            # is not distinguishable inside the type embedding. That is a
+            # deliberate, documented limitation rather than an oversight:
+            # separate forward/reverse types would double `num_edge_types`
+            # and change the embedding table's shape, invalidating every
+            # existing checkpoint, for a distinction nothing currently needs.
+            sources = [e.source_index for e in encoded.edges]
+            targets = [e.target_index for e in encoded.edges]
+            types = [_EDGE_TYPE_INDEX[e.edge_type] for e in encoded.edges]
             edge_index = torch.tensor(
-                [[e.source_index for e in encoded.edges], [e.target_index for e in encoded.edges]],
+                [sources + targets, targets + sources],
                 dtype=torch.long,
             )
-            edge_type = torch.tensor([_EDGE_TYPE_INDEX[e.edge_type] for e in encoded.edges], dtype=torch.long)
+            edge_type = torch.tensor(types + types, dtype=torch.long)
         else:
             # A zero-neighbour target is a valid, explicitly supported case
             # (see tests/ml/test_inference.py's sparse-graph tests) — an
