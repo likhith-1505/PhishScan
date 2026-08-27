@@ -41,10 +41,14 @@ serialization invented for this branch. Concretely, for
 
   scheme    lowercased, always present (`http`/`https` only — see
             `normalize_url`'s own validation)
-  hostname  lowercased, trailing root dot stripped; NOT IDNA/punycode-
-            encoded by `normalize_url` itself, so a raw Unicode IDN
-            hostname can reach the tokenizer as literal Unicode (see
-            `tokenizer.py`'s handling of out-of-vocabulary characters)
+  hostname  lowercased, trailing root dot stripped, and IDNA-encoded to its
+            ASCII `xn--` (punycode) A-label form by `normalize_url` itself
+            (`_to_ascii_hostname`) — a non-ASCII IDN hostname is therefore
+            either already `xn--…` ASCII by the time it reaches the
+            tokenizer, or was rejected upstream as an invalid hostname. The
+            tokenizer's `<unk>` handling still matters, but for raw non-ASCII
+            bytes left in a *path/query* (which `normalize_url` keeps
+            verbatim), not for the hostname.
   port      included as `:<port>` only when the URL specified a non-default
             port explicitly
   path      preserved verbatim, including case — `normalize_url` does not

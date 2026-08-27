@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import ast
+import inspect
+import textwrap
+
 import pytest
 
 from ml.dataset.labels import Label
+from ml.semantic import training as training_module
 from ml.semantic.errors import SemanticError, SemanticErrorCode
 from ml.semantic.model import SemanticEncoderConfig
 from ml.semantic.training import SemanticOnlyTrainer, SemanticTrainingConfig, _class_weights
@@ -109,3 +114,41 @@ class TestSemanticOnlyTrainerFit:
 
         assert all(e.validation_loss is not None for e in result.epoch_history)
         assert 1 <= result.best_epoch <= 4
+
+
+class TestTruncationIsDescriptiveOnly:
+    """Audit section 13: `truncated` / `original_length` are input metadata
+    reported for observability — they must never feed the loss, the class
+    weights, sample selection, or early stopping."""
+
+    def test_loss_and_class_weight_helpers_never_read_truncation_metadata(self) -> None:
+        for fn in (training_module.SemanticOnlyTrainer._batch_loss, training_module._class_weights):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+            attrs = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+            assert "truncated" not in attrs
+            assert "original_length" not in attrs
+
+    def test_train_reads_truncated_only_to_populate_the_reported_count(self) -> None:
+        train_source = inspect.getsource(training_module.SemanticOnlyTrainer.train)
+        tree = ast.parse(textwrap.dedent(train_source))
+        truncated_reads = [
+            node for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "truncated"
+        ]
+        assert len(truncated_reads) == 1
+        assert "train_truncated_count = sum(1 for t in train_tokenized if t.truncated)" in train_source
+
+    def test_a_varying_truncation_rate_is_reported_not_silently_absorbed(self) -> None:
+        samples = _balanced_samples(3) + [
+            make_normalized_sample(sample_id="long", url="https://a.example/" + "x" * 400, label=Label.PHISHING),
+            make_normalized_sample(sample_id="long2", url="https://b.example/" + "y" * 400, label=Label.LEGITIMATE),
+        ]
+
+        def run(max_sequence_length: int) -> int:
+            trainer = SemanticOnlyTrainer(
+                encoder_config=_small_config(seed=9, max_sequence_length=max_sequence_length),
+                training_config=SemanticTrainingConfig(random_seed=9, epochs=1, batch_size=8, early_stopping=False),
+            )
+            return trainer.train(samples).train_truncated_count
+
+        assert run(64) == 2  # only the two 400-char samples are truncated
+        assert run(512) == 0  # nothing truncated — the rate genuinely varied

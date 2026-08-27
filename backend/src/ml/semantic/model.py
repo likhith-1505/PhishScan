@@ -65,6 +65,21 @@ at the cost of the path/query tail on the longest URLs. `TokenizedUrl.truncated`
 and `.original_length` make the truncation rate on any given batch/dataset
 directly measurable rather than a silent, unreported effect (see
 `ml/semantic/experiment.py`'s reported truncation-rate statistic).
+
+BATCH INVARIANCE
+==================
+`nn.TransformerEncoder` runs a *batched* attention GEMM (and, in eval mode,
+an optional NestedTensor fast path) whose CPU float accumulation order
+depends on the batch size. `encoder([url])` and that url's row in
+`encoder([other, url, ...])` can therefore differ by ~1e-7 — float32
+rounding, not cross-sequence attention (a genuine mask/attention leak moves
+the embedding by ~1e-1; see `tests/ml/semantic/test_batch_isolation.py`'s
+positive control). Every evaluation path in this package encodes one sample
+at a time (batch of 1 — see `experiment.py` / `inference.py`), which *is*
+exactly reproducible run to run, so no reported metric or saved artifact
+depends on batch composition. `enable_nested_tensor=False` would shrink the
+residual further but was measured at a 3-8x inference cost for no
+research-visible gain, so the default fast path is kept.
 """
 
 from __future__ import annotations

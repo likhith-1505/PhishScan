@@ -39,12 +39,20 @@ digits, and the URL-relevant punctuation
 classes) plus a literal space (URLs shouldn't contain one unencoded, but
 tokenizing it rather than crashing or silently dropping it is the more
 honest behaviour if one somehow appears). Any character outside this set
-— including raw, non-punycode Unicode in a hostname, since
-`normalize_url` does not IDNA-encode — maps to `<unk>`, deterministically,
-never a crash. Order is fixed and never reordered without bumping
-`SemanticEncoderConfig`'s checkpoint format version (see `model_store.py`)
-— reordering would silently invalidate a saved embedding table's learned
-weights for every character slot.
+maps to `<unk>`, deterministically, never a crash.
+
+In practice `<unk>` is reached from the **path or query** of a URL whose
+`.canonical` still carries raw, non-ASCII bytes (`.../café` — `normalize_url`
+keeps a path verbatim). It is *not* reached from the hostname: `normalize_url`
+IDNA-encodes every non-ASCII hostname to its `xn--` A-label form (or rejects
+it), so the hostname portion of `.canonical` is always ASCII by the time it
+reaches this tokenizer — see `ml/semantic/__init__.py`'s "THE MODEL'S INPUT
+STRING" note and `services/investigation/url_normalization._to_ascii_hostname`.
+
+Order is fixed and never reordered without bumping `SemanticEncoderConfig`'s
+checkpoint format version (see `model_store.py`) — reordering would silently
+invalidate a saved embedding table's learned weights for every character
+slot.
 """
 
 from __future__ import annotations
