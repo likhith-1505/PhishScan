@@ -2,7 +2,7 @@
 
 PhishScan is a threat-intelligence investigation console built for Lukstack. You paste in a URL and it walks through the URL's semantics, its DNS/IP/ASN footprint, its TLS certificate, and any domains that share infrastructure with it, then rolls all of that into a risk score, a verdict, and a set of findings you can actually inspect.
 
-This repo has two parts: the Next.js frontend at the root, and a FastAPI backend in [`backend/`](backend/README.md). The frontend runs standalone against a built-in mock investigation engine, or against the real backend if you point it at one — same UI, same data model, same everything, just a different `InvestigationService` implementation underneath. The backend can run its own infrastructure lookups for real too (DNS, RDAP, certificate transparency, ASN — see `backend/README.md`), but the actual verdict is still produced by deterministic mock detectors, not a trained model. What's real either way is the architecture: the typed domain model, the service boundary, and the API contract are built the way they'd need to be for real detection models to slot in later without a rewrite.
+This repo has two parts: the Next.js frontend at the root, and a FastAPI backend in [`backend/`](backend/README.md). The frontend talks to the backend through a single typed `InvestigationService` interface — point it at a running backend with `NEXT_PUBLIC_API_BASE_URL` and it renders real investigations; leave that unset and it says so plainly and renders nothing. The backend runs its infrastructure lookups against live providers (DNS, RDAP, certificate transparency, ASN, TLS — see `backend/README.md`), but the verdict itself is produced by deterministic heuristic detectors, not a trained model. What's real is the architecture: the typed domain model, the service boundary, and the API contract are built the way they'd need to be for real detection models to slot in later without a rewrite.
 
 ## What's here
 
@@ -11,10 +11,11 @@ The product reads as an investigation workspace, not a marketing site: primary n
 (`components/layout/theme-toggle.tsx`, via `next-themes`) and a "+ New Investigation" CTA always
 in reach.
 
-- **Landing page** — an investigation entry point: eyebrow/headline/input above the fold, a real
-  React Flow infrastructure-graph preview (mock demonstration data, clearly a preview rather than
-  a live result), and a worked example investigation, all rendered from the same mock data the
-  rest of the app uses.
+- **Landing page** — an investigation entry point: eyebrow/headline/input above the fold, next to a
+  real React Flow infrastructure-graph preview that mounts the same canvas an investigation opens
+  into, running a fixed hand-authored illustration (`components/marketing/illustrative-graph.ts`,
+  labelled "Demonstration data" — RFC 2606 domains, every node tagged `simulated`). Nothing here is
+  fetched from or substituted for the pipeline.
 - **`/investigate`** — a real investigation workspace, not a single long page. Submitting a URL (or
   opening a past one from history) lands on a tabbed case view — Overview / Findings /
   Infrastructure / Evidence / Report — with the target, verdict, risk score, and
@@ -41,7 +42,7 @@ in reach.
   behavior, graph defaults, report behavior, and a technical About panel (version, backend status).
   See "Settings & preferences" below.
 
-Nothing on this build reflects a real trained model or real threat intelligence — the frontend's built-in mock is entirely fabricated, and even when the backend is doing real DNS/RDAP/certificate lookups, the verdict itself still comes from deterministic mock detectors. Every result is marked as such in the type system (`isMock: true`), and where the same domain is investigated twice against the mock engine, the data is deterministic — the same URL always produces the same result, which keeps demos and screenshots stable.
+No trained detection model or curated threat intelligence sits behind this build. The backend's infrastructure enrichment is real — live DNS, RDAP, certificate transparency, ASN and TLS lookups — but the verdict and risk score come from deterministic heuristic detectors, not a model. Every result says which is which: `modelStatus` (`experimental` today, until a validated detector is deployed) describes the detector, and `enrichmentProvenance` (`observed` for a normal live investigation) describes the evidence. The heuristic detectors are deterministic, so the same evidence always produces the same verdict.
 
 ## Stack
 
@@ -63,25 +64,24 @@ Then open [http://localhost:3000](http://localhost:3000).
 - `npm run start` — serve that build
 - `npm run lint` — ESLint
 
-The frontend needs a data source, and there are exactly two — chosen
-explicitly, never by default:
+The frontend needs a backend to investigate anything:
 
 ```bash
 cp .env.example .env.local   # sets NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 npm run dev
 ```
 
-| Configuration | Engine | Data |
-| --- | --- | --- |
-| `NEXT_PUBLIC_API_BASE_URL` set | that backend | whatever the backend observed; failures surface as errors |
-| `NEXT_PUBLIC_DEMO_MODE=true` | client-side generator | simulated, and labelled as such throughout |
-| neither | none | the app reports that no backend is configured and produces nothing |
+| Configuration | Behavior |
+| --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` set | talks to that backend; every backend failure surfaces as an error |
+| unset | the app reports that no backend is configured and renders nothing — no fallback data |
 
-The third row used to be the second: an unset API URL silently selected the
-generator, so a misconfigured deployment produced fabricated investigations
-indistinguishable from real ones. Demo data is now something you ask for,
-never something you fall into. The shell's engine readout shows which of the
-three is active.
+An unset API URL used to silently select a client-side generator that
+fabricated a whole investigation — graph, findings, certificate, scores —
+from a hash of the submitted URL, indistinguishable from a real result. That
+generator has been deleted, not gated. The shell's engine readout
+(`components/layout/system-status.tsx`) shows which of the two states the
+build is in.
 
 `NEXT_PUBLIC_API_BASE_URL` is read at **build time**, not at container/server start — it's inlined
 into the client bundle, since the investigation request is made from the browser. Rebuild after
@@ -119,25 +119,21 @@ development. Both images run as a non-root user and carry a container health che
 
 ## How it's put together
 
-The UI never imports mock data directly. Everything goes through a typed service interface, so which implementation is behind it — mock or real backend — is decided in one file:
+The UI never talks to the backend directly. Everything goes through one typed service interface, wired to a concrete implementation in a single file:
 
 ```
-src/types/investigation.ts                     the domain model — RiskCategory, Classification,
-                                                 Finding, Evidence, the full InvestigationResult shape
-src/types/schemas.ts                            a Zod mirror of that model; every result, mock or
-                                                 from the real backend, is validated against it
-                                                 before it reaches a component
-src/services/investigation-service.ts           the abstract interface (investigate, getInvestigation,
-                                                 generateReport, getReport, listReports, downloadReport)
-src/services/mock-investigation-service.ts      client-side deterministic mock implementation
-src/services/http-investigation-service.ts      talks to the real backend's /api/v1 endpoints
-src/services/investigation-service.instance.ts  the one place the concrete implementation is wired
-                                                 in — switches on NEXT_PUBLIC_API_BASE_URL
-src/lib/report-builder.ts                       TypeScript port of the backend's ReportBuilder, so
-                                                 the mock service can produce a real SecurityReport
-                                                 without a backend — see "Report generation" below
-src/hooks/use-investigation.ts                  TanStack Query hooks — what components actually call
-src/mocks/investigations.ts                     the mock generator itself
+src/types/investigation.ts                        the domain model — RiskCategory, Classification,
+                                                    Finding, Evidence, the full InvestigationResult shape
+src/types/schemas.ts                               a Zod mirror of that model; every backend response is
+                                                    validated against it before it reaches a component
+src/services/investigation-service.ts              the abstract interface (investigate, getInvestigation,
+                                                    generateReport, getReport, listReports, downloadReport)
+src/services/http-investigation-service.ts         talks to the backend's /api/v1 endpoints
+src/services/unconfigured-investigation-service.ts used when NEXT_PUBLIC_API_BASE_URL is unset — every
+                                                    method fails with the same "no backend configured" message
+src/services/investigation-service.instance.ts     the one place the implementation is wired in —
+                                                    switches on NEXT_PUBLIC_API_BASE_URL
+src/hooks/use-investigation.ts                     TanStack Query hooks — what components actually call
 ```
 
 To connect a different backend, write an `InvestigationService` implementation against your API and swap it in at `investigation-service.instance.ts`. Nothing above the service layer needs to change.
@@ -149,7 +145,7 @@ src/components/ui/             shadcn primitives (button, card, input, ...)
 src/components/common/         small shared building blocks (status badges, empty/error/loading states)
 src/components/brand/          the logo
 src/components/layout/         header, footer, page container
-src/components/marketing/      homepage sections (hero, capabilities, example investigation)
+src/components/marketing/      homepage sections (hero, capabilities) + the illustrative graph
 src/components/investigation/  everything on the /investigate screen — graph, findings,
                                 risk score, technical panel, and so on
 ```
@@ -157,18 +153,13 @@ src/components/investigation/  everything on the /investigate screen — graph, 
 ## Investigation workspace & history
 
 `/investigate` with no `url`/`id` query param shows the workspace's entry state: the target-URL
-input, and this session's real investigation history (`InvestigationService.listInvestigations`) —
+input, and the backend's investigation history (`InvestigationService.listInvestigations`) —
 searchable by domain/URL/id, filterable by verdict, sortable by newest/oldest/highest risk/most
 findings, all client-side over the compact `InvestigationListItem` shape (never the full graph or
-findings payload — see `backend/README.md`'s "Investigation history and diagnostics"). In mock mode
-(no `NEXT_PUBLIC_API_BASE_URL` configured), this entry state also links to one deterministic,
-hand-built **demo investigation** (`src/mocks/demo-investigation.ts`) — a realistic multi-node
-phishing infrastructure case (IPs, ASN, registrar, nameservers, a certificate with SAN
-relationships, sibling domains, several findings) for exploring the workspace without submitting a
-real URL. It never enters real investigation history and is always marked with a visible "Demo
-data" badge in the header — never silently indistinguishable from a real result.
+findings payload — see `backend/README.md`'s "Investigation history and diagnostics"). With no
+backend configured, this screen shows the "no backend configured" state instead.
 
-Submitting a URL routes to `/investigate?url=<url>` and runs a real (or mock) investigation.
+Submitting a URL routes to `/investigate?url=<url>` and runs an investigation.
 Clicking a history row routes to `/investigate?id=<id>` instead, which only ever *reads* a
 previously completed investigation (`getInvestigation`) — reopening a past case never re-runs the
 pipeline. The one deliberate exception is the workspace header's **Re-investigate** action: it
@@ -265,10 +256,7 @@ The comparison itself is fetched from the real backend endpoint,
 canonical node/edge id, never recomputed or reinterpreted on the frontend. If the two investigations
 are of different domains, the backend rejects with `TARGET_MISMATCH` and the exact message
 "Investigation comparison is only available for the same target." — surfaced verbatim, never
-swallowed or rephrased. **In mock mode** (no backend configured), `MockInvestigationService` computes
-the same diff client-side via `lib/investigation-comparison.ts`'s `compareInvestigationResults` — a
-line-for-line mirror of the backend's `compare_investigations` algorithm, kept only because there is
-no mock comparison endpoint to call, not as a second source of truth for the algorithm itself.
+swallowed or rephrased.
 
 The comparison screen shows the target, earlier/later investigation date-times, a summary line (e.g.
 "+ 2 nodes / + 3 relationships / - 1 relationship", or "No observed infrastructure changes" when the
@@ -290,10 +278,8 @@ malicious.** That sentence appears verbatim on the comparison screen itself.
 **Limitations.** There is no dedicated "export comparison" report — the existing report engine
 builds a report from a single `InvestigationResult`, and extending it to a two-investigation diff
 would mean a second report engine, which this milestone deliberately does not build. Comparison is
-UI-only for now. It also inherits the product's existing session-persistence limitation: both
-repositories are in-memory and process-local, so a comparison is only ever possible between two
-investigations still held in the current backend process's memory (or, in mock mode, the current
-browser tab's client-side cache).
+UI-only for now. A comparison is only possible between two investigations the backend still
+retains — see "Persistence" for what that depends on.
 
 ## Evidence & Assessment Center
 
@@ -360,9 +346,9 @@ from the severity palette.
 
 **Assessment Center** (`components/investigation/assessment-tab.tsx`, the Assessment tab) — a
 structured view over data the investigation already returned, **not a new ML risk engine**:
-- **Assessment state** — `"Experimental"` (today, always, since `isMock` is always `true`) with the
-  exact required copy: *"The current assessment models are under development and have not yet been
-  validated as the final hybrid detector."*
+- **Assessment state** — `"Experimental"` (today, always — `modelStatus` stays `experimental` until
+  a validated detector ships) with the exact required copy: *"The current assessment models are
+  under development and have not yet been validated as the final hybrid detector."*
 - **Investigation summary** — real counts only: observed evidence, findings, infrastructure
   (nodes/relationships), graph context (Limited/Medium/Dense, from the same `graphContextStrength`
   the rest of the product already uses).
@@ -380,8 +366,8 @@ number is either copied directly from the investigation result or a straightforw
 over its own evidence list, computed once per investigation via `useMemo` (`lib/evidence-view.ts`)
 rather than re-walked on every render.
 
-**Report consistency.** The report reads the exact same `Evidence` objects (backend: `ReportBuilder`
-copies `finding.evidence` unchanged; mock: `lib/report-builder.ts` does the same) — there is no
+**Report consistency.** The report reads the exact same `Evidence` objects the investigation
+produced — the backend's `ReportBuilder` copies `finding.evidence` unchanged — so there is no
 second evidence-generation path anywhere in the product. What's visible in Investigation, Assessment,
 and Report always traces back to the same domain objects.
 
@@ -399,20 +385,14 @@ findings, infrastructure analysis + graph, technical evidence, evidence sources,
 disclaimers — see `src/types/investigation.ts`) and lands the user on `/reports/[reportId]`, its
 preview page.
 
-- **Against the real backend** (`HttpInvestigationService`), that report is built by the backend's
-  `ReportBuilder` and persisted in its `ReportRepository` — see `backend/README.md`'s "Report
-  generation" section. "Download PDF" streams a real PDF (rendered with reportlab, not a screenshot
-  of the web UI) from `GET /reports/{id}/download`.
-- **Against the mock service**, `lib/report-builder.ts` is a hand-kept TypeScript port of the same
-  `ReportBuilder` logic, producing an equivalent `SecurityReport` from mock investigation data —
-  validated through the same `securityReportSchema` a real backend response is validated against.
-  There is no client-side PDF renderer, so "Download PDF" downloads a plain-text rendering instead
-  (`lib/report-builder.ts`'s `buildReportText`); everything else about the preview page is identical.
+The report is built by the backend's `ReportBuilder` and persisted in its `ReportRepository` — see
+`backend/README.md`'s "Report generation" section. It's validated through `securityReportSchema`
+before it reaches the preview page. "Download PDF" streams a real PDF (rendered with reportlab, not
+a screenshot of the web UI) from `GET /reports/{id}/download`.
 
-Either way, no report content is generated by an LLM — both builders are deterministic string
-templates over structured investigation data, and the `/reports` library only ever lists what was
-actually generated in the current process (an in-memory store on both the backend and, in mock
-mode, the frontend itself) — never fabricated report history.
+No report content is generated by an LLM — the builder is a deterministic string template over
+structured investigation data, and the `/reports` library only ever lists what the backend
+actually generated and stored — never fabricated report history.
 
 ## Settings & preferences
 
@@ -524,17 +504,19 @@ In the composed stack the database lives on the named `phishscan-data`
 volume at `/app/var/phishscan.db` — `podman-compose down` keeps it,
 removing the volume deletes it.
 
-**Mock mode is separate.** The frontend's built-in client-side engine
-(no `NEXT_PUBLIC_API_BASE_URL`) keeps investigations in memory for the
-lifetime of the page, and always has — a reload clears them. That is a
-property of the demo engine, not of the backend.
+With no `NEXT_PUBLIC_API_BASE_URL` configured there is nothing to persist:
+the frontend runs no investigations of its own and stores none.
 
 ## A couple of things worth knowing
 
-- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node for the Node Inspector, click an edge for the Relationship Inspector — see "Investigation workspace & history" above for what each shows. The same canvas (and, in `comparisonMode`, the same components again) powers the homepage preview (mock demonstration data), the example-investigation section, the full investigate page, and the comparison page — just with different sizing, controls, and coloring enabled.
+- **The infrastructure graph** (`components/investigation/infrastructure-graph.tsx`) is a real, interactive React Flow canvas, not an illustration. Node types (domain/IP/ASN/registrar/nameserver/TLS certificate) and edge relations (`resolves_to`, `announced_by`, `registered_with`, `delegated_to`, `presents_cert`, `shares_san`, `structurally_identical_to`) are the backend's actual `NodeType`/`EdgeType` enum values verbatim — the frontend no longer translates them through a separate wire vocabulary (see "Backend/frontend contract" below). Click a node for the Node Inspector, click an edge for the Relationship Inspector — see "Investigation workspace & history" above for what each shows. The same canvas (and, in `comparisonMode`, the same components again) powers the homepage preview (a fixed illustration, labelled as such), the full investigate page, and the comparison page — just with different sizing, controls, and coloring enabled.
 - **Timestamp semantics — never mixed.** `createdAt` (investigation tracking record) is when the *job* was created; `submittedAt`/`completedAt` (on the result) are when analysis started/finished; a node/edge's `firstSeen`/`lastSeen` are when *that entity's evidence* was actually observed (see `backend/README.md`'s "Infrastructure graph" → "Timestamps"); a certificate's `issuedAt`/`expiresAt` (in its metadata) are the certificate's own validity window, unrelated to when this system observed it. The **graph** (Node/Relationship Inspector) reads `firstSeen`/`lastSeen`. The **evidence timeline** (Evidence tab) reads whichever real timestamps a completed result actually has. The **comparison timeline** reads only `addedNodes[].firstSeen` — never a fabricated "removed at" time, since no real one exists. `retrievedAt`-style provider-call timing is never presented as a creation or registration date anywhere in the UI.
-- **Session-lived persistence.** Both the investigation and report repositories are in-memory and process-local on the backend (and, in mock mode, held only in the current browser tab) — restarting the backend, or reloading the mock service's tab, loses all history, reports, and therefore anything a comparison could reference. There is still no database in this build.
+- **Persistence.** The backend stores investigation history and reports in SQLite by default (`PHISHSCAN_PERSISTENCE=sqlite`), so they survive a restart; `PHISHSCAN_PERSISTENCE=memory` makes them process-local instead (what the test suite uses). See "Persistence" above. With no backend configured, nothing runs and nothing is stored.
 - **Backend/frontend contract:** `src/types/investigation.ts`'s `InfrastructureNodeType`/`InfrastructureRelation` and the backend's `domain.infrastructure.enums.NodeType`/`EdgeType` are the same vocabulary by construction, not just by convention — a prior lossy translation layer (`NODE_TYPE_WIRE_VALUE`/`EDGE_TYPE_WIRE_VALUE`) used to relabel real directed relationships (e.g. an IP's `ANNOUNCED_BY` an ASN) as same-type sibling relationships (`"shares_asn"`) on the wire, which didn't describe what actually happened. It's been removed; the API now serializes `node.type.value`/`edge.type.value` directly, and `backend/tests/test_api_investigations.py` asserts every emitted node/edge type is literally a member of the domain enum, so the two sides can't drift again silently.
-- **Model status:** the current GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" if the result is mock-derived (`isMock: true`) — which is every result today, even when the backend is doing real DNS/RDAP/certificate-transparency/ASN lookups underneath. Infrastructure evidence and the graph it produces can be real independent of that flag.
+- **Model status:** the GraphSAGE and Transformer branches are experimental and not yet fused into the live detection API. Wherever a result's risk score, model confidence, or signal strengths are shown, `components/investigation/model-status-badge.tsx` marks them "Model assessment · Experimental" whenever `modelStatus` is `experimental` — which is every result today. That is independent of `enrichmentProvenance`: the DNS/RDAP/certificate-transparency/ASN/TLS evidence and the graph built from it are really observed even while the detector over them is still heuristic.
 - **Dev-mode quirk:** under `next dev` (Turbopack), hard-loading `/investigate?url=...` directly — as opposed to typing a URL and clicking Investigate — can occasionally get stuck on the loading state. It's isolated to that one navigation path in Turbopack's dev server; the normal in-app flow and `next build && next start` are both unaffected. Worth re-checking against newer Next.js releases.
-- **Honest in-progress state.** `InvestigationLoading` (the "Investigating…" card shown while a submission is in flight) no longer paces a fabricated "Resolving infrastructure / Analyzing certificates / ..." checklist against a fixed timer. That pacing was only ever honest for `MockInvestigationService`'s own known, fixed delay — the component has no way to know whether mock or the real backend is running, and a real backend's DNS/RDAP/CT/ASN calls each take a genuinely unpredictable amount of time (seconds, sometimes — CT lookups in particular). It now shows a neutral "Investigating {target}" state with a real elapsed-seconds counter — the one thing that state can say honestly.
+- **Honest in-progress state.** `InvestigationLoading` (the "Investigating…" card shown while a submission is in flight) no longer paces a fabricated "Resolving infrastructure / Analyzing certificates / ..." checklist against a fixed timer. That pacing would only ever be honest against a fixed, known delay — the backend's DNS/RDAP/CT/ASN calls each take a genuinely unpredictable amount of time (seconds, sometimes — CT lookups in particular), so a timed checklist would be inventing progress. It now shows a neutral "Investigating {target}" state with a real elapsed-seconds counter — the one thing that state can say honestly.
+
+## Credits
+
+PhishScan is a Lukstack project. Created and maintained by Likhith Kumar B — [github.com/likhith-1505](https://github.com/likhith-1505).
