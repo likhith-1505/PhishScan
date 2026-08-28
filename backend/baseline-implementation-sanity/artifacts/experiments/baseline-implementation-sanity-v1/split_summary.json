@@ -1,0 +1,48 @@
+{
+  "split": {
+    "boundaries": {
+      "train_end": "2021-01-01T00:00:00+00:00",
+      "validation_end": "2021-09-01T00:00:00+00:00",
+      "include_collection_time_samples": false
+    },
+    "train": {
+      "count": 13,
+      "phishing_count": 7,
+      "legitimate_count": 6,
+      "earliest_reference_time": "2020-01-01T00:00:00+00:00",
+      "latest_reference_time": "2021-01-01T00:00:00+00:00"
+    },
+    "validation": {
+      "count": 8,
+      "phishing_count": 4,
+      "legitimate_count": 4,
+      "earliest_reference_time": "2021-02-01T00:00:00+00:00",
+      "latest_reference_time": "2021-09-01T00:00:00+00:00"
+    },
+    "test": {
+      "count": 9,
+      "phishing_count": 4,
+      "legitimate_count": 5,
+      "earliest_reference_time": "2021-10-01T00:00:00+00:00",
+      "latest_reference_time": "2022-06-01T00:00:00+00:00"
+    },
+    "excluded_low_confidence_count": 0
+  },
+  "coverage": {
+    "total_count": 9,
+    "graph_available_count": 8,
+    "semantic_available_count": 9,
+    "joint_available_count": 8,
+    "graph_missing_count": 1,
+    "semantic_invalid_count": 0,
+    "graph_only_count": 0,
+    "semantic_only_count": 1,
+    "neither_available_count": 0
+  },
+  "graph_build_stats": {
+    "attempted": 30,
+    "built": 27,
+    "skipped_no_graph": 3,
+    "skipped_target_not_in_graph": 0
+  }
+}

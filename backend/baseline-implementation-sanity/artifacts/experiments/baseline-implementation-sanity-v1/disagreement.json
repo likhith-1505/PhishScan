@@ -1,0 +1,21 @@
+{
+  "disagreement": {
+    "total_count": 8,
+    "graph_false_positives": 4,
+    "graph_false_negatives": 0,
+    "semantic_false_positives": 0,
+    "semantic_false_negatives": 1,
+    "both_correct": 3,
+    "both_wrong": 0,
+    "graph_correct_semantic_wrong": 1,
+    "semantic_correct_graph_wrong": 4,
+    "disagreement_count": 5,
+    "disagreement_rate": 0.625
+  },
+  "correlation": {
+    "pearson": -0.054311,
+    "spearman": -0.472805,
+    "agreement_rate": 0.375,
+    "sample_count": 8
+  }
+}

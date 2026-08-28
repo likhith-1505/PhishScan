@@ -1,0 +1,56 @@
+{
+  "experiment_id": "baseline-implementation-sanity-v1",
+  "dataset_description": "SYNTHETIC 30-sample fixture (tests/ml/experiments/fixtures.py) \u2014 implementation sanity only",
+  "graph_encoder_config": {
+    "num_layers": 2,
+    "fanout_per_layer": [
+      5,
+      5
+    ],
+    "hidden_dimension": 16,
+    "embedding_dimension": 8,
+    "categorical_embedding_dim": 8,
+    "hash_buckets": 256,
+    "node_feature_dim": 27,
+    "num_edge_types": 8,
+    "seed": 4242
+  },
+  "graph_training_config": {
+    "learning_rate": 0.01,
+    "weight_decay": 0.0001,
+    "epochs": 3,
+    "batch_size": 4,
+    "early_stopping": false,
+    "patience": 5,
+    "random_seed": 4242,
+    "classifier_hidden_dimension": 16
+  },
+  "semantic_encoder_config": {
+    "vocab_size": 89,
+    "max_sequence_length": 32,
+    "embedding_dimension": 8,
+    "num_layers": 1,
+    "num_heads": 2,
+    "feed_forward_dimension": 16,
+    "dropout": 0.1,
+    "seed": 4242
+  },
+  "semantic_training_config": {
+    "learning_rate": 0.01,
+    "weight_decay": 0.0001,
+    "epochs": 3,
+    "batch_size": 4,
+    "early_stopping": false,
+    "patience": 5,
+    "random_seed": 4242,
+    "classifier_hidden_dimension": 16
+  },
+  "threshold_criterion": "max_f1",
+  "target_recall": 0.9,
+  "cold_start_thresholds": {
+    "sparse_max": 2,
+    "medium_max": 5
+  },
+  "long_url_threshold": 100,
+  "random_seed": 4242
+}

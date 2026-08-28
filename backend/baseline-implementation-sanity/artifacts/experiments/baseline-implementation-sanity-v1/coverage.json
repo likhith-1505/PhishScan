@@ -1,0 +1,11 @@
+{
+  "total_count": 9,
+  "graph_available_count": 8,
+  "semantic_available_count": 9,
+  "joint_available_count": 8,
+  "graph_missing_count": 1,
+  "semantic_invalid_count": 0,
+  "graph_only_count": 0,
+  "semantic_only_count": 1,
+  "neither_available_count": 0
+}

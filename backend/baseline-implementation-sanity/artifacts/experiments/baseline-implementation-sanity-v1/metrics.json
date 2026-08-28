@@ -1,0 +1,372 @@
+{
+  "graph_full_coverage": {
+    "confusion_matrix": {
+      "true_positive": 4,
+      "false_positive": 4,
+      "true_negative": 0,
+      "false_negative": 0
+    },
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.666667,
+    "accuracy": 0.5,
+    "roc_auc": 0.40625,
+    "pr_auc": 0.516667,
+    "threshold": 0.4837859272956848
+  },
+  "semantic_full_coverage": {
+    "confusion_matrix": {
+      "true_positive": 3,
+      "false_positive": 0,
+      "true_negative": 5,
+      "false_negative": 1
+    },
+    "precision": 1.0,
+    "recall": 0.75,
+    "f1": 0.857143,
+    "accuracy": 0.888889,
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "threshold": 0.692992091178894
+  },
+  "joint_graph": {
+    "confusion_matrix": {
+      "true_positive": 4,
+      "false_positive": 4,
+      "true_negative": 0,
+      "false_negative": 0
+    },
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.666667,
+    "accuracy": 0.5,
+    "roc_auc": 0.40625,
+    "pr_auc": 0.516667,
+    "threshold": 0.4837859272956848
+  },
+  "joint_semantic": {
+    "confusion_matrix": {
+      "true_positive": 3,
+      "false_positive": 0,
+      "true_negative": 4,
+      "false_negative": 1
+    },
+    "precision": 1.0,
+    "recall": 0.75,
+    "f1": 0.857143,
+    "accuracy": 0.875,
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "threshold": 0.692992091178894
+  },
+  "graph_by_cold_start_group": {
+    "zero": {
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 1,
+        "true_negative": 0,
+        "false_negative": 0
+      },
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.666667,
+      "accuracy": 0.5,
+      "roc_auc": 0.5,
+      "pr_auc": 0.75,
+      "threshold": 0.4837859272956848
+    },
+    "sparse": {
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 0,
+        "false_negative": 0
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "roc_auc": null,
+      "pr_auc": null,
+      "threshold": 0.4837859272956848
+    },
+    "medium": {
+      "confusion_matrix": {
+        "true_positive": 2,
+        "false_positive": 3,
+        "true_negative": 0,
+        "false_negative": 0
+      },
+      "precision": 0.4,
+      "recall": 1.0,
+      "f1": 0.571429,
+      "accuracy": 0.4,
+      "roc_auc": 0.5,
+      "pr_auc": 0.558333,
+      "threshold": 0.4837859272956848
+    },
+    "dense": null
+  },
+  "semantic_by_cold_start_group": {
+    "zero": {
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 1,
+        "false_negative": 0
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "threshold": 0.692992091178894
+    },
+    "sparse": {
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 0,
+        "false_negative": 0
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "roc_auc": null,
+      "pr_auc": null,
+      "threshold": 0.692992091178894
+    },
+    "medium": {
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 3,
+        "false_negative": 1
+      },
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.666667,
+      "accuracy": 0.8,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "threshold": 0.692992091178894
+    },
+    "dense": null
+  },
+  "semantic_by_truncation": {
+    "True": {
+      "confusion_matrix": {
+        "true_positive": 3,
+        "false_positive": 0,
+        "true_negative": 5,
+        "false_negative": 1
+      },
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.857143,
+      "accuracy": 0.888889,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "threshold": 0.692992091178894
+    },
+    "False": null
+  },
+  "semantic_truncation_rate": 1.0,
+  "graph_threshold_selection": {
+    "threshold": 0.4837859272956848,
+    "criterion": "max_f1",
+    "target_recall": null,
+    "target_recall_achieved": true,
+    "validation_metrics": {
+      "confusion_matrix": {
+        "true_positive": 4,
+        "false_positive": 3,
+        "true_negative": 0,
+        "false_negative": 0
+      },
+      "precision": 0.571429,
+      "recall": 1.0,
+      "f1": 0.727273,
+      "accuracy": 0.571429,
+      "roc_auc": 0.125,
+      "pr_auc": 0.369345,
+      "threshold": 0.4837859272956848
+    }
+  },
+  "semantic_threshold_selection": {
+    "threshold": 0.692992091178894,
+    "criterion": "max_f1",
+    "target_recall": null,
+    "target_recall_achieved": true,
+    "validation_metrics": {
+      "confusion_matrix": {
+        "true_positive": 4,
+        "false_positive": 0,
+        "true_negative": 4,
+        "false_negative": 0
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0,
+      "threshold": 0.692992091178894
+    }
+  },
+  "graph_calibration": {
+    "brier_score": 0.25074,
+    "reliability_bins": [
+      {
+        "bin_start": 0.0,
+        "bin_end": 0.1,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.1,
+        "bin_end": 0.2,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.2,
+        "bin_end": 0.3,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.3,
+        "bin_end": 0.4,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.4,
+        "bin_end": 0.5,
+        "mean_predicted_probability": 0.483786,
+        "observed_frequency": 0.5,
+        "count": 2
+      },
+      {
+        "bin_start": 0.5,
+        "bin_end": 0.6,
+        "mean_predicted_probability": 0.525673,
+        "observed_frequency": 0.5,
+        "count": 6
+      },
+      {
+        "bin_start": 0.6,
+        "bin_end": 0.7,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.7,
+        "bin_end": 0.8,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.8,
+        "bin_end": 0.9,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.9,
+        "bin_end": 1.0,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      }
+    ],
+    "note": "Probability calibration not evaluated as a formal claim \u2014 this is a descriptive diagnostic only."
+  },
+  "semantic_calibration": {
+    "brier_score": 0.206493,
+    "reliability_bins": [
+      {
+        "bin_start": 0.0,
+        "bin_end": 0.1,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.1,
+        "bin_end": 0.2,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.2,
+        "bin_end": 0.3,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.3,
+        "bin_end": 0.4,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.4,
+        "bin_end": 0.5,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.5,
+        "bin_end": 0.6,
+        "mean_predicted_probability": 0.545232,
+        "observed_frequency": 0.0,
+        "count": 5
+      },
+      {
+        "bin_start": 0.6,
+        "bin_end": 0.7,
+        "mean_predicted_probability": 0.69513,
+        "observed_frequency": 1.0,
+        "count": 4
+      },
+      {
+        "bin_start": 0.7,
+        "bin_end": 0.8,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.8,
+        "bin_end": 0.9,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      },
+      {
+        "bin_start": 0.9,
+        "bin_end": 1.0,
+        "mean_predicted_probability": null,
+        "observed_frequency": null,
+        "count": 0
+      }
+    ],
+    "note": "Probability calibration not evaluated as a formal claim \u2014 this is a descriptive diagnostic only."
+  },
+  "f1_difference_graph_minus_semantic": -0.190476
+}

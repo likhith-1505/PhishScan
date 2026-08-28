@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "model_kind": "semantic_only_classifier",
+  "saved_at": "2026-08-28T04:57:45.869447+00:00",
+  "encoder_config": {
+    "vocab_size": 89,
+    "max_sequence_length": 32,
+    "embedding_dimension": 8,
+    "num_layers": 1,
+    "num_heads": 2,
+    "feed_forward_dimension": 16,
+    "dropout": 0.1,
+    "seed": 4242
+  },
+  "classifier_hidden_dimension": 16,
+  "vocab_fingerprint": "bfb8a9272331bb4b",
+  "extra": {
+    "experiment_id": "baseline-implementation-sanity-v1",
+    "dataset_description": "SYNTHETIC 30-sample fixture (tests/ml/experiments/fixtures.py) \u2014 implementation sanity only",
+    "selected_threshold": 0.692992091178894
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "kind": "baseline-implementation-sanity",
+  "DISCLAIMER": "SYNTHETIC 30-sample / 3-epoch / small-test-config run. NOT phishing performance. NOT a real experimental result. Exists only to prove GraphSAGE + Transformer + comparison + artifact-writing + checkpoint round-trip execute deterministically at this commit.",
+  "generated_against_commit": "859ececa484be12a86854d4d7e4592f74e5c2f8c",
+  "note_on_commit": "research-baseline-v1 adds only docs + this file on top of this commit; no code changes, so these results describe the baseline code.",
+  "experiment_id": "baseline-implementation-sanity-v1",
+  "seed": 4242,
+  "config_used": "small test config (NOT the frozen production defaults in research-baseline-v1.json) \u2014 dim 8, 1 transformer layer, seq 32, 3 epochs",
+  "split": {
+    "train_end": "2021-01-01T00:00:00+00:00",
+    "validation_end": "2021-09-01T00:00:00+00:00",
+    "counts": {
+      "total": 30,
+      "train": 13,
+      "validation": 8,
+      "test": 9
+    }
+  },
+  "dataset_fingerprint": "de4e52453c07e70a9c61d4e2dfdf1ec3c249e9ad16bd190682b87daae90f6088",
+  "library_versions": {
+    "torch": "2.13.0+cpu",
+    "torch_geometric": "2.8.0.post1"
+  },
+  "python_version": "3.14.6",
+  "coverage": {
+    "total": 9,
+    "semantic_available": 9,
+    "joint_available": 8,
+    "graph_missing": 1
+  },
+  "graphsage": {
+    "synthetic_joint_test_metrics": {
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.666667,
+      "accuracy": 0.5,
+      "roc_auc": 0.40625,
+      "pr_auc": 0.516667
+    },
+    "selected_threshold": 0.4837859272956848,
+    "checkpoint_format_version": 1,
+    "checkpoint_round_trip": true
+  },
+  "transformer": {
+    "synthetic_joint_test_metrics": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.857143,
+      "accuracy": 0.875,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0
+    },
+    "selected_threshold": 0.692992091178894,
+    "checkpoint_format_version": 1,
+    "checkpoint_vocab_fingerprint": "bfb8a9272331bb4b",
+    "checkpoint_round_trip": true
+  },
+  "comparison": {
+    "prediction_rows": 8,
+    "disagreement_total": 8,
+    "correlation_sample_count": 8
+  },
+  "determinism_same_seed_same_metrics": true,
+  "artifact_files_written": [
+    "README.md",
+    "comparison_predictions.jsonl",
+    "config.json",
+    "coverage.json",
+    "disagreement.json",
+    "error_analysis.json",
+    "graph_model.json",
+    "graph_model.pt",
+    "graph_test_predictions.jsonl",
+    "manifest.jsonl",
+    "metrics.json",
+    "run_metadata.json",
+    "semantic_model.json",
+    "semantic_model.pt",
+    "semantic_test_predictions.jsonl",
+    "split_summary.json"
+  ]
+}

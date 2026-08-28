@@ -1,0 +1,8 @@
+{"sample_id": "synthetic-21", "target_domain": "legit-21.example", "label": "legitimate", "modality": "graph", "probability": 0.4837859272956848, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-22", "target_domain": "phish-22.example", "label": "phishing", "modality": "graph", "probability": 0.526293158531189, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-23", "target_domain": "legit-23.example", "label": "legitimate", "modality": "graph", "probability": 0.5260000228881836, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-24", "target_domain": "phish-24.example", "label": "phishing", "modality": "graph", "probability": 0.5254441499710083, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-26", "target_domain": "phish-26.example", "label": "phishing", "modality": "graph", "probability": 0.5245633125305176, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-27", "target_domain": "legit-27.example", "label": "legitimate", "modality": "graph", "probability": 0.526293158531189, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-28", "target_domain": "phish-28.example", "label": "phishing", "modality": "graph", "probability": 0.4837859272956848, "threshold": 0.4837859272956848, "prediction": true}
+{"sample_id": "synthetic-29", "target_domain": "legit-29.example", "label": "legitimate", "modality": "graph", "probability": 0.5254441499710083, "threshold": 0.4837859272956848, "prediction": true}

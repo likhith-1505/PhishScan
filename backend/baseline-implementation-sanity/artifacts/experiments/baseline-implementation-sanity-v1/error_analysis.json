@@ -1,0 +1,35 @@
+{
+  "disagreement_counts": {
+    "total_count": 8,
+    "graph_false_positives": 4,
+    "graph_false_negatives": 0,
+    "semantic_false_positives": 0,
+    "semantic_false_negatives": 1,
+    "both_correct": 3,
+    "both_wrong": 0,
+    "graph_correct_semantic_wrong": 1,
+    "semantic_correct_graph_wrong": 4,
+    "disagreement_count": 5,
+    "disagreement_rate": 0.625
+  },
+  "sample_ids": {
+    "graph_false_positive_ids": [
+      "synthetic-21",
+      "synthetic-23",
+      "synthetic-27",
+      "synthetic-29"
+    ],
+    "graph_false_negative_ids": [],
+    "semantic_false_positive_ids": [],
+    "semantic_false_negative_ids": [
+      "synthetic-22"
+    ],
+    "disagreement_ids": [
+      "synthetic-21",
+      "synthetic-22",
+      "synthetic-23",
+      "synthetic-27",
+      "synthetic-29"
+    ]
+  }
+}

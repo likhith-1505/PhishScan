@@ -1,0 +1,25 @@
+{
+  "format_version": 1,
+  "model_kind": "graph_only_classifier",
+  "saved_at": "2026-08-28T04:57:45.868809+00:00",
+  "encoder_config": {
+    "num_layers": 2,
+    "fanout_per_layer": [
+      5,
+      5
+    ],
+    "hidden_dimension": 16,
+    "embedding_dimension": 8,
+    "categorical_embedding_dim": 8,
+    "hash_buckets": 256,
+    "node_feature_dim": 27,
+    "num_edge_types": 8,
+    "seed": 4242
+  },
+  "classifier_hidden_dimension": 16,
+  "extra": {
+    "experiment_id": "baseline-implementation-sanity-v1",
+    "dataset_description": "SYNTHETIC 30-sample fixture (tests/ml/experiments/fixtures.py) \u2014 implementation sanity only",
+    "selected_threshold": 0.4837859272956848
+  }
+}
