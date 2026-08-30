@@ -82,7 +82,10 @@ class TestFusionMathematics:
                 for graph in (0.0, 42.0, 100.0):
                     result = _fuse(semantic, graph, strength)
                     expected = semantic * result.semantic_weight + graph * result.graph_weight
-                    assert result.risk_score == pytest.approx(round(expected, 2))
+                    # Full precision, not rounded — see
+                    # `TestRiskScoreIsFullPrecisionUntilPresentation` below for
+                    # why an intermediate round() here would be wrong.
+                    assert result.risk_score == pytest.approx(expected)
 
     def test_the_score_stays_within_bounds_at_every_corner(self) -> None:
         for strength in GraphContextStrength:
@@ -204,6 +207,57 @@ class TestSeverityThresholds:
 
         assert _fuse(62.0, 62.0, GraphContextStrength.RICH).classification is Classification.SUSPICIOUS
         assert risk_category_from_score(62.0) is RiskCategory.HIGH_RISK
+
+
+class TestRiskScoreIsFullPrecisionUntilPresentation:
+    """§11: rounding must never happen before a threshold decision reads the
+    score. `WeightedFusion.predict` used to return `round(risk_score, 2)`,
+    and the orchestrator fed that already-rounded number straight into
+    `risk_category_from_score` — a second, coarser threshold system (20/40/
+    60/80, not this module's 35/65). A raw score that was genuinely on the
+    low side of one of *those* boundaries could round across it before the
+    category check ever saw the real value.
+
+    Unreachable through the two heuristic detectors wired up today — every
+    score `LexicalSemanticDetector`/`StructuralGraphDetector` can produce is
+    an integer, and the only three graph weights (0.175, 0.35, 0.5) keep the
+    fused result on a coarser grid than the rounding error could cross. It
+    is fully reachable through `WeightedFusion` itself, which is exactly what
+    a trained replacement detector would feed it — real-valued scores, not
+    hand-picked integers — so the fusion boundary has to be correct for
+    inputs the current detectors happen never to produce.
+    """
+
+    def test_fusion_result_carries_the_exact_convex_combination(self) -> None:
+        result = _fuse(63.25, 42.0, GraphContextStrength.MODERATE)
+        expected = 63.25 * result.semantic_weight + 42.0 * result.graph_weight
+        assert result.risk_score == expected  # bit-exact: no intermediate round()
+
+    def test_a_raw_score_just_under_a_risk_category_boundary_is_not_promoted(self) -> None:
+        """semantic=27.5, graph=98.9 under LIMITED context (w_g=0.175) fuses
+        to 39.995 — genuinely below 40, so `RiskCategory.GUARDED`. Rounding
+        that to 40.0 before the category check would have promoted it to
+        `RiskCategory.SUSPICIOUS` purely as a display artifact."""
+        result = _fuse(27.5, 98.9, GraphContextStrength.LIMITED)
+        assert result.risk_score == pytest.approx(39.995)
+        assert risk_category_from_score(result.risk_score) is RiskCategory.GUARDED
+        # The naive, buggy composition — round for display, then bucket the
+        # rounded value — would have disagreed. Pinning both sides makes the
+        # regression visible if either one changes.
+        assert risk_category_from_score(round(result.risk_score, 2)) is RiskCategory.SUSPICIOUS
+
+    def test_the_orchestrators_own_composition_uses_the_unrounded_score(self) -> None:
+        """Mirrors `InvestigationService.investigate`'s exact call shape
+        (`risk_category_from_score(fusion.risk_score)`, evaluated before the
+        presentation-rounded `risk_score` is ever assembled into a result) at
+        the boundary case above, plus its symmetric counterpart just over the
+        line."""
+        just_under = _fuse(27.5, 98.9, GraphContextStrength.LIMITED)
+        assert risk_category_from_score(just_under.risk_score) is RiskCategory.GUARDED
+
+        just_over = _fuse(27.5, 99.1, GraphContextStrength.LIMITED)
+        assert just_over.risk_score == pytest.approx(40.03)
+        assert risk_category_from_score(just_over.risk_score) is RiskCategory.SUSPICIOUS
 
 
 class TestInsufficientEvidenceNeverBecomesSafe:

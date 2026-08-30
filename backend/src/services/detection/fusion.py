@@ -26,6 +26,17 @@ score. A graph that was evaluated and found nothing still carries `w_g` and a
 score of 0.0 — that is a real finding and it legitimately lowers the result. A
 graph that could not be evaluated carries no weight at all, so it moves the
 result neither down nor up.
+
+PRECISION
+=========
+`FusionResult.risk_score` is the exact convex combination above — never
+rounded here. `classification` (35/65) is decided against that exact number,
+and the caller decides `risk_category` (20/40/60/80, a different threshold
+set — see `domain/investigation/enums.py`) against the same exact number.
+Rounding before either decision is what let a fused score of 39.995 —
+genuinely below 40 — read as 40.0 and get bucketed as `SUSPICIOUS` instead of
+`GUARDED`. Presentation rounding belongs strictly after every threshold in
+the pipeline has run; see `InvestigationService.investigate`.
 """
 
 from __future__ import annotations
@@ -106,7 +117,20 @@ class WeightedFusion(FusionDetector):
 
         return FusionResult(
             classification=classification,
-            risk_score=round(risk_score, 2),
+            # Full precision, not rounded here. `risk_category_from_score`
+            # (see `domain/investigation/enums.py`) buckets this same number
+            # again downstream, on different boundaries (20/40/60/80 instead
+            # of this method's 35/65) — rounding it first can move a score
+            # across one of *those* boundaries that the true value never
+            # reached: semantic=27.5, graph=98.9 under LIMITED context fuses
+            # to 39.995 (genuinely GUARDED, < 40), and rounding it to 40.0
+            # before the category check promoted it to SUSPICIOUS. Every
+            # threshold decision in this pipeline must see the same
+            # full-precision number; presentation rounding happens exactly
+            # once, after the last of them runs — see
+            # `InvestigationService.investigate` in
+            # `services/investigation/orchestrator.py`.
+            risk_score=risk_score,
             # Neither input carries a confidence, so neither does the result.
             confidence=None,
             semantic_weight=round(semantic_weight, 4),

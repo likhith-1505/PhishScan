@@ -297,7 +297,14 @@ class InvestigationService:
                 status=ResultStatus.COMPLETED,
                 classification=classification,
                 risk_category=risk_category,
-                risk_score=fusion.risk_score,
+                # Rounded here, and only here: `classification` above and
+                # `risk_category` (via `risk_category_from_score` a few lines
+                # up) were both already decided against `fusion.risk_score`
+                # at full precision. This is the one presentation-rounding
+                # step for the score, applied after every threshold decision
+                # that depends on it has already run — see the "PRECISION"
+                # note in `services/detection/fusion.py`.
+                risk_score=round(fusion.risk_score, 2),
                 model_confidence=fusion.confidence,
                 evidence_coverage=evidence_coverage,
                 semantic_score=semantic_signal.score,
