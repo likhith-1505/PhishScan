@@ -1,0 +1,307 @@
+{
+  "baseline_version": "research-baseline-v2",
+  "supersedes": "research-baseline-v1",
+  "purpose": "Frozen reference point for the first real dataset experiment. Reproduce from: this git commit + these dependency versions + these model configs + this feature schema + this tokenizer fingerprint + this temporal methodology + this artifact contract.",
+  "git_commit": null,
+  "git_commit_note": "This baseline == the commit tagged research-baseline-v2. Resolve the exact SHA with: git rev-parse research-baseline-v2 (or: git rev-parse research-baseline-v2^{commit}). The tag points at this commit; a self-referential SHA cannot be embedded in the file it commits.",
+  "code_state_before_freeze_commit": "d0853144e97cf450af485e30910e9e81761c50f9",
+  "supersession": {
+    "reason": "correctness fix, not a research-semantic redesign",
+    "v1_frozen_commit": "071f585b81cc08a698c023fd9547d843ca49bbe3",
+    "v1_status": "remains the frozen original baseline; its tag, manifest, and implementation-sanity artifacts are untouched and still resolvable",
+    "fix_commit": "d0853144e97cf450af485e30910e9e81761c50f9",
+    "fix_commit_subject": "fix(assessment): stop rounding the risk score before bucketing it",
+    "what_changed": "WeightedFusion.predict() (services/detection/fusion.py) previously rounded risk_score to 2 decimal places before returning it; InvestigationService.investigate() then bucketed that already-rounded number into RiskCategory (20/40/60/80 thresholds), a different threshold system than the classification decision (35/65) already correctly evaluated on the unrounded value inside WeightedFusion. Rounding before a threshold decision can move a score across a boundary it never actually reached (e.g. a true risk_score of 39.995 -- genuinely RiskCategory.GUARDED -- rounded to 40.0 and bucketed as SUSPICIOUS). The fix returns risk_score at full precision from WeightedFusion.predict and rounds exactly once, in InvestigationService.investigate, after both classification and risk_category have already been decided against the full-precision value.",
+    "what_did_not_change": [
+      "the fusion weight formula (w_g = clamp(0.5 * ctx_multiplier, 0.15, 0.85), w_s = 1 - w_g)",
+      "the context multipliers (limited 0.35, moderate 0.7, rich 1.0)",
+      "the classification thresholds (35 / 65)",
+      "the risk-category thresholds (20 / 40 / 60 / 80)",
+      "the no_observed_infrastructure renormalization (w_g = 0, w_s = 1)",
+      "the evidence floor (apply_evidence_floor) semantics",
+      "GraphSAGE architecture, config, or checkpoint format",
+      "Transformer architecture, config, tokenizer, or checkpoint format",
+      "the dataset schema, temporal methodology, split methodology, or artifact contract",
+      "any dependency version"
+    ],
+    "methodology_and_architecture": "identical to research-baseline-v1 in every respect other than the fusion rounding-order correctness fix above",
+    "model_or_dataset_tuning": "none occurred",
+    "justification_basis": "a formula/code-correctness argument (reproduced with a constructed boundary case and an exhaustive cross-check against the full realizable output space of the two heuristic detectors), not any performance result -- no labeled phishing data was collected, run, or consulted to justify this change",
+    "observable_effect_on_v1_detectors": "none: the fix is unreachable through LexicalSemanticDetector/StructuralGraphDetector today, because their outputs are confined to a small fixed set of values on a coarser grid than the rounding error that caused the bug (exhaustively verified: 240/240 combinations of the two detectors' full realizable score sets, across all three context weights, produce identical classification and risk_category before and after the fix, and an identical stored risk_score value in every case). The fix protects the fusion boundary itself, which accepts arbitrary real-valued scores -- exactly what a future trained replacement detector will produce.",
+    "new_baseline_required_because": "RESEARCH_BASELINE.md section 7 (freeze rule) names 'fusion' as a frozen research contract; any change to it -- including a correctness fix with no observable effect on the current detectors -- requires a new baseline version by that rule, applied here regardless of the observable-effect finding above."
+  },
+  "python_version": "3.14.6",
+  "dependency_versions": {
+    "torch": "2.13.0+cpu",
+    "torch-geometric": "2.8.0.post1",
+    "pydantic": "2.13.4",
+    "pydantic-settings": "2.15.0",
+    "fastapi": "0.141.1",
+    "starlette": "1.6.0",
+    "uvicorn": "0.52.1",
+    "numpy": "2.5.2",
+    "httpx": "0.28.1",
+    "dnspython": "2.8.0",
+    "reportlab": "5.0.0",
+    "ruff": "0.16.2",
+    "mypy": "2.3.0"
+  },
+  "graphsage": {
+    "architecture": "inductive typed GraphSAGE, not hyperparameter-tuned",
+    "unchanged_from": "research-baseline-v1",
+    "config": {
+      "num_layers": 2,
+      "fanout_per_layer": [
+        10,
+        10
+      ],
+      "hidden_dimension": 32,
+      "embedding_dimension": 16,
+      "categorical_embedding_dim": 8,
+      "hash_buckets": 256,
+      "node_feature_dim": 27,
+      "num_edge_types": 8,
+      "seed": 1337
+    },
+    "supervised_training_config": {
+      "learning_rate": 0.01,
+      "weight_decay": 0.0001,
+      "epochs": 30,
+      "batch_size": 8,
+      "early_stopping": true,
+      "patience": 5,
+      "random_seed": 1337,
+      "classifier_hidden_dimension": 16
+    },
+    "checkpoint_format_version": 1,
+    "checkpoint_layout": "<path>.pt = state_dict only (weights_only load); <path>.json = {format_version, config, saved_at, extra}"
+  },
+  "transformer": {
+    "architecture": "character-level encoder-only Transformer, CPU-only, no pretrained weights",
+    "unchanged_from": "research-baseline-v1",
+    "encoder_config": {
+      "vocab_size": 89,
+      "max_sequence_length": 256,
+      "embedding_dimension": 64,
+      "num_layers": 2,
+      "num_heads": 4,
+      "feed_forward_dimension": 128,
+      "dropout": 0.1,
+      "seed": 1337
+    },
+    "training_config": {
+      "learning_rate": 0.01,
+      "weight_decay": 0.0001,
+      "epochs": 30,
+      "batch_size": 8,
+      "early_stopping": true,
+      "patience": 5,
+      "random_seed": 1337,
+      "classifier_hidden_dimension": 16
+    },
+    "tokenizer": {
+      "kind": "CharTokenizer",
+      "vocab_size": 89,
+      "pad_id": 0,
+      "special_tokens": [
+        "<pad>=0",
+        "<unk>=1",
+        "<cls>=2"
+      ],
+      "character_set": "ASCII lowercase + ASCII uppercase + digits + RFC 3986 reserved/unreserved punctuation",
+      "vocab_fingerprint": "bfb8a9272331bb4b",
+      "max_sequence_length": 256,
+      "truncation": "keep <cls> + first (max_sequence_length - 1) characters; out-of-vocab char -> <unk>"
+    },
+    "checkpoint_format_version": 1,
+    "checkpoint_layout": "<path>.pt = state_dict only; <path>.json = {format_version, config, saved_at, vocab_fingerprint, extra}"
+  },
+  "feature_schema_version": "v1",
+  "feature_schema_unchanged_from": "research-baseline-v1",
+  "feature_schema": {
+    "node_type_order": [
+      "domain",
+      "ip",
+      "asn",
+      "registrar",
+      "nameserver",
+      "tls_certificate"
+    ],
+    "edge_type_order": [
+      "resolves_to",
+      "announced_by",
+      "registered_with",
+      "delegated_to",
+      "presents_cert",
+      "shares_san",
+      "structurally_identical_to",
+      "observed_in_ct"
+    ],
+    "node_dense_feature_names": [
+      "node_type_domain",
+      "node_type_ip",
+      "node_type_asn",
+      "node_type_registrar",
+      "node_type_nameserver",
+      "node_type_tls_certificate",
+      "is_subject",
+      "hostname_length_scaled",
+      "label_count_scaled",
+      "subdomain_depth_scaled",
+      "is_punycode",
+      "has_first_seen",
+      "observation_age_days_scaled",
+      "has_domain_age",
+      "domain_age_days_scaled",
+      "resolves_to_out_degree_scaled",
+      "delegated_to_out_degree_scaled",
+      "resolves_to_in_degree_scaled",
+      "is_ipv6",
+      "has_prefix",
+      "prefix_length_scaled",
+      "has_cert_validity",
+      "cert_age_days_scaled",
+      "cert_validity_duration_days_scaled",
+      "cert_san_count_scaled",
+      "is_self_signed",
+      "shares_suffix_with_target"
+    ],
+    "node_dense_feature_dim": 27,
+    "hash_buckets": 256,
+    "reverse_edge_policy": "every edge emitted both directions (to_undirected style); reverse copy carries the SAME edge_type (orientation not encoded)"
+  },
+  "feature_schema_fingerprint": "bef35839086a0c2f",
+  "dataset_schema_version": "v1",
+  "dataset_schema_unchanged_from": "research-baseline-v1",
+  "dataset_schema": {
+    "model": "ml.dataset.normalize.NormalizedSample",
+    "fields": {
+      "sample_id": "str",
+      "source": "str",
+      "source_id": "str | None",
+      "normalized_url": "NormalizedUrl",
+      "target_domain": "str",
+      "label": "Label",
+      "reference_time": "datetime",
+      "reference_time_confidence": "TemporalConfidence",
+      "observed_at": "datetime | None",
+      "collected_at": "datetime"
+    },
+    "required_canonical_fields": [
+      "sample_id",
+      "url (normalized_url.canonical)",
+      "target_domain",
+      "reference_time",
+      "reference_time_confidence",
+      "label",
+      "source",
+      "source_id"
+    ]
+  },
+  "temporal_methodology_version": "v1",
+  "temporal_methodology_unchanged_from": "research-baseline-v1",
+  "temporal_methodology": {
+    "split_rule": "reference_time <= train_end -> TRAIN; train_end < rt <= validation_end -> VALIDATION; rt > validation_end -> TEST",
+    "boundary_derivation": "quantiles of the eligible samples' own reference_time distribution: train_fraction=0.70, validation_fraction=0.15 (test = remainder)",
+    "split_config_fields": [
+      "train_end",
+      "validation_end",
+      "include_collection_time_samples"
+    ],
+    "graph_at_time": "graph_at_time(graph, reference_time) keeps a node/edge only if first_seen is not None AND first_seen <= reference_time; an edge also needs both endpoints visible",
+    "unknown_timestamp_policy": "first_seen is None -> excluded from the historical reconstruction, never backfilled; retained only in the unfiltered graph",
+    "collection_time_treatment": "samples whose reference_time_confidence is collection-time are eligible only when TemporalSplitConfig.include_collection_time_samples is set",
+    "future_evidence_exclusion": "the temporal filter is the single cut-down point; evidence dated after reference_time never enters a sample"
+  },
+  "threshold_policy": {
+    "criteria": [
+      "max_f1",
+      "target_recall"
+    ],
+    "selection_data": "validation split only; frozen before the test split is touched",
+    "default_target_recall": 0.9
+  },
+  "metrics": {
+    "reported": [
+      "precision",
+      "recall",
+      "f1",
+      "accuracy",
+      "roc_auc",
+      "pr_auc",
+      "confusion_matrix"
+    ],
+    "primary_comparison_subset": "joint (samples with BOTH a graph and a semantic prediction)",
+    "also_broken_out_by": [
+      "cold-start / graph-context group",
+      "full-coverage vs joint"
+    ]
+  },
+  "artifact_schema_version": "v1",
+  "artifact_contract_unchanged_from": "research-baseline-v1",
+  "artifact_contract": {
+    "directory": "<artifacts-dir>/experiments/<experiment_id>/",
+    "files": [
+      "config.json",
+      "run_metadata.json",
+      "split_summary.json",
+      "manifest.jsonl",
+      "metrics.json",
+      "comparison_predictions.jsonl",
+      "graph_test_predictions.jsonl",
+      "semantic_test_predictions.jsonl",
+      "error_analysis.json",
+      "coverage.json",
+      "disagreement.json",
+      "README.md",
+      "graph_model.pt",
+      "graph_model.json",
+      "semantic_model.pt",
+      "semantic_model.json"
+    ],
+    "run_metadata_fields": [
+      "experiment_id",
+      "written_at",
+      "code (git commit + dirty flag)",
+      "python_version",
+      "library_versions (torch, torch_geometric)",
+      "dataset_fingerprint",
+      "random_seed",
+      "sample_counts (total/train/validation/test)"
+    ],
+    "dataset_fingerprint": "sha256 over each sample's (sample_id, target_domain, label, reference_time, reference_time_confidence), order-independent",
+    "reconstructability": "code_commit + dataset_fingerprint + random_seed + config.json + feature schema (in config) + tokenizer vocab_fingerprint (in semantic checkpoint) + split_summary + selected thresholds + metrics.json"
+  },
+  "frozen_research_contracts": {
+    "url_normalization": "domain/investigation/url.py + services/investigation/url_normalization.py — lowercase host, strip FQDN root dot, IDN->punycode canonical, one canonicalization shared by DNS query / RDAP path / CT query / graph identity",
+    "provider_status_semantics": "ProviderStatus {ok, empty, failed, simulated}; error codes are a stable StrEnum; 'unavailable/failed' != 'empty/no_data' != 'not_applicable/unsupported' — never collapsed",
+    "canonical_evidence": "InvestigationResult JSON is the durable schema; graph node/edge ids are content-derived and stable across investigations of the same infrastructure",
+    "graph_node_edge_identity": "domain:<canonical>, ip:<canonical>, asn:<canonical>, certificate:ctid-<sha256fp> (or serial-<hash>), edge_<sha256(source|type|target)[:16]>",
+    "graph_provenance": "EvidenceProvenance{source,status,provider,observed_at} on every node/edge; derived from EnrichmentSource.provider, never config; status in {observed, historical, simulated, derived, unavailable}",
+    "timestamp_semantics": "all datetimes tz-aware UTC with offset; round-trip lossless to microseconds; provider-observed first_seen/observed_at never replaced with the load/build time; a future CT entry_timestamp is discarded conservatively",
+    "certificate_transparency_failover": "crt.sh primary -> Cert Spotter secondary; the answering provider's identity is preserved through graph provenance and the report evidence-source label; both fail -> ct_unavailable (never no_data), no fabricated certificate",
+    "semantic_baseline": "LexicalSemanticDetector — deterministic lexical rules (brand lookalike, low-cost TLD, ...); not a trained model; feeds the semantic score only",
+    "fusion": "WeightedFusion — deterministic weighted mean of modality scores; classification LEGITIMATE for score < 35 (SUSPICIOUS threshold); no validated fused detector deployed (model_status = EXPERIMENTAL always). CHANGED IN v2: risk_score is returned at full precision from WeightedFusion.predict (previously rounded to 2 decimals before return); every threshold decision that reads it -- classification here, risk_category in the caller -- now sees the same full-precision value. Presentation rounding to 2 decimals happens exactly once, in InvestigationService.investigate, after both decisions have already run. The weights, context multipliers, and both threshold values (35/65 and 20/40/60/80) are unchanged.",
+    "graph_availability_context": "GraphEvaluationState {evaluated, no_observed_infrastructure}; GraphContextStrength {limited, moderate, rich}; graph_signal 0.0 is disambiguated by graph_evaluation_state",
+    "experiment_alignment": "same samples -> same shared split -> aligned per-sample predictions; RUN B can never consume RUN A's artifacts (experiment_id-scoped dirs, refuse-on-exists)"
+  },
+  "verification_at_freeze": {
+    "backend_pytest": "1924 passed",
+    "backend_ruff": "clean",
+    "backend_mypy_strict_src": "clean (161 files)",
+    "frontend_tsc": "clean",
+    "frontend_eslint": "clean",
+    "frontend_next_build": "success",
+    "ml_dataset_tests": "112 passed (unchanged from v1)",
+    "ml_experiment_tests": "92 passed (unchanged from v1)",
+    "ml_semantic_tests": "105 passed (unchanged from v1)",
+    "ml_graphsage_and_shared_tests": "435 passed (tests/ml recursive; unchanged from v1)",
+    "checkpoint_round_trip": "verified (GraphSAGE + Transformer, format_version 1; unchanged from v1 -- no ML code touched by this fix)",
+    "deterministic_inference": "verified (same seed -> identical metrics; unchanged from v1)",
+    "leakage_controls": "32 passed (temporal + unknown-timestamp + overlap; unchanged from v1)",
+    "artifact_reconstruction": "9 passed (test_artifact_reconstruction.py)",
+    "assessment_and_fusion_tests": "test_assessment_fusion.py + test_fusion.py + test_boundary_invariants.py + test_boundary_end_to_end.py + test_insufficient_evidence.py + test_investigation_orchestration.py all passing, including the new TestRiskScoreIsFullPrecisionUntilPresentation regression class pinning the fix",
+    "real_provider_smoke": "github.com / wikipedia.org / example.com / xn--mnchen-3ya.de — re-run post-fix, identical shape to the v1 freeze record: real enrichment, live TLS vs CT distinct, RDAP-unsupported and CT-unavailable degrade honestly, IDN canonical, all four score risk_score=0.0 / classification=legitimate / risk_category=low",
+    "implementation_sanity_experiment": "backend/baseline-implementation-sanity/ (experiment_id baseline-implementation-sanity-v1; SYNTHETIC -- not performance evidence; not re-run for v2, since no GraphSAGE/Transformer/dataset code changed -- see supersession.what_did_not_change)"
+  }
+}

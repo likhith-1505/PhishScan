@@ -1,13 +1,65 @@
-# PhishScan — research-baseline-v1
+# PhishScan — research-baseline-v2 (current; supersedes research-baseline-v1)
 
-This document and `research-baseline-v1.json` freeze the repository as the
+This document and `research-baseline-v2.json` freeze the repository as the
 reference point for the **first real dataset experiment**. Exact values
 (configs, fingerprints, dependency versions) live in the JSON manifest; this
 file is the human-readable methodology and the freeze rule.
 
-`research-baseline-v1` = exact code + exact research methodology + exact model
+`research-baseline-v2` = exact code + exact research methodology + exact model
 configuration + exact artifact contract. Every future dataset experiment must
-be reproducible from this baseline.
+be reproducible from this baseline. **Dataset collection has not started as
+of this baseline** — v1 and v2 both predate it.
+
+---
+
+## 0. research-baseline-v2 supersedes research-baseline-v1
+
+- **`research-baseline-v1` remains the frozen original baseline.** Its tag
+  (`research-baseline-v1`, commit `071f585b81cc08a698c023fd9547d843ca49bbe3`),
+  its manifest (`research-baseline-v1.json`), and its implementation-sanity
+  artifacts (`backend/baseline-implementation-sanity/`, `experiment_id
+  baseline-implementation-sanity-v1`) are untouched and still resolvable.
+  Nothing here rewrites or invalidates them.
+- **`research-baseline-v2` is identical to v1 in methodology and
+  architecture.** Every §1–§6 contract below that is not explicitly marked
+  "CHANGED IN v2" is byte-identical to v1: dataset schema, GraphSAGE config,
+  Transformer config, tokenizer, feature schema, temporal methodology, split
+  methodology, metrics, threshold policy, artifact contract, and every
+  dependency version.
+- **v2 contains exactly one change: the risk-score rounding-order
+  correctness fix**, commit `d0853144e97cf450af485e30910e9e81761c50f9`
+  (`fix(assessment): stop rounding the risk score before bucketing it`).
+  `WeightedFusion.predict()` used to round `risk_score` to 2 decimal places
+  before returning it; the orchestrator then bucketed that already-rounded
+  number into `RiskCategory` (20/40/60/80), a different threshold system than
+  `classification` (35/65), which was already correctly decided on the
+  unrounded value. Rounding before a threshold check can move a score across
+  a boundary the true value never reached — reproduced with a constructed
+  case (`semantic=27.5, graph=98.9`, LIMITED context → true `risk_score =
+  39.995`, genuinely `RiskCategory.GUARDED`, previously miscategorized as
+  `SUSPICIOUS`). The fix: return `risk_score` at full precision from
+  `WeightedFusion.predict`; round exactly once, in
+  `InvestigationService.investigate`, after both threshold decisions have
+  already consumed the full-precision value. See the "Fusion" row in §1 and
+  `research-baseline-v2.json`'s `supersession` object for full detail.
+- **No model or dataset tuning occurred.** No weight, threshold, multiplier,
+  architecture parameter, or hyperparameter changed. The two-line diff
+  touches only *when* a value already computed the same way gets rounded.
+- **No performance results were used to justify this change.** The fix is
+  argued from formula correctness — an exhaustive cross-check of the old vs.
+  new formula across the full realizable output space of the two heuristic
+  detectors (240 combinations: every semantic/graph score either detector can
+  produce, at all three context weights) shows **zero** disagreements in
+  `classification` or `risk_category`, and an identical stored `risk_score`
+  in every case. No labeled phishing data was collected, run, or consulted.
+  research-baseline-v1's own detectors are unaffected by this fix; it exists
+  to protect the fusion boundary for a future real-valued (trained)
+  detector, which is exactly what `SemanticSignal`/`GraphSignal` already
+  accept today.
+- A new baseline version is cut anyway because §7's freeze rule names
+  "fusion" as a frozen research contract, and that rule applies to any
+  change to it — including a correctness fix with no observable effect on
+  the currently-deployed detectors.
 
 ---
 
@@ -27,7 +79,7 @@ version (see §7). Each is enforced by the named tests.
 | **`graph_at_time()`** | `graph_at_time(graph, reference_time)` keeps a node/edge only if `first_seen is not None` **and** `first_seen <= reference_time`; an edge additionally needs both endpoints visible. The single point where a full graph is cut down to what was knowable at `reference_time`. | `ml/dataset/temporal.py`; `test_temporal.py`, `test_unknown_timestamp_leakage.py`, `test_temporal_leakage.py` |
 | **Unknown timestamp handling** | `first_seen is None` → excluded from every historical reconstruction, **never backfilled**. Retained only in the unfiltered graph. An undated edge on a dated node is dropped; an undated node drops itself and its edges. | `ml/dataset/temporal.py`; `test_unknown_timestamp_leakage.py` |
 | **Semantic baseline** | `LexicalSemanticDetector` — deterministic lexical rules (brand lookalike, low-cost TLD, hostname structure). Not a trained model; feeds the `semantic_score` only. | `services/detection/semantic.py`, `services/detection/heuristics.py`; `test_semantic_detector.py`, `test_detection_false_positives.py` |
-| **Fusion** | `WeightedFusion` — deterministic weighted mean of modality scores. `classification = LEGITIMATE` for `score < 35` (the SUSPICIOUS threshold). No validated fused detector is deployed: `model_status` is always `EXPERIMENTAL`. | `services/detection/fusion.py`; `test_credibility_language.py`, `test_assessment*.py` |
+| **Fusion** | `WeightedFusion` — deterministic weighted mean of modality scores. `classification = LEGITIMATE` for `score < 35` (the SUSPICIOUS threshold). No validated fused detector is deployed: `model_status` is always `EXPERIMENTAL`. **CHANGED IN v2**: `risk_score` is full precision from `WeightedFusion.predict` (no longer rounded before it's returned); `classification` (35/65) and the caller's `risk_category` (20/40/60/80) are both decided against that same full-precision value. Presentation rounding to 2 decimals happens exactly once, after both decisions, in `InvestigationService.investigate`. Weights, multipliers, and both threshold sets are unchanged — see §0. | `services/detection/fusion.py`, `services/investigation/orchestrator.py`; `test_credibility_language.py`, `test_assessment*.py::TestRiskScoreIsFullPrecisionUntilPresentation` |
 | **Graph availability / context** | `GraphEvaluationState {evaluated, no_observed_infrastructure}` disambiguates `graph_signal == 0.0`. `GraphContextStrength {limited, moderate, rich}` describes data availability, not safety. | `domain/investigation/enums.py`, `services/graph/context.py`; `test_boundary_invariants.py`, `test_insufficient_evidence.py` |
 | **GraphSAGE features** | 27-dim dense node vector + hashed categoricals (256 buckets); node-type one-hot and edge-type embedding indexed against the frozen `NODE_TYPE_ORDER` / `EDGE_TYPE_ORDER` (see manifest). Edges emitted **both directions**; the reverse copy carries the **same** `edge_type` (orientation not encoded). The target node receives its own neighbourhood in message passing. | `ml/graphsage/features.py`, `ml/graphsage/input_builder.py`; `test_features.py`, `test_message_passing_reaches_target.py` |
 | **Transformer tokenizer** | `CharTokenizer` — fixed character set (ASCII lower/upper + digits + RFC 3986 reserved/unreserved punctuation), `vocab_size = 89`, `<pad>=0 <unk>=1 <cls>=2`. Deterministic, no fitting step. `vocab_fingerprint` (see manifest) is stored in every semantic checkpoint and verified on load. | `ml/semantic/tokenizer.py`; `test_tokenizer.py` |
@@ -60,9 +112,10 @@ Also present: `observed_at: datetime | None`, `collected_at: datetime`
 **No dataset data is created by this baseline.** Real collection is a
 separate, later step.
 
-## 3. Model configuration (v1)
+## 3. Model configuration (v1, unchanged in v2)
 
-Exact values in `research-baseline-v1.json`. Summary:
+Exact values in `research-baseline-v2.json` (identical to
+`research-baseline-v1.json` — see §0). Summary:
 
 - **GraphSAGE** — inductive typed GraphSAGE, **not hyperparameter-tuned**:
   `num_layers = 2`, `fanout = (10, 10)`, `hidden = 32`, `embedding = 16`,
@@ -140,9 +193,22 @@ samples, 3 epochs, small test config.
 result.** They exist only to prove the pipeline executes deterministically
 at the baseline commit.
 
+**Not re-run for v2.** The risk-score rounding-order fix (§0) touches only
+`services/detection/fusion.py` and `services/investigation/orchestrator.py`
+— it does not reach GraphSAGE, the Transformer, the tokenizer, or the
+dataset pipeline this synthetic run exercises, so its recorded output at
+`experiment_id = baseline-implementation-sanity-v1` is still the correct
+implementation-sanity record for v2.
+
 ## 7. Freeze rule
 
-After `research-baseline-v1`, **any change that affects**:
+Baseline history: `research-baseline-v1` (commit
+`071f585b81cc08a698c023fd9547d843ca49bbe3`) → superseded by
+`research-baseline-v2` (§0) for the fusion rounding-order correctness fix.
+Both remain independently tagged and resolvable; v1 is not deleted or
+rewritten.
+
+After a baseline is cut, **any change that affects**:
 
 - labels
 - preprocessing
@@ -158,8 +224,8 @@ After `research-baseline-v1`, **any change that affects**:
 - threshold policy
 - fusion
 
-**requires a new baseline version** — `research-baseline-v2`,
-`research-baseline-v3`, … — with its own manifest, its own tag, and its own
+**requires a new baseline version** — `research-baseline-v3`,
+`research-baseline-v4`, … — with its own manifest, its own tag, and its own
 re-run of the verification in §8 of the freeze procedure.
 
 Cosmetic / UI / documentation changes that do **not** change data semantics
